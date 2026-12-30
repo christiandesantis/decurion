@@ -104,7 +104,7 @@ jobs:
       - name: The program itself, and what is sent to another machine, run on that Node
         run: |
           npm run build
-          node --test "test/program-*.test.ts" test/bundle.test.ts test/config.test.ts test/json.test.ts
+          node --test --test-timeout=120000 "test/program-*.test.ts" test/bundle.test.ts test/config.test.ts test/json.test.ts
 
   install-ps1:
     name: install.ps1 in ${{ matrix.shell }}, over 0.2.0
