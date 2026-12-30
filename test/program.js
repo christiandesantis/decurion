@@ -77,11 +77,18 @@ function machine(t) {
   let home;
   // No session outlives its test, whatever went wrong. Before tmpHome, whose removal has to come after.
   t.after(() => {
-    const jobs = ['.claude', '.claude-work'].map((r) => path.join(home, r, 'jobs')).filter((d) => fs.existsSync(d)).flatMap((d) => fs.readdirSync(d).map((id) => path.join(d, id)));
+    const jobs = ['.claude', '.claude-work']
+      .map((r) => path.join(home, r, 'jobs'))
+      .filter((d) => fs.existsSync(d))
+      .flatMap((d) => fs.readdirSync(d).map((id) => path.join(d, id)));
     for (const job of jobs) fs.writeFileSync(path.join(job, 'stop'), '');
     // Windows removes no folder that a process still runs in.
-    const pids = jobs.map((job) => path.join(job, 'pids')).filter((f) => fs.existsSync(f)).flatMap((f) => fs.readFileSync(f, 'utf8').trim().split('\n').map(Number));
-    for (let n = 0; n < 200 && pids.some(running); n++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    const pids = jobs
+      .map((job) => path.join(job, 'pids'))
+      .filter((f) => fs.existsSync(f))
+      .flatMap((f) => fs.readFileSync(f, 'utf8').trim().split('\n').map(Number));
+    for (let n = 0; n < 200 && pids.some(running); n++)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   });
   home = tmpHome(t);
   dirs(home, ['.claude', '.claude-work', 'code/my shop*', 'client/portal*']);
@@ -90,21 +97,49 @@ function machine(t) {
   const project = path.join(home, 'code', 'my shop');
   trust(path.join(home, '.claude.json'), [WINDOWS ? project.replace(/\\/g, '/').toUpperCase() : project]);
   trust(path.join(home, '.claude-work', '.claude.json'), [path.join(home, 'client').split(path.sep).join('/')]);
-  write(path.join(home, 'config.json'), { projectsRoot: '~/code', accounts: [{ name: 'work', configDir: '~/.claude-work', folders: ['~/client'] }] });
+  write(path.join(home, 'config.json'), {
+    projectsRoot: '~/code',
+    accounts: [{ name: 'work', configDir: '~/.claude-work', folders: ['~/client'] }],
+  });
   const calls = path.join(home, 'calls.jsonl');
   const env = {
-    HOME: home, USERPROFILE: home, PATH: [bin, ...(WINDOWS ? [] : ['/usr/bin', '/bin'])].join(path.delimiter), TMPDIR: home, TEMP: home, TMP: home,
-    AGENTS_CONFIG: path.join(home, 'config.json'), AGENTS_STATE_DIR: path.join(home, 'state'), AGENTS_HOST: 'laptop',
-    FAKE_NODE: process.execPath, FAKE_SCRIPT: FAKE, FAKE_CALLS: calls, FAKE_LAUNCHER: claude,
+    HOME: home,
+    USERPROFILE: home,
+    PATH: [bin, ...(WINDOWS ? [] : ['/usr/bin', '/bin'])].join(path.delimiter),
+    TMPDIR: home,
+    TEMP: home,
+    TMP: home,
+    AGENTS_CONFIG: path.join(home, 'config.json'),
+    AGENTS_STATE_DIR: path.join(home, 'state'),
+    AGENTS_HOST: 'laptop',
+    FAKE_NODE: process.execPath,
+    FAKE_SCRIPT: FAKE,
+    FAKE_CALLS: calls,
+    FAKE_LAUNCHER: claude,
     ...(WINDOWS ? { SystemRoot: process.env.SystemRoot, PATHEXT: process.env.PATHEXT } : {}),
   };
-  const run = (argv, { cwd = project, ...extra } = {}) => cp.spawnSync(process.execPath, [AGENTS, ...argv], { encoding: 'utf8', cwd, env: { ...env, ...extra } });
+  const run = (argv, { cwd = project, ...extra } = {}) =>
+    cp.spawnSync(process.execPath, [AGENTS, ...argv], { encoding: 'utf8', cwd, env: { ...env, ...extra } });
   const json = (...argv) => {
     const r = run([argv[0], '--json', ...argv.slice(1)]);
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     return JSON.parse(r.stdout);
   };
-  return { home, bin, claude, project, env, run, json, calls: () => fs.readFileSync(calls, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) };
+  return {
+    home,
+    bin,
+    claude,
+    project,
+    env,
+    run,
+    json,
+    calls: () =>
+      fs
+        .readFileSync(calls, 'utf8')
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l)),
+  };
 }
 
 module.exports = { AGENTS, machine };

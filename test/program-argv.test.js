@@ -7,7 +7,7 @@ const path = require('node:path');
 const { machine } = require('./program');
 const { dirs } = require('./helpers');
 
-test('the argv of open and trust runs as it is, on the session\'s account, whatever the caller has set', (t) => {
+test("the argv of open and trust runs as it is, on the session's account, whatever the caller has set", (t) => {
   const { home, env, run, json } = machine(t);
   const client = path.join(home, 'client', 'portal');
   const work = path.join(home, '.claude-work');
@@ -15,7 +15,11 @@ test('the argv of open and trust runs as it is, on the session\'s account, whate
   assert.strictEqual(run(['new', '--path', client, '--name', 'there', 'go']).status, 0);
   const attach = (name, configDir) => {
     const { argv } = json('open', name);
-    const r = cp.spawnSync(argv[0], argv.slice(1), { encoding: 'utf8', cwd: home, env: { ...env, CLAUDE_CONFIG_DIR: configDir } });
+    const r = cp.spawnSync(argv[0], argv.slice(1), {
+      encoding: 'utf8',
+      cwd: home,
+      env: { ...env, CLAUDE_CONFIG_DIR: configDir },
+    });
     assert.strictEqual(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   };

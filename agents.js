@@ -8,7 +8,9 @@ const { out } = require('./lib/cli/output');
 const { failure } = require('./lib/output/json');
 
 main(process.argv.slice(2)).then(
-  (code) => { process.exitCode = code; },
+  (code) => {
+    process.exitCode = code;
+  },
   (e) => {
     process.stderr.write(`agents: ${e.message}\n`);
     if (process.argv.includes('--json')) out(`${JSON.stringify(failure(e))}\n`);

@@ -8,7 +8,8 @@
  * @throws {TypeError} for anything but the number of one other process
  */
 function endProcess(pid, kill = (p, signal) => process.kill(p, signal)) {
-  if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid) throw new TypeError(`not the number of a process to end: ${pid}`);
+  if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid)
+    throw new TypeError(`not the number of a process to end: ${pid}`);
   try {
     kill(pid, 'SIGKILL');
   } catch (e) {

@@ -22,7 +22,17 @@ function socketPath(home) {
 
 /** The key Claude Code leaves next to a session's registry entry, for the other sessions of the same user. */
 function writeKey(root, pid, socket, token) {
-  write(path.join(root, 'sessions', `${pid}.${crypto.createHash('sha256').update(WINDOWS ? socket.toLowerCase() : socket).digest('hex')}.key`), { peerToken: token });
+  write(
+    path.join(
+      root,
+      'sessions',
+      `${pid}.${crypto
+        .createHash('sha256')
+        .update(WINDOWS ? socket.toLowerCase() : socket)
+        .digest('hex')}.key`,
+    ),
+    { peerToken: token },
+  );
 }
 
 /**
@@ -68,7 +78,14 @@ const HOSTS = [{ name: 'hub', flag: 'r' }, { name: 'devbox' }, { name: 'devbox-t
  * prints there; every call is recorded with its config folder, but for the version and sign-in
  * checks, which are in `checks`.
  */
-function fakeExec({ home, agents = {}, bg, logs = '', version = '2.1.358 (Claude Code)', auth = { code: 0, stdout: '{"loggedIn":true}' } } = {}) {
+function fakeExec({
+  home,
+  agents = {},
+  bg,
+  logs = '',
+  version = '2.1.358 (Claude Code)',
+  auth = { code: 0, stdout: '{"loggedIn":true}' },
+} = {}) {
   const calls = [];
   const checks = [];
   const exec = (bin, args, opts = {}) => {
@@ -77,13 +94,17 @@ function fakeExec({ home, agents = {}, bg, logs = '', version = '2.1.358 (Claude
     if (args[0] === '--version' || args[0] === 'auth') {
       checks.push(call);
       if (args[0] === 'auth') return { stderr: '', ...auth };
-      return version === null ? { code: 1, stdout: '', stderr: 'spawnSync claude ENOENT', missing: true } : { code: 0, stdout: `${version}\n`, stderr: '' };
+      return version === null
+        ? { code: 1, stdout: '', stderr: 'spawnSync claude ENOENT', missing: true }
+        : { code: 0, stdout: `${version}\n`, stderr: '' };
     }
     calls.push(call);
     if (args[0] === 'agents') return { code: 0, stdout: JSON.stringify(agents[root] || []), stderr: '' };
-    if (args[0] === '--bg') return bg ? bg(args, opts, root) : { code: 0, stdout: 'backgrounded · abcd1234 · fresh\n', stderr: '' };
+    if (args[0] === '--bg')
+      return bg ? bg(args, opts, root) : { code: 0, stdout: 'backgrounded · abcd1234 · fresh\n', stderr: '' };
     if (args[0] === 'logs') return { code: 0, stdout: logs, stderr: '' };
-    if (args[0] === 'stop' || args[0] === 'respawn') return { code: 0, stdout: `${args[0]}ped ${args[1]}\n`, stderr: '' };
+    if (args[0] === 'stop' || args[0] === 'respawn')
+      return { code: 0, stdout: `${args[0]}ped ${args[1]}\n`, stderr: '' };
     return { code: 1, stdout: '', stderr: `unexpected ${bin} ${args.join(' ')}` };
   };
   return { exec, calls, checks };
@@ -129,10 +150,26 @@ function stubSsh(answers = {}) {
   const ssh = async (alias, command, input, timeoutMs) => {
     const req = JSON.parse(Buffer.from(/ - ([A-Za-z0-9+/=]+);/.exec(command)[1], 'base64').toString('utf8'));
     calls.push({ alias, command, input, timeoutMs, req });
-    if (!answers[alias]) return { code: 255, stdout: '', stderr: `ssh: connect to host ${alias} port 22: Connection timed out` };
+    if (!answers[alias])
+      return { code: 255, stdout: '', stderr: `ssh: connect to host ${alias} port 22: Connection timed out` };
     return { code: 0, stdout: `\n${JSON.stringify(await answers[alias](req))}\n`, stderr: '' };
   };
   return { ssh, calls };
 }
 
-module.exports = { WINDOWS, localArgv, socketPath, writeKey, WORK, HOSTS, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli, stubSsh };
+module.exports = {
+  WINDOWS,
+  localArgv,
+  socketPath,
+  writeKey,
+  WORK,
+  HOSTS,
+  tmpHome,
+  write,
+  dirs,
+  trust,
+  fakeExec,
+  hostDeps,
+  cli,
+  stubSsh,
+};

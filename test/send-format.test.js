@@ -59,6 +59,14 @@ function holds(file, needles) {
 
 const bin = programary();
 
-test('the installed Claude Code still parses the message format agents send writes', { skip: bin ? false : 'no native claude binary on PATH, so the format cannot be checked here' }, () => {
-  assert.deepStrictEqual(holds(bin, NEEDLES), NEEDLES, `${bin} no longer holds the cross-session message parser agents send relies on: check DESIGN.md (agents send) before using it`);
-});
+test(
+  'the installed Claude Code still parses the message format agents send writes',
+  { skip: bin ? false : 'no native claude binary on PATH, so the format cannot be checked here' },
+  () => {
+    assert.deepStrictEqual(
+      holds(bin, NEEDLES),
+      NEEDLES,
+      `${bin} no longer holds the cross-session message parser agents send relies on: check DESIGN.md (agents send) before using it`,
+    );
+  },
+);

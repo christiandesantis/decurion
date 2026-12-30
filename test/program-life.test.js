@@ -12,11 +12,17 @@ test('a session from start to finish, through a real claude program', (t) => {
   const prompt = '-say "hi" & echo %PATH% ^| more > out.txt; $HOME `x` $(x) !x! \\"\\\\ \'it\'\nsecond line \u00f1 \\';
   const made = json('new', '--name', 'shop', '--', prompt);
   assert.deepStrictEqual([made.name, made.dir, made.account], ['shop', project, 'default']);
-  assert.deepStrictEqual(calls().find((c) => c[0] === '--bg'), ['--bg', '--name', 'shop', '--', prompt]);
+  assert.deepStrictEqual(
+    calls().find((c) => c[0] === '--bg'),
+    ['--bg', '--name', 'shop', '--', prompt],
+  );
   assert.deepStrictEqual(fs.readdirSync(project), ['.git'], 'no shell ran any of it');
 
   const [s] = json('ls').sessions;
-  assert.deepStrictEqual([s.id, s.name, s.activity, s.class, s.cwd, s.running], [made.id, 'shop', 'idle', 'running', project, true]);
+  assert.deepStrictEqual(
+    [s.id, s.name, s.activity, s.class, s.cwd, s.running],
+    [made.id, 'shop', 'idle', 'running', project, true],
+  );
   assert.ok(run(['ls']).stdout.includes(`~${path.sep}code${path.sep}my shop`));
 
   const sent = json('send', 'shop', 'the key is in place', '--verify');

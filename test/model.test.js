@@ -16,7 +16,14 @@ const can = (...names) => ({ ...NONE, ...Object.fromEntries(names.map((n) => [n,
 const LOOKED_AT = can('read', 'message');
 
 // What each process says about how it was started, and what that makes it.
-const STARTED = [['terminal', 'cli'], ['desktop', 'claude-desktop'], ['editor', 'claude-vscode'], ['script', 'sdk-cli'], ['cloud', 'remote'], ['unknown', 'something-new']];
+const STARTED = [
+  ['terminal', 'cli'],
+  ['desktop', 'claude-desktop'],
+  ['editor', 'claude-vscode'],
+  ['script', 'sdk-cli'],
+  ['cloud', 'remote'],
+  ['unknown', 'something-new'],
+];
 
 /** A machine with a session of every kind, each with a conversation and one inbox that takes every message. */
 async function machine(t) {
@@ -27,42 +34,121 @@ async function machine(t) {
   const slug = (root) => path.join(root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
   const socket = socketPath(home);
   const server = net.createServer((c) => c.resume());
-  await new Promise((r) => { server.listen(socket, r); });
+  await new Promise((r) => {
+    server.listen(socket, r);
+  });
   t.after(() => server.close());
   const listed = [];
   const live = new Set();
-  const talk = (n, { root = base, entrypoint = 'cli', extra = {}, title = null } = {}) => write(path.join(slug(root), `${uuid(n)}.jsonl`), [
-    { type: 'user', cwd, entrypoint, sessionId: uuid(n), timestamp: '2026-11-30T10:00:00.000Z', message: { role: 'user', content: 'mend the till' }, ...extra },
-    { type: 'assistant', cwd, entrypoint, sessionId: uuid(n), timestamp: '2026-11-30T10:05:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'The till is mended.' }] }, ...extra },
-    ...(title ? [{ type: 'custom-title', customTitle: title, sessionId: uuid(n) }] : []),
-  ].map((e) => `${JSON.stringify(e)}\n`).join(''));
+  const talk = (n, { root = base, entrypoint = 'cli', extra = {}, title = null } = {}) =>
+    write(
+      path.join(slug(root), `${uuid(n)}.jsonl`),
+      [
+        {
+          type: 'user',
+          cwd,
+          entrypoint,
+          sessionId: uuid(n),
+          timestamp: '2026-11-30T10:00:00.000Z',
+          message: { role: 'user', content: 'mend the till' },
+          ...extra,
+        },
+        {
+          type: 'assistant',
+          cwd,
+          entrypoint,
+          sessionId: uuid(n),
+          timestamp: '2026-11-30T10:05:00.000Z',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'The till is mended.' }] },
+          ...extra,
+        },
+        ...(title ? [{ type: 'custom-title', customTitle: title, sessionId: uuid(n) }] : []),
+      ]
+        .map((e) => `${JSON.stringify(e)}\n`)
+        .join(''),
+    );
   const runs = (pid, entry, { inbox = true } = {}) => {
     live.add(pid);
-    write(path.join(base, `sessions/${pid}.json`), { pid, cwd, startedAt: pid, ...(inbox ? { messagingSocketPath: socket, peerProtocol: 1 } : {}), ...entry });
+    write(path.join(base, `sessions/${pid}.json`), {
+      pid,
+      cwd,
+      startedAt: pid,
+      ...(inbox ? { messagingSocketPath: socket, peerProtocol: 1 } : {}),
+      ...entry,
+    });
     writeKey(base, pid, socket, 'key');
   };
   const process_ = (n, name, entrypoint, { host = entrypoint === 'claude-desktop', ...opts } = {}) => {
-    listed.push({ pid: 100 + n, kind: 'interactive', cwd, sessionId: uuid(n), name, status: 'idle', startedAt: 100 + n });
-    runs(100 + n, { kind: 'interactive', entrypoint, sessionId: uuid(n), name, ...(host ? { hostSessionId: 'local_made-up' } : {}) }, opts);
+    listed.push({
+      pid: 100 + n,
+      kind: 'interactive',
+      cwd,
+      sessionId: uuid(n),
+      name,
+      status: 'idle',
+      startedAt: 100 + n,
+    });
+    runs(
+      100 + n,
+      {
+        kind: 'interactive',
+        entrypoint,
+        sessionId: uuid(n),
+        name,
+        ...(host ? { hostSessionId: 'local_made-up' } : {}),
+      },
+      opts,
+    );
   };
   const job = (n, name, { running = false, state = {} } = {}) => {
     const id = uuid(n).slice(0, 8);
-    listed.push({ id, kind: 'background', cwd, sessionId: uuid(n), name, state: 'done', startedAt: n, ...(running ? { pid: 100 + n, status: 'idle' } : {}) });
-    write(path.join(base, 'jobs', id, 'state.json'), { state: 'done', name, sessionId: uuid(n), template: 'bg', ...state });
+    listed.push({
+      id,
+      kind: 'background',
+      cwd,
+      sessionId: uuid(n),
+      name,
+      state: 'done',
+      startedAt: n,
+      ...(running ? { pid: 100 + n, status: 'idle' } : {}),
+    });
+    write(path.join(base, 'jobs', id, 'state.json'), {
+      state: 'done',
+      name,
+      sessionId: uuid(n),
+      template: 'bg',
+      ...state,
+    });
     if (running) runs(100 + n, { kind: 'bg', entrypoint: 'cli', jobId: id, sessionId: uuid(n), name });
   };
   const fx = fakeExec({ home, agents: { [base]: listed } });
   const exec = (bin, args, opts) => {
-    if (args[0] === 'respawn') runs(900, { kind: 'bg', jobId: args[1], sessionId: listed.find((s) => s.id === args[1]).sessionId });
+    if (args[0] === 'respawn')
+      runs(900, { kind: 'bg', jobId: args[1], sessionId: listed.find((s) => s.id === args[1]).sessionId });
     return fx.exec(bin, args, opts);
   };
   const d = hostDeps(home, { exec, now: () => NOW, config: { accounts: [WORK], hosts: [{ name: 'hub' }] } });
   d.isLive = (pid) => live.has(pid);
   const run = async (...argv) => {
-    const r = await cli([...argv, '--json'], { here: 'laptop', hostDeps: d, cwd, now: () => NOW, ssh: async () => ({ code: 255, stdout: '', stderr: 'down' }) });
+    const r = await cli([...argv, '--json'], {
+      here: 'laptop',
+      hostDeps: d,
+      cwd,
+      now: () => NOW,
+      ssh: async () => ({ code: 255, stdout: '', stderr: 'down' }),
+    });
     return r.error ? { ok: false, code: r.error.code, error: r.error.message } : JSON.parse(r.stdout);
   };
-  const text = async (...argv) => (await cli(argv, { here: 'laptop', hostDeps: d, cwd, now: () => NOW, ssh: async () => ({ code: 255, stdout: '', stderr: 'down' }) })).stdout;
+  const text = async (...argv) =>
+    (
+      await cli(argv, {
+        here: 'laptop',
+        hostDeps: d,
+        cwd,
+        now: () => NOW,
+        ssh: async () => ({ code: 255, stdout: '', stderr: 'down' }),
+      })
+    ).stdout;
   return { home, base, cwd, slug, socket, d, talk, process_, job, runs, run, text };
 }
 
@@ -89,13 +175,24 @@ test('origin: a background session is that however it was started, any other is 
   const s = byName(await run('ls'));
   for (const [origin] of STARTED) assert.strictEqual(s[origin].origin, origin);
   assert.deepStrictEqual([s.silent.origin, s.made.origin], ['unknown', 'background']);
-  assert.strictEqual(s['run by a session of the app'].origin, 'unknown', 'what a session of the app runs inherits its name, and is none of its sessions');
-  assert.deepStrictEqual([s.desktop.kind, s.desktop.found, s.desktop.activity], ['interactive', false, 'idle'], 'what was there before means what it did');
+  assert.strictEqual(
+    s['run by a session of the app'].origin,
+    'unknown',
+    'what a session of the app runs inherits its name, and is none of its sessions',
+  );
+  assert.deepStrictEqual(
+    [s.desktop.kind, s.desktop.found, s.desktop.activity],
+    ['interactive', false, 'idle'],
+    'what was there before means what it did',
+  );
 });
 
 test('can: what it says of each kind of session is what the commands do', async (t) => {
   const { base, process_, job, talk, run } = await machine(t);
-  STARTED.forEach(([origin, entrypoint], i) => { process_(i + 1, origin, entrypoint); talk(i + 1, { entrypoint }); });
+  STARTED.forEach(([origin, entrypoint], i) => {
+    process_(i + 1, origin, entrypoint);
+    talk(i + 1, { entrypoint });
+  });
   process_(7, 'bare', 'sdk-cli', { inbox: false });
   talk(7);
   process_(8, 'nothing said yet', 'cli');
@@ -173,8 +270,17 @@ test('key: host, account and conversation, unlike the short id never the same tw
   process_(3, 'shop', 'cli');
   const { sessions } = await run('ls');
   const keys = sessions.map((s) => s.key);
-  assert.deepStrictEqual([...keys].sort(), [`laptop/default/${uuid(1)}`, `laptop/default/${uuid(2)}`, `laptop/default/${uuid(3)}`, `laptop/default/${uuid(3)}+103`]);
-  assert.strictEqual(sessions.find((s) => s.pid === 103).key, `laptop/default/${uuid(3)}+103`, 'a second process on a conversation is told apart by its pid');
+  assert.deepStrictEqual([...keys].sort(), [
+    `laptop/default/${uuid(1)}`,
+    `laptop/default/${uuid(2)}`,
+    `laptop/default/${uuid(3)}`,
+    `laptop/default/${uuid(3)}+103`,
+  ]);
+  assert.strictEqual(
+    sessions.find((s) => s.pid === 103).key,
+    `laptop/default/${uuid(3)}+103`,
+    'a second process on a conversation is told apart by its pid',
+  );
   assert.strictEqual((await run('summary', 'same name')).code, 'ambiguous');
   for (const key of keys) assert.strictEqual((await run('summary', key)).session.key, key);
   assert.strictEqual((await run('summary', 'shop')).session.id, uuid(3).slice(0, 8), 'names go on working');
@@ -186,20 +292,34 @@ test('key: it says where to look, so no other host is asked, and a flag cannot c
   process_(1, 'one', 'cli');
   const key = `laptop/default/${uuid(1)}`;
   assert.strictEqual((await run('peek', key, '--host', 'laptop', '--account', 'default')).ok, true);
-  assert.deepStrictEqual([(await run('peek', key, '--host', 'hub')).code, (await run('peek', key, '--account', 'work')).code], ['usage', 'usage']);
+  assert.deepStrictEqual(
+    [(await run('peek', key, '--host', 'hub')).code, (await run('peek', key, '--account', 'work')).code],
+    ['usage', 'usage'],
+  );
   assert.strictEqual((await run('peek', `hub/default/${uuid(1)}`)).code, 'unreachable');
   assert.match((await run('peek', `elsewhere/default/${uuid(1)}`)).error, /no host elsewhere/);
-  assert.strictEqual((await run('peek', `laptop/work/${uuid(1)}`)).code, 'not-found', 'the same conversation on another account is another session');
+  assert.strictEqual(
+    (await run('peek', `laptop/work/${uuid(1)}`)).code,
+    'not-found',
+    'the same conversation on another account is another session',
+  );
 });
 
 test('elsewhere: a Remote Control link while it is connected', async (t) => {
   const { process_, job, runs, run } = await machine(t);
   process_(1, 'connected', 'claude-desktop');
-  runs(101, { kind: 'interactive', entrypoint: 'claude-desktop', sessionId: uuid(1), bridgeSessionId: 'session_01one' });
+  runs(101, {
+    kind: 'interactive',
+    entrypoint: 'claude-desktop',
+    sessionId: uuid(1),
+    bridgeSessionId: 'session_01one',
+  });
   process_(2, 'not connected', 'claude-desktop');
   job(3, 'asleep', { state: { bridgeSessionId: 'session_01three' } });
   const s = byName(await run('ls'));
-  assert.deepStrictEqual(s.connected.elsewhere, [{ where: 'remote-control', link: 'https://claude.ai/code/session_01one' }]);
+  assert.deepStrictEqual(s.connected.elsewhere, [
+    { where: 'remote-control', link: 'https://claude.ai/code/session_01one' },
+  ]);
   assert.deepStrictEqual([s['not connected'].elsewhere, s.asleep.elsewhere], [[], []]);
   assert.strictEqual(s.asleep.link, 'https://claude.ai/code/session_01three', 'the address it had is still told');
 });
@@ -217,7 +337,10 @@ test('ls --ended: conversations no process has any more, marked as found, and on
   write(path.join(slug(base), 'agent-1234.jsonl'), '{"type":"user"}\n');
   write(path.join(slug(base), `${uuid(6)}.jsonl`), '{"type":"mode","mode":"normal"}\n');
   fs.utimesSync(path.join(slug(base), `${uuid(3)}.jsonl`), new Date(NOW), new Date(NOW));
-  assert.deepStrictEqual((await run('ls')).sessions.map((s) => s.found), [false, false]);
+  assert.deepStrictEqual(
+    (await run('ls')).sessions.map((s) => s.found),
+    [false, false],
+  );
   const j = await run('ls', '--ended');
   const found = j.sessions.filter((s) => s.found);
   assert.deepStrictEqual(found.map((s) => [s.sessionId, s.origin, s.kind, s.name, s.account]).sort(), [
@@ -227,7 +350,10 @@ test('ls --ended: conversations no process has any more, marked as found, and on
     [uuid(7), 'unknown', 'interactive', 'run by an app session', 'default'],
   ]);
   const one = found.find((s) => s.origin === 'desktop');
-  assert.deepStrictEqual([one.id, one.running, one.activity, one.class, one.startedAt, one.elsewhere], [null, false, 'asleep', null, Date.parse('2026-11-30T10:00:00.000Z'), []]);
+  assert.deepStrictEqual(
+    [one.id, one.running, one.activity, one.class, one.startedAt, one.elsewhere],
+    [null, false, 'asleep', null, Date.parse('2026-11-30T10:00:00.000Z'), []],
+  );
   assert.deepStrictEqual([one.sleep.claim, one.sleep.since], ['ended', '2026-11-30T10:05:00.000Z']);
   assert.strictEqual(j.unfinished, 1, 'an ended one is not work that was left');
   for (const s of found) {
@@ -236,9 +362,20 @@ test('ls --ended: conversations no process has any more, marked as found, and on
   }
   assert.match((await run('send', one.key, 'hi')).error, /has ended/);
   assert.match((await run('done', found.find((s) => s.origin === 'background').key)).error, /has ended/);
-  assert.strictEqual((await run('summary', one.sessionId)).lastMessage.text, 'The till is mended.', 'the whole id finds it too');
-  assert.strictEqual((await run('summary', 'an older app session')).code, 'not-found', 'a name is looked for only among the sessions there are');
-  assert.match(await text('ls', '--ended', '--origin', 'desktop'), /an older app session\s+00000003\s+ended 9h ago\s+desktop/);
+  assert.strictEqual(
+    (await run('summary', one.sessionId)).lastMessage.text,
+    'The till is mended.',
+    'the whole id finds it too',
+  );
+  assert.strictEqual(
+    (await run('summary', 'an older app session')).code,
+    'not-found',
+    'a name is looked for only among the sessions there are',
+  );
+  assert.match(
+    await text('ls', '--ended', '--origin', 'desktop'),
+    /an older app session\s+00000003\s+ended 9h ago\s+desktop/,
+  );
 });
 
 test('ls --origin keeps one kind', async (t) => {

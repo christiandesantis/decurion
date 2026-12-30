@@ -37,29 +37,74 @@ function fixture(t, { now = AFTER, autoDoneAfterDays = 30 } = {}) {
     d2000001: { name: 'no-since', state: 'done', noUpdated: true },
   };
   for (const [id, j] of Object.entries(jobs)) {
-    write(path.join(base, 'jobs', id, 'state.json'), { state: j.state, sessionId: `${id}-full`, name: j.name, cwd: `${home}/code/x`, ...(j.noUpdated ? {} : { updatedAt: '2026-09-01T00:00:00.000Z' }) });
+    write(path.join(base, 'jobs', id, 'state.json'), {
+      state: j.state,
+      sessionId: `${id}-full`,
+      name: j.name,
+      cwd: `${home}/code/x`,
+      ...(j.noUpdated ? {} : { updatedAt: '2026-09-01T00:00:00.000Z' }),
+    });
   }
-  write(path.join(base, 'daemon.log'), `${[
-    L.claimed('2026-10-01T09:00:00.000Z', 'a1000001'),
-    L.retire('2026-11-20T10:00:00.000Z', 'b1000001', 'settled'), L.settled('2026-11-20T10:00:00.050Z', 'b1000001', 'done'),
-    L.retire('2026-12-20T10:00:00.000Z', 'c1000001', 'idle-prompt'), L.settled('2026-12-20T10:00:00.050Z', 'c1000001', 'done'),
-    L.settled('2026-11-01T10:00:00.000Z', 'd1000001', 'killed'),
-    L.settled('2026-11-01T10:00:00.000Z', 'e1000001', 'killed'),
-    L.settled('2026-11-10T10:00:00.000Z', 'f1000001', 'killed'),
-    L.retire('2026-11-01T10:00:00.000Z', 'a2000001', 'settled'), L.settled('2026-11-01T10:00:00.050Z', 'a2000001', 'done'),
-    L.retire('2026-10-03T10:00:00.000Z', 'b2000001', 'settled'), L.settled('2026-10-03T10:00:00.050Z', 'b2000001', 'done'),
-    L.retire('2026-10-03T10:00:00.000Z', 'c2000001', 'settled'), L.settled('2026-10-03T10:00:00.050Z', 'c2000001', 'done'),
-  ].join('\n')}\n`);
+  write(
+    path.join(base, 'daemon.log'),
+    `${[
+      L.claimed('2026-10-01T09:00:00.000Z', 'a1000001'),
+      L.retire('2026-11-20T10:00:00.000Z', 'b1000001', 'settled'),
+      L.settled('2026-11-20T10:00:00.050Z', 'b1000001', 'done'),
+      L.retire('2026-12-20T10:00:00.000Z', 'c1000001', 'idle-prompt'),
+      L.settled('2026-12-20T10:00:00.050Z', 'c1000001', 'done'),
+      L.settled('2026-11-01T10:00:00.000Z', 'd1000001', 'killed'),
+      L.settled('2026-11-01T10:00:00.000Z', 'e1000001', 'killed'),
+      L.settled('2026-11-10T10:00:00.000Z', 'f1000001', 'killed'),
+      L.retire('2026-11-01T10:00:00.000Z', 'a2000001', 'settled'),
+      L.settled('2026-11-01T10:00:00.050Z', 'a2000001', 'done'),
+      L.retire('2026-10-03T10:00:00.000Z', 'b2000001', 'settled'),
+      L.settled('2026-10-03T10:00:00.050Z', 'b2000001', 'done'),
+      L.retire('2026-10-03T10:00:00.000Z', 'c2000001', 'settled'),
+      L.settled('2026-10-03T10:00:00.050Z', 'c2000001', 'done'),
+    ].join('\n')}\n`,
+  );
   const marks = path.join(home, 'state/marks/default');
-  write(path.join(marks, 'd1000001.json'), { mark: 'parked', at: '2026-11-01T10:00:00.000Z', id: 'd1000001', handoff: '/notes/x.md' });
+  write(path.join(marks, 'd1000001.json'), {
+    mark: 'parked',
+    at: '2026-11-01T10:00:00.000Z',
+    id: 'd1000001',
+    handoff: '/notes/x.md',
+  });
   write(path.join(marks, 'e1000001.json'), { mark: 'done', at: '2026-11-01T10:00:00.000Z', id: 'e1000001' });
-  write(path.join(marks, 'b2000001.json'), { mark: 'parked', at: '2026-10-01T10:00:00.000Z', wokenAt: '2026-10-02T10:00:00.000Z', id: 'b2000001', handoff: '/notes/lapsed.md' });
-  write(path.join(marks, 'c2000001.json'), { mark: 'done', at: '2026-10-01T10:00:00.000Z', wokenAt: '2026-12-10T10:00:00.000Z', id: 'c2000001' });
+  write(path.join(marks, 'b2000001.json'), {
+    mark: 'parked',
+    at: '2026-10-01T10:00:00.000Z',
+    wokenAt: '2026-10-02T10:00:00.000Z',
+    id: 'b2000001',
+    handoff: '/notes/lapsed.md',
+  });
+  write(path.join(marks, 'c2000001.json'), {
+    mark: 'done',
+    at: '2026-10-01T10:00:00.000Z',
+    wokenAt: '2026-12-10T10:00:00.000Z',
+    id: 'c2000001',
+  });
   // a1 runs as a background worker; a2's conversation is open in a terminal.
   write(path.join(base, 'sessions/11.json'), { pid: 11, kind: 'bg', jobId: 'a1000001', sessionId: 'a1000001-full' });
   write(path.join(base, 'sessions/12.json'), { pid: 12, kind: 'interactive', sessionId: 'a2000001-full' });
-  const agents = Object.entries(jobs).map(([id, j]) => ({ ...(id === 'a1000001' ? { pid: 11, status: 'busy' } : {}), id, kind: 'background', cwd: `${home}/code/x`, sessionId: `${id}-full`, name: j.name, state: j.state }));
-  agents.push({ pid: 12, kind: 'interactive', cwd: home, sessionId: 'a2000001-full', name: 'held-elsewhere', status: 'idle' });
+  const agents = Object.entries(jobs).map(([id, j]) => ({
+    ...(id === 'a1000001' ? { pid: 11, status: 'busy' } : {}),
+    id,
+    kind: 'background',
+    cwd: `${home}/code/x`,
+    sessionId: `${id}-full`,
+    name: j.name,
+    state: j.state,
+  }));
+  agents.push({
+    pid: 12,
+    kind: 'interactive',
+    cwd: home,
+    sessionId: 'a2000001-full',
+    name: 'held-elsewhere',
+    status: 'idle',
+  });
   const fx = fakeExec({ home, agents: { [base]: agents } });
   const d = hostDeps(home, { exec: fx.exec, live: [11, 12], now: () => now, config: { autoDoneAfterDays } });
   return { home, base, marks, hostDeps: d, calls: fx.calls };
@@ -83,21 +128,41 @@ test('the snapshot marks done only sessions asleep over the limit, never running
   const { home, marks, hostDeps: d, calls } = fixture(t, { now: AFTER });
   const r = host.snapshotAll(host.context(d));
   assert.strictEqual(r.saved, true);
-  assert.deepStrictEqual(r.autoDone.marked.map((m) => m.name), ['finished-old', 'lapsed-mark', 'by-hand-old']);
+  assert.deepStrictEqual(
+    r.autoDone.marked.map((m) => m.name),
+    ['finished-old', 'lapsed-mark', 'by-hand-old'],
+  );
   // it reads job folders and the registry, and never asks claude for its list or stops anything
-  assert.deepStrictEqual(calls.filter((c) => c.bin === 'claude'), []);
+  assert.deepStrictEqual(
+    calls.filter((c) => c.bin === 'claude'),
+    [],
+  );
   const m = readJson(path.join(marks, 'b1000001.json'));
   assert.deepStrictEqual(m, {
-    mark: 'done', at: new Date(AFTER).toISOString(), id: 'b1000001', sessionId: 'b1000001-full', name: 'finished-old', account: 'default',
-    cwd: `${home}/code/x`, handoff: null, note: 'auto: asleep over 30 days', auto: true,
+    mark: 'done',
+    at: new Date(AFTER).toISOString(),
+    id: 'b1000001',
+    sessionId: 'b1000001-full',
+    name: 'finished-old',
+    account: 'default',
+    cwd: `${home}/code/x`,
+    handoff: null,
+    note: 'auto: asleep over 30 days',
+    auto: true,
   });
   // a lapsed mark's handoff stays readable in the new one
   assert.strictEqual(readJson(path.join(marks, 'b2000001.json')).handoff, '/notes/lapsed.md');
   // the parked, done and recently woken marks are as they were
-  assert.deepStrictEqual(readJson(path.join(marks, 'd1000001.json')), { mark: 'parked', at: '2026-11-01T10:00:00.000Z', id: 'd1000001', handoff: '/notes/x.md' });
+  assert.deepStrictEqual(readJson(path.join(marks, 'd1000001.json')), {
+    mark: 'parked',
+    at: '2026-11-01T10:00:00.000Z',
+    id: 'd1000001',
+    handoff: '/notes/x.md',
+  });
   assert.strictEqual(readJson(path.join(marks, 'e1000001.json')).auto, undefined);
   assert.strictEqual(readJson(path.join(marks, 'c2000001.json')).auto, undefined);
-  for (const id of ['a1000001', 'c1000001', 'a2000001', 'd2000001']) assert.ok(!fs.existsSync(path.join(marks, `${id}.json`)), id);
+  for (const id of ['a1000001', 'c1000001', 'a2000001', 'd2000001'])
+    assert.ok(!fs.existsSync(path.join(marks, `${id}.json`)), id);
 });
 
 test('the auto marks are idempotent: the next snapshot marks nothing and rewrites nothing', (t) => {
@@ -109,7 +174,10 @@ test('the auto marks are idempotent: the next snapshot marks nothing and rewrite
   now += 5 * 60000;
   const r = host.snapshotAll(host.context(d));
   assert.deepStrictEqual(r.autoDone.marked, []);
-  assert.deepStrictEqual(Object.fromEntries(markFiles(marks).map((f) => [f, fs.readFileSync(path.join(marks, f), 'utf8')])), first);
+  assert.deepStrictEqual(
+    Object.fromEntries(markFiles(marks).map((f) => [f, fs.readFileSync(path.join(marks, f), 'utf8')])),
+    first,
+  );
 });
 
 test('an auto mark shows as done (auto) and is hidden; waking the session ends it the usual way, with the full time again', async (t) => {

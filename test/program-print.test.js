@@ -23,7 +23,14 @@ test('programs that save the same state at once all succeed, and leave one whole
   const home = tmpHome(t);
   dirs(home, ['.claude']);
   const script = `const host = require(${JSON.stringify(require.resolve('./parts'))}); for (let n = 0; n < 40; n++) host.snapshot(host.context({ home: ${JSON.stringify(home)}, env: {}, config: {} }));`;
-  const codes = await Promise.all([1, 2, 3, 4].map(() => new Promise((r) => { cp.spawn(process.execPath, ['-e', script], { stdio: 'inherit' }).on('exit', r); })));
+  const codes = await Promise.all(
+    [1, 2, 3, 4].map(
+      () =>
+        new Promise((r) => {
+          cp.spawn(process.execPath, ['-e', script], { stdio: 'inherit' }).on('exit', r);
+        }),
+    ),
+  );
   assert.deepStrictEqual(codes, [0, 0, 0, 0]);
   const dir = path.dirname(require('./parts').snapshot(require('./parts').context({ home, env: {}, config: {} })).file);
   assert.deepStrictEqual(fs.readdirSync(dir), ['running.json']);

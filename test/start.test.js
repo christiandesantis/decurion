@@ -14,25 +14,55 @@ function setup(t, { bg, config, ...fake } = {}) {
   const fx = fakeExec({
     home,
     ...fake,
-    bg: bg || ((args, opts, root) => {
-      write(path.join(root, 'jobs/abcd1234/state.json'), { sessionId: 'abcd1234-full' });
-      write(path.join(root, 'sessions/999.json'), { pid: 999, kind: 'bg', jobId: 'abcd1234', sessionId: 'abcd1234-full', bridgeSessionId: 'session_01new' });
-      return { code: 0, stdout: 'Starting background service…\nbackgrounded · abcd1234 · fix-it\n  claude agents  list sessions\n', stderr: '' };
-    }),
+    bg:
+      bg ||
+      ((args, opts, root) => {
+        write(path.join(root, 'jobs/abcd1234/state.json'), { sessionId: 'abcd1234-full' });
+        write(path.join(root, 'sessions/999.json'), {
+          pid: 999,
+          kind: 'bg',
+          jobId: 'abcd1234',
+          sessionId: 'abcd1234-full',
+          bridgeSessionId: 'session_01new',
+        });
+        return {
+          code: 0,
+          stdout: 'Starting background service…\nbackgrounded · abcd1234 · fix-it\n  claude agents  list sessions\n',
+          stderr: '',
+        };
+      }),
   });
-  return { home, h: host.context(hostDeps(home, { exec: fx.exec, config: { accounts: [WORK], ...config } })), calls: fx.calls, checks: fx.checks };
+  return {
+    home,
+    h: host.context(hostDeps(home, { exec: fx.exec, config: { accounts: [WORK], ...config } })),
+    calls: fx.calls,
+    checks: fx.checks,
+  };
 }
 
 test('start: Remote Control when asked for, before the name; the prompt after --, in the project folder', (t) => {
   const { home, h, calls } = setup(t);
-  const r = host.start(h, { project: 'webapp', name: 'fix-it', prompt: '-starts with a dash', remoteControl: true, waitMs: 0 });
+  const r = host.start(h, {
+    project: 'webapp',
+    name: 'fix-it',
+    prompt: '-starts with a dash',
+    remoteControl: true,
+    waitMs: 0,
+  });
   const bg = calls.find((c) => c.args[0] === '--bg');
   assert.deepStrictEqual(bg.args, ['--bg', '--remote-control', '--name', 'fix-it', '--', '-starts with a dash']);
   assert.strictEqual(bg.cwd, path.join(home, 'code/webapp'));
   assert.strictEqual(bg.configDirSet, false);
-  assert.deepStrictEqual({ id: r.id, name: r.name, sessionId: r.sessionId, account: r.account, link: r.link }, {
-    id: 'abcd1234', name: 'fix-it', sessionId: 'abcd1234-full', account: 'default', link: 'https://claude.ai/code/session_01new',
-  });
+  assert.deepStrictEqual(
+    { id: r.id, name: r.name, sessionId: r.sessionId, account: r.account, link: r.link },
+    {
+      id: 'abcd1234',
+      name: 'fix-it',
+      sessionId: 'abcd1234-full',
+      account: 'default',
+      link: 'https://claude.ai/code/session_01new',
+    },
+  );
 });
 
 test('start: a folder, a worktree is passed on', (t) => {
@@ -44,16 +74,22 @@ test('start: a folder, a worktree is passed on', (t) => {
   assert.strictEqual(r.account, 'work');
 });
 
-test('start: no project or path means the caller\'s folder, and there is none on another host', (t) => {
+test("start: no project or path means the caller's folder, and there is none on another host", (t) => {
   const { home, h, calls } = setup(t);
   host.start(h, { cwd: path.join(home, 'code/webapp'), prompt: 'hello', waitMs: 0 });
   assert.strictEqual(calls.find((c) => c.args[0] === '--bg').cwd, path.join(home, 'code/webapp'));
-  assert.throws(() => host.start(h, { prompt: 'hello' }), (e) => e.code === 'usage' && /give --project or --path/.test(e.message));
+  assert.throws(
+    () => host.start(h, { prompt: 'hello' }),
+    (e) => e.code === 'usage' && /give --project or --path/.test(e.message),
+  );
 });
 
 test('start: the default folder is for a new session with no folder of its own: from the home folder, or on another host', (t) => {
   const { home, h, calls } = setup(t, { config: { defaultFolder: '~/code' } });
-  const where = (req) => { calls.length = 0; return [host.start(h, { waitMs: 0, ...req }), calls.find((c) => c.args[0] === '--bg').cwd]; };
+  const where = (req) => {
+    calls.length = 0;
+    return [host.start(h, { waitMs: 0, ...req }), calls.find((c) => c.args[0] === '--bg').cwd];
+  };
   let [r, cwd] = where({});
   assert.deepStrictEqual([r.dir, cwd], [path.join(home, 'code'), path.join(home, 'code')]);
   assert.match(r.notes.join('\n'), /no folder was given, so it started in the default one/);
@@ -62,10 +98,21 @@ test('start: the default folder is for a new session with no folder of its own: 
   [r, cwd] = where({ cwd: path.join(home, 'code/webapp') });
   assert.strictEqual(cwd, path.join(home, 'code/webapp'), 'the folder you are in comes first');
   assert.doesNotMatch(r.notes.join('\n'), /default/);
-  assert.throws(() => host.start(h, { cwd: path.dirname(home) }), (e) => e.code === 'untrusted', 'and is never exchanged for another because of its trust');
-  assert.throws(() => host.start(h, { path: home }), (e) => e.code === 'refused', 'nor is one that was asked for');
+  assert.throws(
+    () => host.start(h, { cwd: path.dirname(home) }),
+    (e) => e.code === 'untrusted',
+    'and is never exchanged for another because of its trust',
+  );
+  assert.throws(
+    () => host.start(h, { path: home }),
+    (e) => e.code === 'refused',
+    'nor is one that was asked for',
+  );
   const gone = setup(t, { config: { defaultFolder: '~/none' } });
-  assert.throws(() => host.start(gone.h, {}), (e) => e.code === 'not-found' && /"defaultFolder"/.test(e.message));
+  assert.throws(
+    () => host.start(gone.h, {}),
+    (e) => e.code === 'not-found' && /"defaultFolder"/.test(e.message),
+  );
 });
 
 test('start: Remote Control follows the config unless the command says otherwise', (t) => {
@@ -80,21 +127,44 @@ test('start: Remote Control follows the config unless the command says otherwise
 test('start: an untrusted folder is refused with the command that asks, before claude starts', (t) => {
   const { home, h, calls } = setup(t);
   dirs(home, ['side/library*']);
-  assert.throws(() => host.start(h, { project: 'library' }), (e) => e.code === 'untrusted' && e.message.includes(`run agents trust --path ${path.join(home, 'side/library')} in a terminal`));
+  assert.throws(
+    () => host.start(h, { project: 'library' }),
+    (e) =>
+      e.code === 'untrusted' &&
+      e.message.includes(`run agents trust --path ${path.join(home, 'side/library')} in a terminal`),
+  );
   assert.ok(!calls.some((c) => c.args[0] === '--bg'));
 });
 
-test('start: Claude Code\'s own trust refusal is reported the same way', (t) => {
-  const { home, h } = setup(t, { bg: () => ({ code: 1, stdout: '', stderr: 'Workspace not trusted. Run `claude` in /x once and accept the trust prompt, then retry.\n' }) });
+test("start: Claude Code's own trust refusal is reported the same way", (t) => {
+  const { home, h } = setup(t, {
+    bg: () => ({
+      code: 1,
+      stdout: '',
+      stderr: 'Workspace not trusted. Run `claude` in /x once and accept the trust prompt, then retry.\n',
+    }),
+  });
   write(path.join(home, '.claude.json'), 'not json');
-  assert.throws(() => host.start(h, { project: 'webapp' }), (e) => e.code === 'untrusted');
+  assert.throws(
+    () => host.start(h, { project: 'webapp' }),
+    (e) => e.code === 'untrusted',
+  );
 });
 
 test('start: the home folder is refused as a --path, and --project takes no path', (t) => {
   const { home, h } = setup(t);
-  assert.throws(() => host.start(h, { path: home }), (e) => e.code === 'refused');
-  assert.throws(() => host.start(h, { project: home }), (e) => e.code === 'usage' && /--path/.test(e.message));
-  assert.throws(() => host.start(h, { project: 'webapp', path: home }), (e) => e.code === 'usage');
+  assert.throws(
+    () => host.start(h, { path: home }),
+    (e) => e.code === 'refused',
+  );
+  assert.throws(
+    () => host.start(h, { project: home }),
+    (e) => e.code === 'usage' && /--path/.test(e.message),
+  );
+  assert.throws(
+    () => host.start(h, { project: 'webapp', path: home }),
+    (e) => e.code === 'usage',
+  );
 });
 
 test('start: --path takes any folder, relative to the caller', (t) => {
@@ -105,7 +175,13 @@ test('start: --path takes any folder, relative to the caller', (t) => {
 });
 
 test('start: a session with no prompt is reported as waiting idle, and a missing link is noted', (t) => {
-  const { h } = setup(t, { bg: () => ({ code: 0, stdout: 'backgrounded · 1234abcd · idle-one (idle \u2014 send a prompt to start)\n', stderr: '' }) });
+  const { h } = setup(t, {
+    bg: () => ({
+      code: 0,
+      stdout: 'backgrounded · 1234abcd · idle-one (idle \u2014 send a prompt to start)\n',
+      stderr: '',
+    }),
+  });
   const r = host.start(h, { project: 'webapp', name: 'idle-one', remoteControl: true, waitMs: 0 });
   assert.strictEqual(r.name, 'idle-one');
   assert.strictEqual(r.link, null);
@@ -115,8 +191,21 @@ test('start: a session with no prompt is reported as waiting idle, and a missing
 
 test('start: an account that is not signed in is refused with the command that signs in, before claude starts', (t) => {
   const { home, h, calls } = setup(t, { auth: { code: 1, stdout: '{"loggedIn":false,"authMethod":"none"}' } });
-  assert.throws(() => host.start(h, { project: 'webapp' }), (e) => e.code === 'claude-login' && /not signed in on the default account. Sign in with: claude auth login$/.test(e.message));
-  assert.throws(() => host.start(h, { project: 'portal' }), (e) => e.message.endsWith(WINDOWS ? `$env:CLAUDE_CONFIG_DIR = '${home}\\.claude-work'; claude auth login` : `CLAUDE_CONFIG_DIR=${home}/.claude-work claude auth login`));
+  assert.throws(
+    () => host.start(h, { project: 'webapp' }),
+    (e) =>
+      e.code === 'claude-login' &&
+      /not signed in on the default account. Sign in with: claude auth login$/.test(e.message),
+  );
+  assert.throws(
+    () => host.start(h, { project: 'portal' }),
+    (e) =>
+      e.message.endsWith(
+        WINDOWS
+          ? `$env:CLAUDE_CONFIG_DIR = '${home}\\.claude-work'; claude auth login`
+          : `CLAUDE_CONFIG_DIR=${home}/.claude-work claude auth login`,
+      ),
+  );
   assert.deepStrictEqual(calls, []);
 });
 

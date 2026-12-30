@@ -32,8 +32,12 @@ const readIfThere = (f) => {
   }
 };
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const jobs = () => (fs.existsSync(file('jobs')) ? fs.readdirSync(file('jobs')) : []).map((id) => read(file('jobs', id, 'state.json')));
-const registered = () => (fs.existsSync(file('sessions')) ? fs.readdirSync(file('sessions')).filter((f) => f.endsWith('.json')) : []).flatMap((f) => readIfThere(file('sessions', f)));
+const jobs = () =>
+  (fs.existsSync(file('jobs')) ? fs.readdirSync(file('jobs')) : []).map((id) => read(file('jobs', id, 'state.json')));
+const registered = () =>
+  (fs.existsSync(file('sessions')) ? fs.readdirSync(file('sessions')).filter((f) => f.endsWith('.json')) : []).flatMap(
+    (f) => readIfThere(file('sessions', f)),
+  );
 
 function until(what, answer) {
   for (let n = 0; n < 200; n++) {
@@ -45,8 +49,10 @@ function until(what, answer) {
 
 /** Start a session's process and wait until it is registered. FAKE_LAUNCHER is this program as the test runs it. */
 function launch(job) {
-  if (WINDOWS) cp.spawnSync(process.env.FAKE_LAUNCHER, ['detach', job.id], { cwd: job.cwd, stdio: 'ignore', windowsHide: true });
-  else cp.spawn(process.env.FAKE_LAUNCHER, ['serve', job.id], { cwd: job.cwd, detached: true, stdio: 'ignore' }).unref();
+  if (WINDOWS)
+    cp.spawnSync(process.env.FAKE_LAUNCHER, ['detach', job.id], { cwd: job.cwd, stdio: 'ignore', windowsHide: true });
+  else
+    cp.spawn(process.env.FAKE_LAUNCHER, ['serve', job.id], { cwd: job.cwd, detached: true, stdio: 'ignore' }).unref();
   until('the session', () => registered().some((e) => e.jobId === job.id));
 }
 
@@ -54,7 +60,9 @@ function launch(job) {
 function serve(id) {
   const job = read(file('jobs', id, 'state.json'));
   const pid = WINDOWS ? process.ppid : process.pid;
-  const socket = WINDOWS ? `\\\\.\\pipe\\LOCAL\\fake-${crypto.randomUUID()}` : path.join(os.tmpdir(), `fake-${pid}.sock`);
+  const socket = WINDOWS
+    ? `\\\\.\\pipe\\LOCAL\\fake-${crypto.randomUUID()}`
+    : path.join(os.tmpdir(), `fake-${pid}.sock`);
   const transcript = file('projects', job.cwd.replace(/[^A-Za-z0-9]/g, '-'), `${job.sessionId}.jsonl`);
   const say = (entry) => {
     fs.mkdirSync(path.dirname(transcript), { recursive: true });
@@ -67,20 +75,42 @@ function serve(id) {
   const server = net.createServer((c) => {
     let text = '';
     c.on('error', () => {});
-    c.on('data', (d) => { text += d; });
+    c.on('data', (d) => {
+      text += d;
+    });
     c.on('end', () => {
-      const lines = text.split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      const lines = text
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
       const auth = lines[0].type === 'auth' ? lines.shift() : null;
       // As Claude Code does: Windows needs the key, and says nothing when it is wrong.
       if (WINDOWS && (!auth || auth.token !== token)) return;
-      for (const m of lines) say({ type: 'user', isMeta: true, origin: { kind: 'peer', msg_id: m.msg_id }, message: m.message });
+      for (const m of lines)
+        say({ type: 'user', isMeta: true, origin: { kind: 'peer', msg_id: m.msg_id }, message: m.message });
     });
   });
   const entry = file('sessions', `${pid}.json`);
-  const key = file('sessions', `${pid}.${crypto.createHash('sha256').update(WINDOWS ? socket.toLowerCase() : socket).digest('hex')}.key`);
+  const key = file(
+    'sessions',
+    `${pid}.${crypto
+      .createHash('sha256')
+      .update(WINDOWS ? socket.toLowerCase() : socket)
+      .digest('hex')}.key`,
+  );
   server.listen(socket, () => {
     write(key, { peerToken: token });
-    write(entry, { pid, kind: 'bg', jobId: id, sessionId: job.sessionId, name: job.name, cwd: job.cwd, peerProtocol: 1, messagingSocketPath: socket, status: 'idle' });
+    write(entry, {
+      pid,
+      kind: 'bg',
+      jobId: id,
+      sessionId: job.sessionId,
+      name: job.name,
+      cwd: job.cwd,
+      peerProtocol: 1,
+      messagingSocketPath: socket,
+      status: 'idle',
+    });
   });
   const end = Date.now() + 60000; // so that a failed test leaves nothing running
   setInterval(() => {
@@ -94,14 +124,33 @@ function serve(id) {
 const commands = {
   '--version': () => '2.1.358 (Claude Code)',
   auth: () => '{"loggedIn":true}',
-  agents: () => JSON.stringify(jobs().map((j) => {
-    const live = registered().find((e) => e.jobId === j.id);
-    return { ...(live ? { pid: live.pid, status: 'idle' } : {}), id: j.id, kind: 'background', cwd: j.cwd, sessionId: j.sessionId, name: j.name, state: j.state, startedAt: 1 };
-  })),
+  agents: () =>
+    JSON.stringify(
+      jobs().map((j) => {
+        const live = registered().find((e) => e.jobId === j.id);
+        return {
+          ...(live ? { pid: live.pid, status: 'idle' } : {}),
+          id: j.id,
+          kind: 'background',
+          cwd: j.cwd,
+          sessionId: j.sessionId,
+          name: j.name,
+          state: j.state,
+          startedAt: 1,
+        };
+      }),
+    ),
   '--bg': () => {
     const id = crypto.randomUUID().slice(0, 8);
     const end = args.indexOf('--');
-    const job = { id, state: 'done', sessionId: `${id}-full`, name: args[args.indexOf('--name') + 1], cwd: process.cwd(), prompt: end < 0 ? null : args[end + 1] };
+    const job = {
+      id,
+      state: 'done',
+      sessionId: `${id}-full`,
+      name: args[args.indexOf('--name') + 1],
+      cwd: process.cwd(),
+      prompt: end < 0 ? null : args[end + 1],
+    };
     write(file('jobs', id, 'state.json'), job);
     launch(job);
     return `backgrounded · ${id} · ${job.name}`;
@@ -121,7 +170,8 @@ const commands = {
 };
 
 if (args[0] === 'serve') serve(args[1]);
-else if (args.length) { // the test runner starts every file in this folder, this one too
+else if (args.length) {
+  // the test runner starts every file in this folder, this one too
   fs.appendFileSync(process.env.FAKE_CALLS, `${JSON.stringify(args)}\n`);
   process.stdout.write(`${commands[args[0]]()}\n`);
 }

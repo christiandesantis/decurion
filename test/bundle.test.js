@@ -30,7 +30,8 @@ test('it holds the files of the host side and no others, and they need nothing b
   const files = filesNeeded();
   for (const [id, { source, links }] of files) {
     assert.match(id, /^(host|harness|util)\//, `${id} is not for another host`);
-    for (const [, name] of source.matchAll(/require\('([^']+)'\)/g)) assert.ok(name.startsWith('node:') || files.has(links[name]), `${id} needs ${name}`);
+    for (const [, name] of source.matchAll(/require\('([^']+)'\)/g))
+      assert.ok(name.startsWith('node:') || files.has(links[name]), `${id} needs ${name}`);
   }
 });
 
@@ -38,7 +39,12 @@ test('it runs from stdin in an empty folder, and does what a call here would', (
   const home = tmpHome(t);
   write(path.join(home, 'code/shop/.git/HEAD'), 'x');
   const ask = (req) => {
-    const r = cp.spawnSync(process.execPath, ['-', Buffer.from(JSON.stringify(req)).toString('base64')], { input: bundle(), encoding: 'utf8', cwd: home, env: { HOME: home, USERPROFILE: home, PATH: '', SystemRoot: process.env.SystemRoot } });
+    const r = cp.spawnSync(process.execPath, ['-', Buffer.from(JSON.stringify(req)).toString('base64')], {
+      input: bundle(),
+      encoding: 'utf8',
+      cwd: home,
+      env: { HOME: home, USERPROFILE: home, PATH: '', SystemRoot: process.env.SystemRoot },
+    });
     assert.strictEqual(r.stderr, '');
     return JSON.parse(r.stdout);
   };

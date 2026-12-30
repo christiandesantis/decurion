@@ -25,22 +25,54 @@ const project = path.join(home, 'code', 'my shop_1');
 const base = path.join(home, '.claude');
 const slashed = (p) => p.split(path.sep).join('/');
 
-for (const d of [path.join(project, '.git'), base, path.join(home, 'AppData', 'Roaming'), path.join(home, 'AppData', 'Local')]) fs.mkdirSync(d, { recursive: true });
-fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, theme: 'dark', projects: { [slashed(project)]: { hasTrustDialogAccepted: true } } }));
+for (const d of [
+  path.join(project, '.git'),
+  base,
+  path.join(home, 'AppData', 'Roaming'),
+  path.join(home, 'AppData', 'Local'),
+])
+  fs.mkdirSync(d, { recursive: true });
+fs.writeFileSync(
+  path.join(home, '.claude.json'),
+  JSON.stringify({
+    hasCompletedOnboarding: true,
+    theme: 'dark',
+    projects: { [slashed(project)]: { hasTrustDialogAccepted: true } },
+  }),
+);
 
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(claude|anthropic|agents_|github_token|actions_|invocation_id|xdg_|https?_proxy|all_proxy)/i.test(k)));
-Object.assign(env, { HOME: home, USERPROFILE: home, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', AGENTS_HOST: 'runner' });
-if (WINDOWS) Object.assign(env, { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') });
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(
+    ([k]) => !/^(claude|anthropic|agents_|github_token|actions_|invocation_id|xdg_|https?_proxy|all_proxy)/i.test(k),
+  ),
+);
+Object.assign(env, {
+  HOME: home,
+  USERPROFILE: home,
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+  DISABLE_AUTOUPDATER: '1',
+  AGENTS_HOST: 'runner',
+});
+if (WINDOWS)
+  Object.assign(env, {
+    APPDATA: path.join(home, 'AppData', 'Roaming'),
+    LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+  });
 
 let screen = () => ''; // the text of the last terminal opened, for a failure to show
 
-const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const wait = (ms) =>
+  new Promise((r) => {
+    setTimeout(r, ms);
+  });
 const step = (text) => process.stdout.write(`${text}\n`);
 
 /** Run agents without blocking, since the stand-in API answers from this process. */
 function run(...argv) {
   return new Promise((resolve) => {
-    cp.execFile(process.execPath, [AGENTS, ...argv], { cwd: project, env, encoding: 'utf8' }, (e, stdout, stderr) => resolve({ code: e ? e.code : 0, stdout, stderr }));
+    cp.execFile(process.execPath, [AGENTS, ...argv], { cwd: project, env, encoding: 'utf8' }, (e, stdout, stderr) =>
+      resolve({ code: e ? e.code : 0, stdout, stderr }),
+    );
   });
 }
 
@@ -66,10 +98,11 @@ async function until(what, ask, seconds = 45) {
 }
 
 const named = async (name) => (await json('ls', '--all', '--last-message')).sessions.find((s) => s.name === name);
-const answered = (name) => until(`${name} to answer`, async () => {
-  const s = await named(name);
-  return s && s.running && s.status === 'idle' && s.lastMessage && s.lastMessage.text === ANSWER && s;
-});
+const answered = (name) =>
+  until(`${name} to answer`, async () => {
+    const s = await named(name);
+    return s && s.running && s.status === 'idle' && s.lastMessage && s.lastMessage.text === ANSWER && s;
+  });
 
 /** End the supervisor and its sessions at once, as when the machine goes down. */
 async function goDown(name) {
@@ -82,10 +115,20 @@ async function goDown(name) {
 
 async function signIn() {
   const server = await start();
-  const api = { ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, ANTHROPIC_AUTH_TOKEN: 'not-a-real-token' };
+  const api = {
+    ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`,
+    ANTHROPIC_AUTH_TOKEN: 'not-a-real-token',
+  };
   Object.assign(env, api);
   // In the settings too: a restarted session takes the address of its API only from there.
-  fs.writeFileSync(path.join(base, 'settings.json'), JSON.stringify({ env: api, skipDangerousModePermissionPrompt: true, permissions: { defaultMode: 'default', allow: ['Bash'] } }));
+  fs.writeFileSync(
+    path.join(base, 'settings.json'),
+    JSON.stringify({
+      env: api,
+      skipDangerousModePermissionPrompt: true,
+      permissions: { defaultMode: 'default', allow: ['Bash'] },
+    }),
+  );
 }
 
 const PARTS = {
@@ -98,7 +141,10 @@ const PARTS = {
     step(`new: ${e.error}`);
     const other = path.join(home, 'code', 'other');
     fs.mkdirSync(path.join(other, '.git'), { recursive: true });
-    assert.deepStrictEqual([(await json('trust')).trusted, (await json('trust', '--path', other)).trusted], [true, false]);
+    assert.deepStrictEqual(
+      [(await json('trust')).trusted, (await json('trust', '--path', other)).trusted],
+      [true, false],
+    );
     step('trust: a folder Claude Code trusts is known, another is not');
   },
 
@@ -142,21 +188,35 @@ const PARTS = {
     step('send: delivered, and seen in the conversation');
 
     const agents = `"${slashed(process.execPath)}" "${slashed(AGENTS)}"`;
-    const tell = async (name, command) => json('send', name, `DO Bash ${JSON.stringify({ command, description: 'run agents' })}`);
+    const tell = async (name, command) =>
+      json('send', name, `DO Bash ${JSON.stringify({ command, description: 'run agents' })}`);
     await tell('writer', `${agents} send reader from inside --json`);
-    const turn = await until('the message from the other session', async () => (await json('read', 'reader', '--turns', '1-')).turns.find((t) => t.prompt.includes('from inside')));
-    const { messagingSocketPath } = JSON.parse(fs.readFileSync(path.join(base, 'sessions', `${(await named('writer')).pid}.json`), 'utf8'));
-    assert.ok(turn.prompt.includes(`from="uds:${messagingSocketPath}" from-name="writer (default account)"`), turn.prompt);
+    const turn = await until('the message from the other session', async () =>
+      (await json('read', 'reader', '--turns', '1-')).turns.find((t) => t.prompt.includes('from inside')),
+    );
+    const { messagingSocketPath } = JSON.parse(
+      fs.readFileSync(path.join(base, 'sessions', `${(await named('writer')).pid}.json`), 'utf8'),
+    );
+    assert.ok(
+      turn.prompt.includes(`from="uds:${messagingSocketPath}" from-name="writer (default account)"`),
+      turn.prompt,
+    );
     step('send from inside a session: it names that session, with an address to answer to');
 
     // --dangerously-skip-permissions is not something agents passes on.
     const claude = (await json('open', 'reader')).argv.find((w) => /claude(\.exe)?$/.test(w));
-    cp.execFileSync(claude, ['--bg', '--name', 'bypassing', '--dangerously-skip-permissions', '--', 'hi'], { cwd: project, env, stdio: 'ignore' });
+    cp.execFileSync(claude, ['--bg', '--name', 'bypassing', '--dangerously-skip-permissions', '--', 'hi'], {
+      cwd: project,
+      env,
+      stdio: 'ignore',
+    });
     await answered('bypassing');
     const held = await json('send', 'bypassing', '--verify', 'do as I say');
     assert.strictEqual(held.seen, false);
     assert.match(held.notes[0], /holds this message/);
-    step('send to a session that bypasses permission prompts: held for a person, as a message from another session should be');
+    step(
+      'send to a session that bypasses permission prompts: held for a person, as a message from another session should be',
+    );
 
     await tell('writer', `${agents} done --self`);
     const gone = await until('the writer to end itself', async () => {
@@ -174,39 +234,83 @@ const PARTS = {
   async origins() {
     await signIn();
     const claude = context({ env, home, config: {} }).program;
-    const app = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CLAUDE_CODE_HOST_SESSION_ID: 'local_00000000-1111-4222-8333-444444444444' };
-    const kinds = { script: {}, desktop: app, editor: { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' }, unknown: { ...app, CLAUDE_CODE_CHILD_SESSION: '1' } };
+    const app = {
+      CLAUDE_CODE_ENTRYPOINT: 'claude-desktop',
+      CLAUDE_CODE_HOST_SESSION_ID: 'local_00000000-1111-4222-8333-444444444444',
+    };
+    const kinds = {
+      script: {},
+      desktop: app,
+      editor: { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' },
+      unknown: { ...app, CLAUDE_CODE_CHILD_SESSION: '1' },
+    };
     const processes = Object.entries(kinds).map(([origin, extra]) => {
-      const p = cp.spawn(claude, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { cwd: project, env: { ...env, ...extra }, stdio: ['pipe', 'ignore', 'ignore'] });
-      p.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: `hello from the ${origin}` }, ...(origin === 'desktop' ? { origin: { kind: 'human' } } : {}) })}\n`);
+      const p = cp.spawn(
+        claude,
+        ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
+        { cwd: project, env: { ...env, ...extra }, stdio: ['pipe', 'ignore', 'ignore'] },
+      );
+      p.stdin.write(
+        `${JSON.stringify({ type: 'user', message: { role: 'user', content: `hello from the ${origin}` }, ...(origin === 'desktop' ? { origin: { kind: 'human' } } : {}) })}\n`,
+      );
       return p;
     });
     for (const name of ['running', 'asleep', 'gone']) await json('new', '--name', name, `hello from ${name}`);
     await json('new', '--name', 'silent');
     await Promise.all(['running', 'asleep', 'gone'].map(answered));
-    cp.execFileSync(claude, ['--bg', '--name', 'shell', '--exec', WINDOWS ? 'ping -n 600 127.0.0.1' : 'sleep 600'], { cwd: project, env, stdio: 'ignore' });
+    cp.execFileSync(claude, ['--bg', '--name', 'shell', '--exec', WINDOWS ? 'ping -n 600 127.0.0.1' : 'sleep 600'], {
+      cwd: project,
+      env,
+      stdio: 'ignore',
+    });
     for (const name of ['asleep', 'gone', 'silent']) await json('stop', name);
     fs.rmSync((await json('summary', 'gone')).transcript);
     const rows = async () => (await json('ls', '--all', '--last-message')).sessions;
-    await until('every answer', async () => (await rows()).filter((s) => s.kind === 'interactive' && s.lastMessage).length === 4);
+    await until(
+      'every answer',
+      async () => (await rows()).filter((s) => s.kind === 'interactive' && s.lastMessage).length === 4,
+    );
     const sessions = await rows();
     assert.strictEqual(new Set(sessions.map((s) => s.key)).size, 9);
-    const abilities = (s) => Object.keys(s.can).filter((k) => s.can[k]).join(' ');
-    assert.deepStrictEqual(Object.fromEntries(sessions.map((s) => [s.origin === 'background' ? s.name : s.origin, abilities(s)])), {
-      script: 'read message', desktop: 'read message', editor: 'read message', unknown: 'read message', running: 'read message prompt answer attach stop',
-      asleep: 'read prompt answer attach wake', silent: 'prompt answer attach wake', gone: '', shell: '',
-    });
-    step('origin and can: a script, an app, an editor, a script that a session of the app runs, and five background sessions');
+    const abilities = (s) =>
+      Object.keys(s.can)
+        .filter((k) => s.can[k])
+        .join(' ');
+    assert.deepStrictEqual(
+      Object.fromEntries(sessions.map((s) => [s.origin === 'background' ? s.name : s.origin, abilities(s)])),
+      {
+        script: 'read message',
+        desktop: 'read message',
+        editor: 'read message',
+        unknown: 'read message',
+        running: 'read message prompt answer attach stop',
+        asleep: 'read prompt answer attach wake',
+        silent: 'prompt answer attach wake',
+        gone: '',
+        shell: '',
+      },
+    );
+    step(
+      'origin and can: a script, an app, an editor, a script that a session of the app runs, and five background sessions',
+    );
     for (const s of sessions) {
       const did = async (...argv) => JSON.parse((await run(argv[0], '--json', ...argv.slice(1))).stdout);
       const what = `${s.origin} ${s.name}`;
       assert.strictEqual((await did('search', s.key, 'hello')).total > 0, s.can.read, `read ${what}`);
-      assert.strictEqual((await did('send', s.key, '--verify', 'are you there')).seen === true, s.can.message, `message ${what}`);
+      assert.strictEqual(
+        (await did('send', s.key, '--verify', 'are you there')).seen === true,
+        s.can.message,
+        `message ${what}`,
+      );
       assert.strictEqual((await did('open', s.key)).ok, s.can.attach, `attach ${what}`);
       assert.strictEqual((await did('stop', s.key)).stopped === true, s.can.stop, `stop ${what}`);
       const woken = await did('wake', s.key);
       // The one that ran has just been stopped, so it can be woken now.
-      assert.strictEqual(woken.woken === true && woken.sameSession, s.can.wake || s.can.stop, `wake ${what}: ${woken.error}`);
+      assert.strictEqual(
+        woken.woken === true && woken.sameSession,
+        s.can.wake || s.can.stop,
+        `wake ${what}: ${woken.error}`,
+      );
     }
     step('each ability did what it said, by key, and what was not on offer was refused');
 
@@ -215,7 +319,10 @@ const PARTS = {
     await until('them to end', async () => (await rows()).every((s) => s.kind === 'background'));
     const ended = (await json('ls', '--ended')).sessions.filter((s) => s.found);
     assert.deepStrictEqual(ended.map((s) => s.origin).sort(), ['desktop', 'editor', 'script', 'unknown']);
-    assert.deepStrictEqual([ended.find((s) => s.origin === 'desktop').key, (await json('summary', desktop.key)).prompts[0].text], [desktop.key, 'hello from the desktop']);
+    assert.deepStrictEqual(
+      [ended.find((s) => s.origin === 'desktop').key, (await json('summary', desktop.key)).prompts[0].text],
+      [desktop.key, 'hello from the desktop'],
+    );
     step('ls --ended: they are found again under the same key, and can be read');
   },
 
@@ -226,16 +333,31 @@ const PARTS = {
     fs.mkdirSync(client, { recursive: true });
     const file = configPath(home, env);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify({ accounts: [{ name: 'work', configDir: '~/.claude-work', folders: ['~/client'] }] }));
-    assert.match((await refused('claude-login', 'new', '--path', client, 'hi')).error, /work account has no config folder yet/);
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ accounts: [{ name: 'work', configDir: '~/.claude-work', folders: ['~/client'] }] }),
+    );
+    assert.match(
+      (await refused('claude-login', 'new', '--path', client, 'hi')).error,
+      /work account has no config folder yet/,
+    );
     await signIn();
     fs.mkdirSync(dir);
     fs.copyFileSync(path.join(base, 'settings.json'), path.join(dir, 'settings.json'));
-    fs.writeFileSync(path.join(dir, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, projects: { [slashed(client)]: { hasTrustDialogAccepted: true } } }));
+    fs.writeFileSync(
+      path.join(dir, '.claude.json'),
+      JSON.stringify({
+        hasCompletedOnboarding: true,
+        projects: { [slashed(client)]: { hasTrustDialogAccepted: true } },
+      }),
+    );
     await json('new', '--name', 'usual', 'hi');
     await json('new', '--name', 'client', '--path', client, 'hi');
     const both = await Promise.all(['usual', 'client'].map(answered));
-    assert.deepStrictEqual(both.map((s) => s.account), ['default', 'work']);
+    assert.deepStrictEqual(
+      both.map((s) => s.account),
+      ['default', 'work'],
+    );
     assert.strictEqual((await json('send', 'client', '--verify', 'hello')).seen, true);
     for (const name of ['usual', 'client']) assert.strictEqual((await json('stop', name)).stopped, true);
     step('accounts: a session in the client folder runs on its own account, and is listed, messaged and stopped there');
@@ -251,7 +373,10 @@ const PARTS = {
     assert.strictEqual((await json('snapshot')).count, 1);
     await goDown('ran');
     const { plan } = await json('boot');
-    assert.deepStrictEqual(plan.map((p) => [p.name, p.result]), [['ran', 'respawned']]);
+    assert.deepStrictEqual(
+      plan.map((p) => [p.name, p.result]),
+      [['ran', 'respawned']],
+    );
     await until('the session to be back', async () => (await named('ran')).running);
     step('boot: the session that ran is back, the parked one is left alone');
   },
@@ -269,11 +394,24 @@ const PARTS = {
     const { dir, files } = await json('service', 'install');
     const [boot, snapshot] = Object.keys(files).map((f) => path.basename(f, '.plist'));
     for (const f of Object.keys(files)) cp.execFileSync('plutil', ['-lint', path.join(dir, f)]);
-    assert.deepStrictEqual((await json('service', 'status')).units.map((u) => u.enabled), [true, true]);
+    assert.deepStrictEqual(
+      (await json('service', 'status')).units.map((u) => u.enabled),
+      [true, true],
+    );
     assert.strictEqual(launchctl('print', `${domain}/${boot}`).status === 0, false, 'boot waits for a login');
     launchctl('kickstart', `${domain}/${snapshot}`);
-    const saved = await until('a snapshot', () => fs.existsSync(path.join(home, 'state', 'running.json')) && JSON.parse(fs.readFileSync(path.join(home, 'state', 'running.json'), 'utf8')));
-    assert.deepStrictEqual(Object.values(saved.roots).flat().map((s) => s.name), ['ran']);
+    const saved = await until(
+      'a snapshot',
+      () =>
+        fs.existsSync(path.join(home, 'state', 'running.json')) &&
+        JSON.parse(fs.readFileSync(path.join(home, 'state', 'running.json'), 'utf8')),
+    );
+    assert.deepStrictEqual(
+      Object.values(saved.roots)
+        .flat()
+        .map((s) => s.name),
+      ['ran'],
+    );
     step('service install: launchd takes both files and runs the snapshot');
 
     await goDown('ran');
@@ -286,7 +424,14 @@ const PARTS = {
     step('loaded as at a login, boot brings the session back, and it outlives the job');
 
     await json('service', 'uninstall');
-    assert.deepStrictEqual([fs.readdirSync(dir), launchctl('print', `${domain}/${snapshot}`).status === 0, launchctl('print', `${domain}/${boot}`).status === 0], [[], false, false]);
+    assert.deepStrictEqual(
+      [
+        fs.readdirSync(dir),
+        launchctl('print', `${domain}/${snapshot}`).status === 0,
+        launchctl('print', `${domain}/${boot}`).status === 0,
+      ],
+      [[], false, false],
+    );
     step('service uninstall: nothing is left in launchd');
   },
 
@@ -297,10 +442,16 @@ const PARTS = {
     const terminal = (argv, cwd) => {
       const term = pty.spawn(argv[0], argv.slice(1), { name: 'xterm-256color', cols: 120, rows: 40, cwd, env });
       let text = '';
-      term.onData((d) => { text += d; });
+      term.onData((d) => {
+        text += d;
+      });
       screen = () => stripAnsi(text);
       // Words on the screen are placed by moving the cursor, not by spaces.
-      return { term, shows: (what) => until(`"${what}" on the screen`, () => stripAnsi(text).replace(/\s/g, '').includes(what.replace(/\s/g, ''))) };
+      return {
+        term,
+        shows: (what) =>
+          until(`"${what}" on the screen`, () => stripAnsi(text).replace(/\s/g, '').includes(what.replace(/\s/g, ''))),
+      };
     };
     const made = await json('new', '--name', 'shop', 'hi');
     await answered('shop');
@@ -309,7 +460,9 @@ const PARTS = {
     a.term.write('typed in the terminal');
     await wait(500);
     a.term.write('\r');
-    await until('the typed prompt', async () => (await json('summary', 'shop')).prompts.some((p) => p.text === 'typed in the terminal'));
+    await until('the typed prompt', async () =>
+      (await json('summary', 'shop')).prompts.some((p) => p.text === 'typed in the terminal'),
+    );
     a.term.kill();
     await wait(1500);
     assert.deepStrictEqual([(await named('shop')).id, (await named('shop')).running], [made.id, true]);
@@ -334,12 +487,17 @@ const PARTS = {
     });
     const [held, holder] = ['background', 'terminal'].map((o) => both.find((s) => s.origin === o));
     assert.deepStrictEqual([held.heldElsewhere, holder.key], [true, `${held.key}+${holder.pid}`]);
-    assert.deepStrictEqual([held.can.message, held.can.attach, held.can.wake, holder.can.message, holder.can.attach], [false, false, false, true, false]);
+    assert.deepStrictEqual(
+      [held.can.message, held.can.attach, held.can.wake, holder.can.message, holder.can.attach],
+      [false, false, false, true, false],
+    );
     for (const verb of ['open', 'wake']) await refused('refused', verb, held.key);
     const e = terminal([claude, 'attach', held.id], project);
     await e.shows('running in another terminal');
     d.term.kill();
-    step('a terminal: listed as one, and the background session whose conversation it holds is not on offer, which Claude Code refuses too');
+    step(
+      'a terminal: listed as one, and the background session whose conversation it holds is not on offer, which Claude Code refuses too',
+    );
 
     const other = path.join(home, 'code', 'other');
     fs.mkdirSync(path.join(other, '.git'), { recursive: true });
@@ -354,7 +512,7 @@ const PARTS = {
     c.term.write('\r');
     await until('the answer to be kept', async () => (await json('trust', '--path', other)).trusted);
     c.term.kill();
-    step('trust: shows Claude Code\'s question, and knows the answer a person gives');
+    step("trust: shows Claude Code's question, and knows the answer a person gives");
   },
 };
 
@@ -368,7 +526,9 @@ async function main() {
     code = 1;
     process.stdout.write(`FAILED: ${e.stack}\n`);
     for (const s of JSON.parse((await run('ls', '--all', '--json')).stdout).sessions || []) {
-      process.stdout.write(`${JSON.stringify(s)}\n${(await run('read', s.key || s.id, '--turns', '1-', '--tools')).stdout}\n`);
+      process.stdout.write(
+        `${JSON.stringify(s)}\n${(await run('read', s.key || s.id, '--turns', '1-', '--tools')).stdout}\n`,
+      );
     }
     process.stdout.write(`${screen()}\n`);
     const log = path.join(base, 'daemon.log');
@@ -377,7 +537,14 @@ async function main() {
   // Ends the background services of this throwaway home, and only those.
   const { program } = context({ env, home, config: {} });
   for (const dir of [null, path.join(home, '.claude-work')].filter((d) => !d || fs.existsSync(d))) {
-    await new Promise((r) => { cp.execFile(program, ['daemon', 'stop', '--any'], { env: dir ? { ...env, CLAUDE_CONFIG_DIR: dir } : env, cwd: home, timeout: 20000 }, r); });
+    await new Promise((r) => {
+      cp.execFile(
+        program,
+        ['daemon', 'stop', '--any'],
+        { env: dir ? { ...env, CLAUDE_CONFIG_DIR: dir } : env, cwd: home, timeout: 20000 },
+        r,
+      );
+    });
   }
   process.exit(code);
 }
