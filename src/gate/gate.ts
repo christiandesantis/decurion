@@ -114,6 +114,7 @@ export function createGate({
     const may = (p: Peer | null) => JSON.stringify(p && [p.rights, p.accounts]);
     const allowed = () => may(peerWith(folder, peer.key, now())) === may(peer);
     let outcome = 'done';
+    let told = false; // whoever has an answer may hang up
     const end = (why: string) => {
       outcome = why;
       over.abort();
@@ -131,6 +132,7 @@ export function createGate({
         if (!allowed()) end('changed');
         if (over.signal.aborted) break;
         await say(line);
+        told = true;
       }
     } catch (e) {
       if (!over.signal.aborted) {
@@ -141,7 +143,7 @@ export function createGate({
       clearInterval(alive);
     }
     if (outcome === 'changed') await say(refusal('that machine has changed what this one may ask for'));
-    return stream.destroyed && outcome === 'done' ? 'gone' : outcome;
+    return outcome === 'done' && !told ? 'gone' : outcome;
   }
 
   async function answer(request: SignedRequest, stream: Duplex): Promise<void> {

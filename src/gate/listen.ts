@@ -5,6 +5,11 @@ import net from 'node:net';
 
 import { errorCode } from '../util/unknown.ts';
 
+const WHY: ReadonlyMap<string, string> = new Map([
+  ['EADDRINUSE', 'something already listens there'],
+  ['EINVAL', 'that is too long for a socket'],
+]);
+
 /** Whether something answers on a socket, or only its file was left behind. */
 function answers(socket: string): Promise<boolean> {
   return new Promise((resolve) => {
@@ -30,13 +35,14 @@ export async function listenOn(
 ): Promise<net.Server> {
   const isFile = process.platform !== 'win32';
   if (isFile && fs.existsSync(socket)) {
-    if (await answers(socket)) throw new Error(`something already listens on ${socket}`);
+    if (await answers(socket)) throw new Error(`${socket}: ${WHY.get('EADDRINUSE')}`);
     fs.unlinkSync(socket);
   }
   const server = net.createServer(connected);
   await new Promise<void>((resolve, reject) => {
     server.once('error', (e) => {
-      reject(errorCode(e) === 'EINVAL' ? new Error(`${socket} is too long for a socket`) : e);
+      const why = WHY.get(errorCode(e) ?? '');
+      reject(why ? new Error(`${socket}: ${why}`) : e);
     });
     // Nobody but the user gets in between this and the line after it.
     const before = isFile ? process.umask(0o177) : 0;
