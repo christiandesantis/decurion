@@ -5,6 +5,7 @@ import { main } from './cli/main.ts';
 import { out } from './cli/output.ts';
 import { failure } from './output/json.ts';
 import { Failure } from './util/errors.ts';
+import { visible } from './util/text.ts';
 
 main(process.argv.slice(2)).then(
   (code) => {
@@ -12,7 +13,7 @@ main(process.argv.slice(2)).then(
   },
   (e: unknown) => {
     const failed = Failure.from(e);
-    process.stderr.write(`agents: ${failed.message}\n`);
+    process.stderr.write(`agents: ${visible(failed.message)}\n`);
     if (process.argv.includes('--json')) out(`${JSON.stringify(failure(failed))}\n`);
     process.exitCode = failed.exit;
   },

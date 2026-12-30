@@ -30,6 +30,14 @@ export function stripAnsi(s: string): string {
     .replace(/\x1b[@-_]/g, '');
 }
 
+/**
+ * Text as it may reach a terminal. Names, messages and folders come from sessions and other machines, and a
+ * control sequence in one could move the cursor, change the title or fill the clipboard.
+ */
+export function visible(s: string): string {
+  return stripAnsi(s).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '');
+}
+
 /** A time as Claude Code writes it, a number or a text, in milliseconds; NaN for anything else. */
 export function toMs(v: unknown): number {
   if (typeof v === 'number') return v;
