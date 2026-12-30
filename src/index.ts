@@ -3,5 +3,4 @@
  * for. The command itself is run, not called: `agents ls --json`.
  */
 
-export { SCHEMA } from './output/json.ts';
-export type * from './output/schema.ts';
+export * from './output/schema.ts';

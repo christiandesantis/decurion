@@ -10,9 +10,25 @@
     "url": "git+https://github.com/christiandesantis/decurion.git"
   },
   "bugs": "https://github.com/christiandesantis/decurion/issues",
+  "keywords": [
+    "claude-code",
+    "claude",
+    "sessions",
+    "background-sessions",
+    "coding-agents",
+    "cli"
+  ],
   "type": "module",
   "bin": {
     "agents": "dist/agents.js"
+  },
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -29,17 +45,17 @@
     "darwin",
     "win32"
   ],
-  "keywords": [
-    "claude-code",
-    "claude",
-    "sessions",
-    "background-sessions",
-    "coding-agents",
-    "cli"
-  ],
   "scripts": {
     "build": "node scripts/build.ts",
-    "test": "node --test \"test/**/*.test.ts\""
+    "check": "npm run format:check && npm run lint && npm run types && npm test",
+    "coverage": "npm run build && node --test --experimental-test-coverage \"--test-coverage-include=src/**\" \"test/**/*.test.ts\"",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint --max-warnings 0 .",
+    "package": "node scripts/package.ts",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test \"test/**/*.test.ts\"",
+    "types": "tsc && tsc --project test && tsc --project ci"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

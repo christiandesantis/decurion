@@ -8,7 +8,8 @@ import { Failure } from '../../util/errors.ts';
 import { readJson } from '../../util/files.ts';
 import type { Env } from '../../util/programs.ts';
 import { fields, isNumber, isText, oneOf, shape, text, type Guarded } from '../../util/unknown.ts';
-import type { Machine, Registered, RootRef } from '../types.ts';
+import type { Machine } from '../machine.ts';
+import type { Registered, RootRef } from '../types.ts';
 
 const SEND_TIMEOUT_MS = 5000; // connecting and writing one line to a local socket
 export const NAME_MAX = 40; // the session-name part of from-name; the receiver's preview cuts long names

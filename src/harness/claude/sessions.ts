@@ -9,7 +9,8 @@ import { Failure } from '../../util/errors.ts';
 import { namesIn, readJson } from '../../util/files.ts';
 import { toMs } from '../../util/text.ts';
 import { count, fields, isFields, text, tryJson } from '../../util/unknown.ts';
-import type { JobFields, JobState, Listed, Machine, Origin, Registered, RootRef } from '../types.ts';
+import type { Machine } from '../machine.ts';
+import type { JobFields, JobState, Listed, Origin, Registered, RootRef } from '../types.ts';
 import { lastLine, onRoot } from './program.ts';
 
 // By the `entrypoint` of a process, whose values Claude Code documents for its telemetry. What a

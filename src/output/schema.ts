@@ -5,18 +5,20 @@
  */
 
 import type {
+  Abilities,
+  Elsewhere,
   JobFields,
   Kind,
   Mark,
   Origin,
   SessionClass,
+  Sleep,
   Subagent,
   ToolCall,
   Turn,
   TurnFrom,
   TurnItem,
 } from '../harness/types.ts';
-import type { Abilities, Elsewhere, Sleep } from '../host/protocol.ts';
 import type { Code, Exit } from '../util/errors.ts';
 
 export type {
@@ -35,6 +37,9 @@ export type {
   TurnFrom,
   TurnItem,
 };
+
+/** The number that `schema` has in what these types describe. */
+export const SCHEMA = 1;
 
 /** What a session is doing: `asleep` without a process, `waiting` when it needs a person. */
 export type Activity = 'working' | 'waiting' | 'idle' | 'asleep';

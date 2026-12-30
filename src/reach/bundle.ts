@@ -8,12 +8,12 @@
 
 import fs from 'node:fs';
 
-const FILE = new URL('../../dist/remote.cjs', import.meta.url);
+import { partOf } from '../util/parts.ts';
 
 let script: string | null = null;
 
 /** The script. `node - <request>` runs it from its stdin and prints the answer. */
 export function bundle(): string {
-  script ??= fs.readFileSync(FILE, 'utf8');
+  script ??= fs.readFileSync(partOf('remote.cjs'), 'utf8');
   return script;
 }

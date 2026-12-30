@@ -4,8 +4,8 @@
  */
 
 import type { HostReply } from '../reach/index.ts';
-import { SCHEMA, sessionOf } from './json.ts';
-import type { Session, WatchEvent, WatchLine } from './schema.ts';
+import { sessionOf } from './json.ts';
+import { SCHEMA, type Session, type WatchEvent, type WatchLine } from './schema.ts';
 
 const LOCAL_SECONDS = 2; // one list here takes about a tenth of a second
 const REMOTE_SECONDS = 10; // each one is an ssh connection

@@ -3,11 +3,12 @@
 import path from 'node:path';
 
 import { readJson, realOrSelf, samePath } from '../../util/files.ts';
-import { partOf } from '../../util/programs.ts';
+import { partOf } from '../../util/parts.ts';
 import type { Env } from '../../util/programs.ts';
 import { shq } from '../../util/text.ts';
 import { fields, isFields } from '../../util/unknown.ts';
-import type { Machine, Root, RootRef } from '../types.ts';
+import type { Machine } from '../machine.ts';
+import type { Root, RootRef } from '../types.ts';
 
 export const FOLDER_VAR = 'CLAUDE_CONFIG_DIR'; // names the config folder, and with it the account
 
@@ -78,7 +79,6 @@ export function accountArgv(
   platform: NodeJS.Platform,
   line: readonly [string, ...string[]],
 ): [string, ...string[]] {
-  if (platform === 'win32')
-    return [process.execPath, partOf(import.meta.url, './on-account'), root.plain ? '-' : root.dir, ...line];
+  if (platform === 'win32') return [process.execPath, partOf('on-account.js'), root.plain ? '-' : root.dir, ...line];
   return ['env', ...(root.plain ? ['-u', FOLDER_VAR] : [`${FOLDER_VAR}=${root.dir}`]), ...line];
 }

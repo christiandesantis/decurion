@@ -7,7 +7,7 @@
 import path from 'node:path';
 
 import * as harness from '../harness/index.ts';
-import type { Classified, Lifecycle, LogPosition, Mark, RootRef, SessionClass } from '../harness/index.ts';
+import type { Classified, Lifecycle, LogPosition, Mark, RootRef, SessionClass, Sleep } from '../harness/index.ts';
 import type { SessionEvent } from '../harness/index.ts';
 import { readJson, writeJsonAtomic } from '../util/files.ts';
 import { count, either, errorText, fields, isFields, isNumber, isText, items } from '../util/unknown.ts';
@@ -15,7 +15,7 @@ import { oneOf, shape, text, type Guard } from '../util/unknown.ts';
 import { DEFAULT_ACCOUNT } from './config.ts';
 import type { Host } from './context.ts';
 import { roots } from './folders.ts';
-import type { Answers, Sleep } from './protocol.ts';
+import type { Answers } from './protocol.ts';
 
 const isUnfinished = oneOf(harness.UNFINISHED);
 

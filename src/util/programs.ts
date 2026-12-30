@@ -3,7 +3,6 @@
 import cp from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { errorCode } from './unknown.ts';
 
@@ -64,14 +63,6 @@ export function spawnDetached(bin: string, args: readonly string[], opts: Omit<R
 /** A program that comes with Windows, by its full path: Windows looks for a bare name in the current folder first. */
 export function systemProgram(env: Env, name: string): string {
   return path.join(env.SystemRoot || env.SYSTEMROOT || 'C:\\Windows', 'System32', name);
-}
-
-/**
- * A file of this package that is run by itself, by its place next to the one that asks, whose
- * `import.meta.url` is `from`. It has the same ending: .js in the package, .ts in a checkout.
- */
-export function partOf(from: string, name: string): string {
-  return fileURLToPath(new URL(`${name}${path.extname(from)}`, from));
 }
 
 /** Whether Windows runs a file through a shell. */

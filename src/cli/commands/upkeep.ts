@@ -2,12 +2,11 @@
 
 import dns from 'node:dns';
 import { setTimeout } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
 
 import * as harness from '../../harness/index.ts';
 import { readJson } from '../../util/files.ts';
 import { fields, text } from '../../util/unknown.ts';
-import { partOf } from '../../util/programs.ts';
+import { partOf } from '../../util/parts.ts';
 import { usage } from '../../util/errors.ts';
 import { context } from '../../host/context.ts';
 import { handle } from '../../host/index.ts';
@@ -20,8 +19,8 @@ import type { VersionAnswer } from '../../output/schema.ts';
 import * as view from '../../output/text.ts';
 import * as services from '../../service/index.ts';
 
-const VERSION = text(fields(readJson(fileURLToPath(new URL('../../../package.json', import.meta.url)))).version) ?? '';
-const AGENTS = partOf(import.meta.url, '../../agents'); // what the service files run
+const VERSION = text(fields(readJson(partOf('../package.json'))).version) ?? '';
+const AGENTS = partOf('agents.js'); // what the service files run
 const NETWORK_WAIT_MS = 90000; // how long boot waits for the network before respawning anyway
 
 export function service(parsed: CommandLine, deps: Deps): number {

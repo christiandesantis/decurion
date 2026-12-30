@@ -4,11 +4,11 @@
  */
 
 import * as harness from '../harness/index.ts';
-import type { Lifecycle, Listed, Registered, Root } from '../harness/index.ts';
+import type { Abilities, Elsewhere, Lifecycle, Listed, Registered, Root } from '../harness/index.ts';
 import { errorText } from '../util/unknown.ts';
 import type { Host } from './context.ts';
 import { rootRef, roots } from './folders.ts';
-import type { Abilities, AccountError, Answers, Asked, Elsewhere, LocalKey, Row } from './protocol.ts';
+import type { AccountError, Answers, Asked, LocalKey, Row } from './protocol.ts';
 import { readMark, safeLifecycle, sleepFields } from './state.ts';
 
 /**

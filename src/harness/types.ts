@@ -1,6 +1,7 @@
-/** What a harness is given, and what it tells of its sessions, in words that would fit any harness. */
-
-import type { Env, Exec } from '../util/programs.ts';
+/**
+ * What a harness tells of its sessions, in words that would fit any harness. Part of it is in the JSON,
+ * so these types go out with the package, and this file needs no other.
+ */
 
 // Where a session comes from. The harness runs a background one itself, whatever it was started from.
 export const ORIGINS = ['background', 'terminal', 'desktop', 'editor', 'script', 'cloud', 'unknown'] as const;
@@ -9,17 +10,6 @@ export type Origin = (typeof ORIGINS)[number];
 
 /** The kinds that Claude Code itself tells apart. */
 export type Kind = 'background' | 'interactive';
-
-/** What the harness needs to know of the machine it runs on. */
-export interface Machine {
-  readonly home: string;
-  readonly platform: NodeJS.Platform;
-  readonly env: Env;
-  readonly exec: Exec;
-  readonly program: string; // the harness itself, as it is run
-  readonly config: { readonly accounts: readonly { readonly configDir: string }[] };
-  readonly isLive: (pid: number | null) => boolean; // whether a pid is a live process of the harness
-}
 
 /** An account as it is told to another machine. */
 export interface RootRef {
@@ -145,6 +135,26 @@ export interface Classified {
   state: string | null;
   needs: string | null;
   mark: Mark | null;
+}
+
+/** Why a session sleeps, and since when. */
+export type Sleep = Omit<Classified, 'class'>;
+
+/** What can be done with a session from here; made by `abilities` in src/host/list.ts and nowhere else. */
+export interface Abilities {
+  readonly read: boolean;
+  readonly message: boolean; // as another session's words
+  readonly prompt: boolean; // as the person's own, in the terminal that `attach` gives
+  readonly answer: boolean; // a question of the session, there too
+  readonly attach: boolean;
+  readonly stop: boolean;
+  readonly wake: boolean;
+}
+
+/** Another place where a session can be reached. */
+export interface Elsewhere {
+  where: 'remote-control';
+  link: string;
 }
 
 export interface Subagent {

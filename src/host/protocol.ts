@@ -5,7 +5,18 @@
  */
 
 import { CLASSES, isFrame, MARKS, ORIGINS } from '../harness/index.ts';
-import type { JobFields, Mark, RootRef, Said, Subagent, ToolCall, Turn } from '../harness/index.ts';
+import type {
+  Abilities,
+  Elsewhere,
+  JobFields,
+  Mark,
+  RootRef,
+  Said,
+  Sleep,
+  Subagent,
+  ToolCall,
+  Turn,
+} from '../harness/index.ts';
 import {
   either,
   isFlag,
@@ -58,7 +69,7 @@ const isSubagent: Guard<Subagent> = shape({
   updatedAt: maybeText,
 });
 
-const isAbilities = shape({
+const isAbilities: Guard<Abilities> = shape({
   read: isFlag,
   message: isFlag,
   prompt: isFlag,
@@ -67,16 +78,8 @@ const isAbilities = shape({
   stop: isFlag,
   wake: isFlag,
 });
-
-/** What can be done with a session from here; made by `abilities` in list.ts and nowhere else. */
-export type Abilities = Readonly<Guarded<typeof isAbilities>>;
-
-const isElsewhere = shape({ where: oneOf(['remote-control']), link: isText });
-
-/** Another place where a session can be reached. */
-export type Elsewhere = Guarded<typeof isElsewhere>;
-
-const isSleep = shape({
+const isElsewhere: Guard<Elsewhere> = shape({ where: oneOf(['remote-control']), link: isText });
+const isSleep: Guard<Sleep> = shape({
   claim: isText,
   since: maybeText,
   cause: maybeText,
@@ -84,8 +87,6 @@ const isSleep = shape({
   needs: maybeText,
   mark: orNull(isMark),
 });
-
-export type Sleep = Guarded<typeof isSleep>;
 
 const ROW = {
   account: isText,

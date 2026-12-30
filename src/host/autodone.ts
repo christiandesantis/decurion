@@ -1,12 +1,12 @@
 /** Marking a session done that has slept past the limit of the config, `autoDoneAfterDays`. */
 
 import * as harness from '../harness/index.ts';
-import type { Root, SessionClass } from '../harness/index.ts';
+import type { Root, SessionClass, Sleep } from '../harness/index.ts';
 import { toMs } from '../util/text.ts';
 import { errorText } from '../util/unknown.ts';
 import type { Host } from './context.ts';
 import { roots } from './folders.ts';
-import type { AutoDone, Sleep } from './protocol.ts';
+import type { AutoDone } from './protocol.ts';
 import { liveIds, readMark, safeLifecycle, saveMark, sleepFields, unfinished } from './state.ts';
 
 const DAY_MS = 86400000;

@@ -4,9 +4,9 @@
     "rootDir": "src",
     "outDir": "dist",
     "noEmit": false,
-    "allowImportingTsExtensions": false,
     "declaration": true,
-    "sourceMap": true
+    "emitDeclarationOnly": true
   },
-  "include": ["src"]
+  "include": [],
+  "files": ["src/index.ts"]
 }

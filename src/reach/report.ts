@@ -4,9 +4,9 @@ import fs from 'node:fs';
 
 import { matching } from '../host/find.ts';
 import { abilities, elsewhere } from '../host/list.ts';
-import type { Answers, Elsewhere, FarOp, Request, Row, Sleep } from '../host/protocol.ts';
+import type { Answers, FarOp, Request, Row } from '../host/protocol.ts';
 import { CLASSES, MARKS, ORIGINS } from '../harness/index.ts';
-import type { JobFields, Mark, Said, Subagent } from '../harness/index.ts';
+import type { Elsewhere, JobFields, Mark, Said, Sleep, Subagent } from '../harness/index.ts';
 import {
   count,
   errorCode,

@@ -10,10 +10,10 @@ import type { JobFields, Mark, Subagent } from '../harness/index.ts';
 import type { Answers, Row } from '../host/protocol.ts';
 import type { HostReply } from '../reach/index.ts';
 import type { Failure } from '../util/errors.ts';
+import { SCHEMA } from './schema.ts';
 import type * as out from './schema.ts';
 import type { Arranged } from './text.ts';
 
-export const SCHEMA = 1;
 export const PREVIEW_MAX = 1000; // characters of a last message that ls and watch carry
 
 /** An answer about one session with the name of its host, and what to add to a command to reach that. */

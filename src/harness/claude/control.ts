@@ -3,7 +3,8 @@
 import { Failure } from '../../util/errors.ts';
 import { stripAnsi } from '../../util/text.ts';
 import { text } from '../../util/unknown.ts';
-import type { Machine, RootRef } from '../types.ts';
+import type { Machine } from '../machine.ts';
+import type { RootRef } from '../types.ts';
 import { lastLine, onRoot } from './program.ts';
 
 export const RC_LINK_WAIT_MS = 12000; // a new session registers its Remote Control id a few seconds after it starts

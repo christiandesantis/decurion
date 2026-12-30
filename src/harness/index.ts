@@ -6,4 +6,5 @@
  */
 
 export * from './claude/index.ts';
+export type { Machine } from './machine.ts';
 export * from './types.ts';

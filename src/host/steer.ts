@@ -7,7 +7,7 @@ import { setTimeout } from 'node:timers/promises';
 import * as harness from '../harness/index.ts';
 import type { Mark, SessionClass } from '../harness/index.ts';
 import { Failure } from '../util/errors.ts';
-import { partOf } from '../util/programs.ts';
+import { isInstalled, partOf } from '../util/parts.ts';
 import { errorText } from '../util/unknown.ts';
 import type { Host } from './context.ts';
 import { backgroundId, resolve } from './find.ts';
@@ -77,10 +77,10 @@ export function markAndStop(h: Host, req: Asked['mark']): Answers['mark'] {
   saveMark(h, mark);
   if (s.running && req.self) {
     // Only a session here can stop itself. A host this was sent to has no file to run again (src/reach/bundle.ts).
-    if (!import.meta.url) throw new Failure('a session can stop itself only on its own host', 'refused');
+    if (!isInstalled()) throw new Failure('a session can stop itself only on its own host', 'refused');
     const job: Request<'stopWhenIdle'> = { op: 'stopWhenIdle', query: id, account: root.account, since: h.now() };
     const packed = Buffer.from(JSON.stringify(job)).toString('base64');
-    h.spawnDetached(process.execPath, [partOf(import.meta.url, './main'), packed], {
+    h.spawnDetached(process.execPath, [partOf('remote.cjs'), packed], {
       env: harness.rootEnv(h, root),
       cwd: h.home,
     });

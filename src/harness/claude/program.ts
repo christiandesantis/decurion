@@ -11,7 +11,8 @@ import { findBin, findExe, isScript, shimTarget, systemProgram } from '../../uti
 import { stripAnsi } from '../../util/text.ts';
 import { errorCode, fields, tryJson } from '../../util/unknown.ts';
 import type { Env, Exec, Ran, RunOptions } from '../../util/programs.ts';
-import type { Machine, RootRef } from '../types.ts';
+import type { Machine } from '../machine.ts';
+import type { RootRef } from '../types.ts';
 import { rootEnv, rootPrefix } from './accounts.ts';
 
 export const NAME = 'Claude Code';
