@@ -81,7 +81,7 @@ async function devbox(t: TestContext) {
 
   const folder = path.join(home, 'gate');
   const workerFolder = path.join(home, 'worker');
-  const worker = await startWorker(workerFolder, { deps });
+  const worker = await startWorker(workerFolder, { deps, every: 100 });
   t.after(() => {
     worker.close();
   });
@@ -365,9 +365,9 @@ test('watch: the whole list, then what changes, and one look for everybody', asy
     );
   assert.strictEqual(calls.filter((c) => c.args[0] === 'agents').length - looks, 2, 'one look, at two accounts');
   for (const w of watching) await w.return();
-  await wait(2500);
+  await wait(300);
   const after = calls.length;
-  await wait(2500);
+  await wait(300);
   assert.strictEqual(calls.length, after, 'nobody watches, so nobody looks');
 });
 

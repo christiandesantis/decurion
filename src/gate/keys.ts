@@ -19,9 +19,16 @@ export interface OwnKey {
   readonly sign: (message: Uint8Array) => string;
 }
 
-function ownKey(id: string, secret: string): OwnKey {
-  const key = crypto.createPrivateKey({ key: { kty: 'OKP', crv: 'Ed25519', x: id, d: secret }, format: 'jwk' });
-  return { id, sign: (message) => crypto.sign(null, message, key).toString('base64url') };
+/** The two halves of a key as one that can sign; null when they do not belong together. */
+function ownKey(id: string, secret: string): OwnKey | null {
+  try {
+    const key = crypto.createPrivateKey({ key: { kty: 'OKP', crv: 'Ed25519', x: id, d: secret }, format: 'jwk' });
+    const sign = (message: Uint8Array) => crypto.sign(null, message, key).toString('base64url');
+    const probe = Buffer.from('both halves belong together'); // not every version of Node looks
+    return hasSigned(id, probe, sign(probe)) ? { id, sign } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Whether the machine that a public key names has signed exactly this. */
@@ -46,8 +53,7 @@ export function loadKey(folder: string): OwnKey {
     throw new Error(`${file} can be read by others. It is the key of this machine: make a new one by deleting it`);
   const { id, secret } = fields(parseJson(fs.readFileSync(file, 'utf8')));
   const own = isKey(id) && typeof secret === 'string' ? ownKey(id, secret) : null;
-  const probe = Buffer.from('both halves belong together');
-  if (!own || !hasSigned(own.id, probe, own.sign(probe))) throw new Error(`${file} holds no key`);
+  if (!own) throw new Error(`${file} holds no key`);
   return own;
 }
 

@@ -63,16 +63,16 @@ export interface Worker {
 }
 
 /**
- * Start it. With `shared` the group of the folder may reach it: that is how a gate that runs as another
+ * Start it; `every` is how often the list is looked at while somebody follows it, in milliseconds. With `shared` the group of the folder may reach it: that is how a gate that runs as another
  * user does.
  */
 export async function startWorker(
   folder: string,
-  { shared = false, deps = {} }: { shared?: boolean; deps?: HostDeps } = {},
+  { shared = false, deps = {}, every }: { shared?: boolean; deps?: HostDeps; every?: number } = {},
 ): Promise<Worker> {
   fs.mkdirSync(folder, { recursive: true, mode: shared ? 0o750 : 0o700 });
   const token = crypto.randomBytes(32).toString('base64url');
-  const watchers = createWatchers(deps);
+  const watchers = createWatchers(deps, every);
 
   async function answer({ op, ask, peer }: Call, say: (reply: object) => Promise<void>, stream: Duplex): Promise<void> {
     const here = { ...deps, only: peer.accounts };
