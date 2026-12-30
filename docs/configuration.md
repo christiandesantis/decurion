@@ -66,7 +66,7 @@ old one first:
 
 ```bash
 npm uninstall -g session-herd
-npm install -g decurion
+curl -fsSL https://raw.githubusercontent.com/christiandesantis/decurion/main/install.sh | sh
 agents service install     # only if you had installed the service
 ```
 
