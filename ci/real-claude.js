@@ -15,6 +15,7 @@ const path = require('node:path');
 const { configPath } = require('../lib/host/config');
 const { context } = require('../lib/host/context');
 const { stripAnsi } = require('../lib/util/text');
+const { endProcess } = require('./end-process');
 const { ANSWER, start } = require('./stand-in-api');
 
 const WINDOWS = process.platform === 'win32';
@@ -73,11 +74,9 @@ const answered = (name) => until(`${name} to answer`, async () => {
 /** End the supervisor and its sessions at once, as when the machine goes down. */
 async function goDown(name) {
   const roster = JSON.parse(fs.readFileSync(path.join(base, 'daemon', 'roster.json'), 'utf8'));
-  for (const pid of [roster.supervisorPid, ...Object.values(roster.workers).map((w) => w.pid), (await named(name)).pid]) {
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {}
-  }
+  // A session whose process has just gone has no number any more.
+  const pids = [roster.supervisorPid, ...Object.values(roster.workers).map((w) => w.pid), (await named(name)).pid];
+  for (const pid of new Set(pids.filter((p) => p !== null && p !== undefined))) endProcess(pid);
   await until('everything to be gone', async () => !(await named(name)).running);
 }
 
