@@ -16,7 +16,6 @@ import { createClient } from '../src/link/client.ts';
 if (process.getuid?.() !== 0 || !(process.env.GITHUB_ACTIONS || fs.existsSync('/.dockerenv')))
   throw new Error('only as root on a machine that is thrown away');
 
-const DIST = path.join(import.meta.dirname, '..', 'dist');
 const at = (...parts: string[]) => path.join('/srv/link', ...parts);
 const sh = (bin: string, ...args: string[]) =>
   cp.execFileSync(bin, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -41,6 +40,9 @@ for (const [folder, owner, mode] of [
   sh('chown', owner, at(folder));
   sh('chmod', mode, at(folder));
 }
+// The checkout can lie in somebody's home folder, which the others cannot enter.
+for (const program of ['worker.js', 'gate.js', 'package.json'])
+  fs.copyFileSync(path.join(import.meta.dirname, '..', program === 'package.json' ? '' : 'dist', program), at(program));
 const claude = at('claude');
 const session = { id: 'aaaa0001', kind: 'background', sessionId: 'aaaa0001-full', name: 'payments', state: 'done' };
 fs.writeFileSync(
@@ -54,7 +56,7 @@ sh('chown', 'agents', '/home/agents/.claude');
 /** Start a program as a user, and wait until it says that it is ready. */
 async function start(user: string, file: string, ...args: string[]): Promise<cp.ChildProcess> {
   const env = { PATH: process.env.PATH, HOME: `/home/${user}`, AGENTS_CLAUDE_BIN: claude };
-  const child = cp.spawn(...as(user, process.execPath, path.join(DIST, file), ...args), {
+  const child = cp.spawn(...as(user, process.execPath, at(file), ...args), {
     env,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
