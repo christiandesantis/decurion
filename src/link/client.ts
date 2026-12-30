@@ -3,7 +3,7 @@
 import type { OwnKey } from '../gate/keys.ts';
 import { LEAVE, MAY, RIGHTS, type Right } from '../gate/calls.ts';
 import { answers, type Answers, type Asked, type Refused, type Reply } from '../host/protocol.ts';
-import { isCode } from '../util/errors.ts';
+import { Failure, isCode } from '../util/errors.ts';
 import { errorText, listOf, needed, oneOf, shape, text, type Fields, type Form } from '../util/unknown.ts';
 import { isDelivered, isUpdate, updated, type Delivered, type Message, type Plain, type Watch } from './calls.ts';
 import { NO_ANSWER, openTalk, type Machine, type Talking } from './talk.ts';
@@ -61,7 +61,7 @@ export function createClient(own: OwnKey, options?: Parameters<typeof talking>[1
       }
       return lost(NO_ANSWER);
     } catch (e) {
-      return lost(errorText(e));
+      return e instanceof Failure ? { ok: false, error: e.message, code: e.code } : lost(errorText(e));
     }
   }
 

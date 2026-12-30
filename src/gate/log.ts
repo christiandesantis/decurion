@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { plainName } from '../util/text.ts';
 import { fields, isText, text, tryJson } from '../util/unknown.ts';
 
 const MAX_BYTES = 1024 * 1024; // then a new file is begun; the one before is kept
@@ -21,6 +22,9 @@ export interface Log {
   call: (entry: Entry) => void;
   stranger: (key: string) => void;
 }
+
+/** What another machine wrote, on one line. */
+const plainOrNull = (s: string | null) => s && plainName(s, 80);
 
 /** What a machine did last. */
 export interface LastCall {
@@ -47,7 +51,7 @@ export function lastCalls(
       if (!isText(at) || !isText(key) || !isText(op) || !isText(outcome)) continue;
       if (outcome === CODE_TWICE) codeTwiceAt = at;
       const whole = keys.find((k) => k.startsWith(key));
-      if (whole !== undefined) byKey.set(whole, { at, op, about: text(about), outcome });
+      if (whole !== undefined) byKey.set(whole, { at, op, about: plainOrNull(text(about)), outcome });
     }
   }
   return { byKey, codeTwiceAt };

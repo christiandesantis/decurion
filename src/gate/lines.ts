@@ -5,6 +5,8 @@ import type { Duplex, Readable } from 'node:stream';
 
 const NEWLINE = 0x0a;
 
+export const MAX_REQUEST = 256 * 1024; // bytes of the line that asks for something
+
 /**
  * The lines that arrive, each without its end. A last one that is cut off is none.
  * @throws when one is longer than `max` bytes, so that nobody can fill the memory here

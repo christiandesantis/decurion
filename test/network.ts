@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test';
 import path from 'node:path';
 
 import { linkFolders } from '../src/host/config.ts';
+import { VERSION } from '../src/cli/commands/upkeep.ts';
 import { startWorker } from '../src/link/worker.ts';
 import type { Road, RoadOptions, RoadPackage } from '../src/road/road.ts';
 import { loadKey } from '../src/gate/keys.ts';
@@ -66,7 +67,13 @@ export async function machine(
   const deps = hostDeps(home, { exec, live: [21, 22], config: { hosts: [], ...config } });
   const folders = linkFolders(path.join(home, 'state'));
   const start = (): Promise<Server> =>
-    startServer({ folder: folders.gate, worker: folders.worker, relay: null, openRoad: net.openRoad, version: '0' });
+    startServer({
+      folder: folders.gate,
+      worker: folders.worker,
+      relay: null,
+      openRoad: net.openRoad,
+      version: VERSION,
+    });
   const worker = await startWorker(folders.worker, { deps, every: 50 });
   let server = await start();
   t.after(async () => {

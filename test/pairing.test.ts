@@ -5,9 +5,9 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { PAIR } from '../src/gate/calls.ts';
+import { callBody, PAIR } from '../src/gate/calls.ts';
 import { commitment, digits, newRandom } from '../src/gate/compare.ts';
-import { signAnswer, openRequest } from '../src/gate/envelope.ts';
+import { openRequest, signAnswer, signRequest } from '../src/gate/envelope.ts';
 import { createGate, type From } from '../src/gate/gate.ts';
 import { invitationText, newCode, proofOf, readInvitation } from '../src/gate/invitation.ts';
 import { loadKey, type OwnKey } from '../src/gate/keys.ts';
@@ -205,7 +205,7 @@ test('a machine that goes away while the person thinks is not let in by a late y
 });
 
 test('nobody learns the number before both are bound to what it is made of', async (t) => {
-  const { asked, invite, come, newKey, machine, gate } = devbox(t);
+  const { asked, invite, come, newKey, machine, gate, roadOf } = devbox(t);
   // The machine that is asked binds itself first: it cannot show another random number afterwards.
   const own = newKey();
   const liar = newKey();
@@ -238,6 +238,28 @@ test('nobody learns the number before both are bound to what it is made of', asy
   assert.strictEqual(await talk.next().catch(() => null), null);
   assert.deepStrictEqual([await invitation.ended, asked], [{ nobody: 'gone' }, []]);
   talk.close();
+
+  // What follows on the same stream has to come from the same machine.
+  const changed = invite();
+  const how = talking(own);
+  const stream = await roadOf(own.id).open();
+  const first = await openTalk({ key: gate.id, open: async () => stream }, how);
+  await first.send(PAIR, (nonce: string) => ({
+    proof: proofOf(changed.code, { to: gate.id, from: own.id, nonce }),
+    name: 'x',
+  }));
+  assert.ok(await first.next());
+  const epoch = how.gates.get(gate.id)?.epoch ?? '';
+  const theirs = signRequest(
+    newKey(),
+    gate.id,
+    epoch,
+    Date.now(),
+    callBody(PAIR, { random: newRandom().toString('base64url') }),
+  );
+  stream.write(`${JSON.stringify(theirs)}\n`);
+  assert.deepStrictEqual(await changed.ended, { nobody: 'gone' });
+  first.close();
 
   // With the same key and code of its own choice it never gets the same number.
   const numbers = new Set<string>();

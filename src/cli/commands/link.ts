@@ -74,6 +74,7 @@ async function statusOf(h: Host): Promise<LinkAnswer> {
     key: isKey(key) ? key : null,
     relay: server ? text(road.relay) : null,
     problem: server ? text(road.problem) : null,
+    version: text(server?.version),
     peers: peers.map((p) => ({
       name: p.name,
       key: p.key,
@@ -97,7 +98,7 @@ async function statusOf(h: Host): Promise<LinkAnswer> {
 
 async function showStatus(parsed: CommandLine, h: Host): Promise<number> {
   const status = await statusOf(h);
-  emit(parsed.opts, linkView(status, h.now()), status);
+  emit(parsed.opts, linkView(status, h.now(), VERSION), status);
   return 0;
 }
 
@@ -134,7 +135,7 @@ async function switchOn(parsed: CommandLine, h: Host, deps: Deps): Promise<numbe
     status = await statusOf(h);
   }
   if (!status.running) throw new Failure(`the link was set up but does not answer; see why with: ${service.log}`);
-  emit(parsed.opts, `${onView(service)}\n\n${linkView(status, h.now())}`, status);
+  emit(parsed.opts, `${onView(service)}\n\n${linkView(status, h.now(), VERSION)}`, status);
   return 0;
 }
 

@@ -122,7 +122,7 @@ host) and `session`.
 | `interrupt` | about, `interrupted` (false when it was in no turn) |
 | `open` | `host`, `session`, `argv` |
 | `trust` | `host`, `dir`, `account`, `trusted`, `argv` (null when it is trusted already) |
-| `link` | `running`, `key` (this machine's public key), `relay` (the one in use), `problem` (why there is none), `peers` (who may ask this machine: `name`, `key`, `rights`, `accounts`, null for all, `added`, `seen`, `unused` after 30 days without a call, and `last`: `at`, `op`, `about`, `outcome`), `machines` (whom this one may ask: `name`, `key`, `rights`, `host`, the host of the config that is the same machine, `added`), `codeTwiceAt` (when a second machine last came with a text that was used) |
+| `link` | `running`, `key` (this machine's public key), `relay` (the one in use), `problem` (why there is none), `version` (of what runs, which after an update can be the one before), `peers` (who may ask this machine: `name`, `key`, `rights`, `accounts`, null for all, `added`, `seen`, `unused` after 30 days without a call, and `last`: `at`, `op`, `about`, `outcome`), `machines` (whom this one may ask: `name`, `key`, `rights`, `host`, the host of the config that is the same machine, `added`), `codeTwiceAt` (when a second machine last came with a text that was used) |
 | `unpair` | `name`, `peer` (it could ask this machine), `machine` (this one could ask it), `told` (whether the other machine took this one off its list; null when there was nothing to tell) |
 | `pair` | one object on each line: `event`, and with it `text`, `until`, `name`, `key`, `number`, `rights`, `way`. See [Pairing from a program](#pairing-from-a-program) |
 | `version` | `version`, `minimumClaudeCode` |

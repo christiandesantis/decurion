@@ -22,14 +22,13 @@ import { callIn, LEAVE, MAY, outdated, PAIR, refusal, rightFor, type Call } from
 import { openRequest, signAnswer, type SignedRequest } from './envelope.ts';
 import { loadKey } from './keys.ts';
 import { createLimits } from './limits.ts';
-import { firstLine, writeLine } from './lines.ts';
+import { firstLine, MAX_REQUEST, writeLine } from './lines.ts';
 import { openLog } from './log.ts';
 import { createPairing, type Pairing } from './pairing.ts';
 import { noteSeen, peerWith, readPeers, removePeer, savePeer, type Peer } from './peers.ts';
 import { piecesOf } from './pieces.ts';
 import { askWorker } from './worker.ts';
 
-const MAX_REQUEST = 256 * 1024; // bytes
 const REQUEST_MS = 10000; // to send it
 const STUCK_MS = 30000; // to take an answer
 const WINDOW_MS = 60000; // how far the time of a request may be from the time here

@@ -107,13 +107,15 @@ export function onView(service: LinkSetUp | null): string {
   return `the link is on, and starts again at every ${service.atLogin ? 'login' : 'boot'}${service.linger === false ? '. Your user services start at login only; to start them at boot run: loginctl enable-linger' : ''}`;
 }
 
-export function linkView(r: LinkAnswer, now: number): string {
+export function linkView(r: LinkAnswer, now: number, version: string): string {
   const since = (iso: string) => `${ago(now - Date.parse(iso))} ago`;
   const lines = [
     r.running
       ? `link     on${r.relay ? `, by the relay ${r.relay}` : `, but it reaches no relay: ${r.problem ?? 'nobody knows why'}`}`
       : 'link     off; agents link on starts it',
   ];
+  if (r.version !== null && r.version !== version)
+    lines.push(`         it still runs version ${r.version}; agents link on starts ${version}`);
   if (r.key) lines.push(`key      ${r.key}`);
   lines.push('');
   if (!r.peers.length) lines.push('Nobody may ask this machine. agents pair lets one in.');

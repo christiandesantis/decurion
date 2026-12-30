@@ -252,6 +252,36 @@ test('a name in the config is not enough to be taken for the paired machine', as
   );
 });
 
+test('a host that gets the name of a paired machine later is still another one', async (t) => {
+  const { devbox, laptop } = await two(t);
+  await pairUp(devbox, laptop, ['y', 'y', '']);
+  laptop.deps.config = { hosts: [{ name: 'devbox', ssh: 'elsewhere' }] };
+  const { hosts } = JSON.parse((await laptop.run(['ls', '--json'])).stdout);
+  assert.deepStrictEqual(
+    hosts.map((h: { host: string; way: string }) => [h.host, h.way]),
+    [
+      ['laptop', 'here'],
+      ['devbox', 'ssh'],
+    ],
+  );
+});
+
+test('a key that two hosts claim belongs to neither', async (t) => {
+  const claimed: { key?: string } = {};
+  const answer = () => ({
+    ok: true,
+    result: { harnesses: [], accounts: [], config: null, state: '/x', link: claimed.key ?? null },
+  });
+  const hosts = [{ name: 'one' }, { name: 'two' }];
+  const { devbox, laptop } = await two(t, { config: { hosts }, ssh: { one: answer, two: answer } });
+  claimed.key = devbox.key;
+  await pairUp(devbox, laptop, ['y', 'y', '']);
+  assert.deepStrictEqual(
+    readMachines(laptop.folders.machines).map((m) => [m.name, m.host]),
+    [['devbox', null]],
+  );
+});
+
 test('a message goes over the link, says so, and claims no way to answer', async (t) => {
   const { devbox, laptop } = await two(t);
   const base = path.join(devbox.home, '.claude');
@@ -280,7 +310,12 @@ test('a message goes over the link, says so, and claims no way to answer', async
     /the build is green[^]*This came from another machine, laptop, and not from the person here/,
   );
   assert.strictEqual(laptop.ssh.length, 0);
-  assert.match((await devbox.run(['link'])).stdout, /last asked 0m ago, message default\/00000001-[\w-]+: done/);
+  const long = await laptop.run(['send', 'payments', 'x'.repeat(300000)]);
+  assert.deepStrictEqual(
+    [long.error?.code, long.error?.message],
+    ['usage', 'devbox: that is too long to send over the link'],
+  );
+  assert.match((await devbox.run(['link'])).stdout, /last asked 0m ago, \w+ default\/00000001-[\w-]+: done/);
 });
 
 test('watch follows a paired machine, and again after the way broke off', async (t) => {

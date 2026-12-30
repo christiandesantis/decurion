@@ -324,6 +324,7 @@ export interface LinkAnswer extends Success {
   key: string | null;
   relay: string | null;
   problem: string | null;
+  version: string | null;
   peers: {
     name: string;
     key: string;
