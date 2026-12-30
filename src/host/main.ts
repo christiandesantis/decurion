@@ -1,5 +1,5 @@
 /**
- * `node main.js <base64 request>`: one request as a process of its own. On another host this is what
+ * `node remote.cjs <base64 request>`: one request as a process of its own. On another host this is what
  * arrives over ssh, with all it needs in one script (see scripts/build.ts).
  */
 

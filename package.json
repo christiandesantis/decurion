@@ -47,7 +47,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.ts",
-    "check": "npm run format:check && npm run lint && npm run types && npm test",
+    "check": "npm run format:check && npm run types && npm run lint && npm test",
     "coverage": "npm run build && node --test --experimental-test-coverage \"--test-coverage-include=src/**\" \"test/**/*.test.ts\"",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -55,7 +55,7 @@
     "package": "node scripts/package.ts",
     "prepack": "npm run build",
     "test": "npm run build && node --test \"test/**/*.test.ts\"",
-    "types": "tsc && tsc --project test && tsc --project ci"
+    "types": "npm run build && tsc && tsc --project test && tsc --project ci"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

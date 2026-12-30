@@ -1,5 +1,5 @@
 /**
- * A stand-in for the `claude` program, for test/program.test.js: it keeps background sessions in
+ * A stand-in for the `claude` program, for test/program.ts: it keeps background sessions in
  * CLAUDE_CONFIG_DIR (or ~/.claude) the way Claude Code does, each with a process of its own that
  * listens for messages and writes them into its transcript. It also notes the arguments of every
  * call in `calls.jsonl`.

@@ -1,4 +1,4 @@
-/** For the tests that run the program as a person does, with test/fake-claude.js as a `claude` program on PATH. */
+/** For the tests that run the program as a person does, with test/fake-claude.ts as a `claude` program on PATH. */
 
 import assert from 'node:assert';
 import cp from 'node:child_process';

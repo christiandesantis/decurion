@@ -1,5 +1,5 @@
 /**
- * `node run.js <config folder, or - for the usual one> <claude> <arguments...>`: run Claude Code on
+ * `node on-account.js <config folder, or - for the usual one> <claude> <arguments...>`: run Claude Code on
  * this terminal on an account, and exit as it does. `env` does this on Linux and macOS; Windows
  * has no such program, and `agents open --json` promises an argv that needs nothing set.
  */
