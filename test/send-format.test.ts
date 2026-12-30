@@ -1,9 +1,7 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 
 // What agents send relies on in the installed Claude Code: the receiver's parser and the frame's version key.
 const NEEDLES = ['<cross-session-message(?: from=', 'msgV'];

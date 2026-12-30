@@ -1,11 +1,9 @@
-'use strict';
-
 /** One command on another host over ssh, never with a question: a host that wants a password is not reached. */
 
-const cp = require('node:child_process');
-const path = require('node:path');
+import cp from 'node:child_process';
+import path from 'node:path';
 
-const { findExe } = require('../util/programs');
+import { findExe } from '../util/programs.ts';
 
 const SSH_OPTS = [
   '-o',
@@ -19,7 +17,7 @@ const SSH_OPTS = [
 ];
 
 /** The ssh destination of a host name. */
-function sshAlias(hosts, name) {
+export function sshAlias(hosts, name) {
   const h = hosts.find((x) => x.name === name);
   return h ? h.ssh : name;
 }
@@ -29,7 +27,7 @@ function sshAlias(hosts, name) {
  * run the script from stdin with the request as its one argument.
  * @param {string} b64 the request
  */
-function remoteCommand(b64) {
+export function remoteCommand(b64) {
   return (
     'for n in node "$HOME/.local/bin/node" /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do ' +
     `if command -v "$n" >/dev/null 2>&1; then exec "$n" - ${b64}; fi; done; ` +
@@ -38,14 +36,14 @@ function remoteCommand(b64) {
 }
 
 /** The `ssh` to run: on Windows its full path, because Windows looks for a bare name in the current folder first. */
-function sshProgram(platform = process.platform, env = process.env) {
+export function sshProgram(platform = process.platform, env = process.env) {
   return platform === 'win32'
     ? findExe('ssh', env, [path.join(env.SystemRoot || 'C:\\Windows', 'System32', 'OpenSSH', 'ssh.exe')])
     : 'ssh';
 }
 
 /** Run ssh with stdin, collecting output; resolves {code, stdout, stderr}. */
-function ssh(alias, command, input, timeoutMs) {
+export function ssh(alias, command, input, timeoutMs) {
   return new Promise((resolve) => {
     const child = cp.spawn(sshProgram(), [...SSH_OPTS, alias, command], {
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -74,5 +72,3 @@ function ssh(alias, command, input, timeoutMs) {
     child.stdin.end(input);
   });
 }
-
-module.exports = { sshAlias, remoteCommand, sshProgram, ssh };

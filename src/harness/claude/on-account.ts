@@ -1,12 +1,10 @@
-'use strict';
-
 /**
  * `node run.js <config folder, or - for the usual one> <claude> <arguments...>`: run Claude Code on
  * this terminal on an account, and exit as it does. `env` does this on Linux and macOS; Windows
  * has no such program, and `agents open --json` promises an argv that needs nothing set.
  */
 
-const cp = require('node:child_process');
+import cp from 'node:child_process';
 
 const [dir, bin, ...args] = process.argv.slice(2);
 if (dir === '-') delete process.env.CLAUDE_CONFIG_DIR;

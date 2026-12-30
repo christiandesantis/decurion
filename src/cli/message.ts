@@ -1,14 +1,12 @@
-'use strict';
-
 /** The message `agents send` writes: who it says it is from, and how it can be answered. */
 
-const crypto = require('node:crypto');
-const os = require('node:os');
+import crypto from 'node:crypto';
+import os from 'node:os';
 
-const harness = require('../harness');
-const { roots } = require('../host/folders');
-const { samePath } = require('../util/files');
-const { shq } = require('../util/text');
+import * as harness from '../harness/index.ts';
+import { roots } from '../host/folders.ts';
+import { samePath } from '../util/files.ts';
+import { shq } from '../util/text.ts';
 
 function safeUser() {
   try {
@@ -25,7 +23,7 @@ function safeUser() {
  * @param {string} hostName this host's name
  * @returns {{ kind: 'session', host: string, account: string, name: string, ref: string, socket: string, mode: string|null } | { kind: 'terminal', host: string, user: string }}
  */
-function senderIdentity(h, hostName) {
+export function senderIdentity(h, hostName) {
   const env = h.env;
   const self = harness.selfOf(env, h.home);
   const terminal = { kind: 'terminal', host: hostName, user: env.USER || env.USERNAME || safeUser() };
@@ -54,7 +52,7 @@ function senderIdentity(h, hostName) {
  * @param {{ sender: ReturnType<typeof senderIdentity>, target: { host: string, account: string }, body: string, msgId?: string }} m
  * @returns {{ frame: object, msgId: string, fromName: string, from: string|null, fromMode: string|null, hint: string|null, native: boolean }}
  */
-function build({ sender, target, body, msgId = crypto.randomUUID() }) {
+export function build({ sender, target, body, msgId = crypto.randomUUID() }) {
   const text = String(body).replace(/\s+$/, '');
   if (!text.trim()) throw new Error('the message is empty');
   const sameHost = sender.host === target.host;
@@ -90,5 +88,3 @@ function build({ sender, target, body, msgId = crypto.randomUUID() }) {
     native,
   };
 }
-
-module.exports = { senderIdentity, build };

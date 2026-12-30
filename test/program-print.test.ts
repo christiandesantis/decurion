@@ -1,12 +1,11 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const cp = require('node:child_process');
-const fs = require('node:fs');
-const path = require('node:path');
-const { machine } = require('./program');
-const { WINDOWS, tmpHome, dirs } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import cp from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { context, snapshot } from './parts.ts';
+import { machine } from './program.ts';
+import { WINDOWS, tmpHome, dirs } from './helpers.ts';
 
 test('the line open --print gives works in the shell a person pastes it into', (t) => {
   const { home, env, run, json } = machine(t);
@@ -22,17 +21,17 @@ test('the line open --print gives works in the shell a person pastes it into', (
 test('programs that save the same state at once all succeed, and leave one whole file', async (t) => {
   const home = tmpHome(t);
   dirs(home, ['.claude']);
-  const script = `const host = require(${JSON.stringify(require.resolve('./parts'))}); for (let n = 0; n < 40; n++) host.snapshot(host.context({ home: ${JSON.stringify(home)}, env: {}, config: {} }));`;
+  const script = `import * as host from ${JSON.stringify(import.meta.resolve('./parts.ts'))}; for (let n = 0; n < 40; n++) host.snapshot(host.context({ home: ${JSON.stringify(home)}, env: {}, config: {} }));`;
   const codes = await Promise.all(
     [1, 2, 3, 4].map(
       () =>
         new Promise((r) => {
-          cp.spawn(process.execPath, ['-e', script], { stdio: 'inherit' }).on('exit', r);
+          cp.spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'inherit' }).on('exit', r);
         }),
     ),
   );
   assert.deepStrictEqual(codes, [0, 0, 0, 0]);
-  const dir = path.dirname(require('./parts').snapshot(require('./parts').context({ home, env: {}, config: {} })).file);
+  const dir = path.dirname(snapshot(context({ home, env: {}, config: {} })).file);
   assert.deepStrictEqual(fs.readdirSync(dir), ['running.json']);
   assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'running.json'), 'utf8')).savedAt);
 });

@@ -1,11 +1,9 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const host = require('./parts');
-const { tmpHome, write, dirs, fakeExec, hostDeps } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as host from './parts.ts';
+import { tmpHome, write, dirs, fakeExec, hostDeps } from './helpers.ts';
 
 const at = (n) => `2026-11-26T10:${String(n).padStart(2, '0')}:00.000Z`;
 const user = (n, content, extra = {}) => ({

@@ -1,16 +1,14 @@
-'use strict';
-
 /** Which session, host and folder a command line means. */
 
-const os = require('node:os');
-const path = require('node:path');
+import os from 'node:os';
+import path from 'node:path';
 
-const { Failure, usage } = require('../util/errors');
-const { originText } = require('../host/find');
-const { fanOut, hostFlag, hostOrder, pickHost, run } = require('../reach');
-const { onlyReports } = require('../reach/report');
+import { Failure, usage } from '../util/errors.ts';
+import { originText } from '../host/find.ts';
+import { fanOut, hostFlag, hostOrder, pickHost, run } from '../reach/index.ts';
+import { onlyReports } from '../reach/report.ts';
 
-function fail(res, where) {
+export function fail(res, where) {
   return new Failure(where ? `${where}: ${res.error}` : res.error, res.code);
 }
 
@@ -45,7 +43,7 @@ function readKey(query, opts, deps) {
  * best kind of match wins (an id over an exact name over part of a name). More than one is
  * refused with the matches, so the caller picks with --host, --account or the id.
  */
-async function findTarget(query, opts, deps) {
+export async function findTarget(query, opts, deps) {
   if (!query) throw usage('a session name or id is needed');
   const key = readKey(String(query), opts, deps);
   const req = { op: 'find', query: key ? key.query : query, account: opts.account };
@@ -92,7 +90,7 @@ async function findTarget(query, opts, deps) {
 }
 
 /** Run an operation on the host a session is on, naming the session exactly; throws what it answers with when it fails. */
-async function onTarget(t, req, deps) {
+export async function onTarget(t, req, deps) {
   const res = await run(
     t.host,
     { query: t.session.key || t.session.id || t.session.sessionId, account: t.root.account, ...req },
@@ -103,7 +101,7 @@ async function onTarget(t, req, deps) {
 }
 
 /** Where a new session or a trust question goes: the host, and the folder as that host should read it. */
-function placeRequest(opts, deps) {
+export function placeRequest(opts, deps) {
   if (opts.project !== undefined && opts.path !== undefined) throw usage('give --project or --path, not both');
   const target = pickHost(opts, deps) || deps.here;
   const req = { account: opts.account };
@@ -119,11 +117,9 @@ function placeRequest(opts, deps) {
   return { target, req };
 }
 
-function wholeNumber(v, flag) {
+export function wholeNumber(v, flag) {
   if (v === undefined) return undefined;
   const n = Number(v);
   if (!Number.isInteger(n) || n < 0) throw usage(`${flag} takes a whole number`);
   return n;
 }
-
-module.exports = { fail, findTarget, onTarget, placeRequest, wholeNumber };

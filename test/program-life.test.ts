@@ -1,10 +1,8 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { machine } = require('./program');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { machine } from './program.ts';
 
 test('a session from start to finish, through a real claude program', (t) => {
   const { home, project, run, json, calls } = machine(t);

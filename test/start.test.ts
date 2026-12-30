@@ -1,10 +1,8 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const path = require('node:path');
-const host = require('./parts');
-const { WINDOWS, WORK, tmpHome, write, dirs, trust, fakeExec, hostDeps } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import path from 'node:path';
+import * as host from './parts.ts';
+import { WINDOWS, WORK, tmpHome, write, dirs, trust, fakeExec, hostDeps } from './helpers.ts';
 
 function setup(t, { bg, config, ...fake } = {}) {
   const home = tmpHome(t);

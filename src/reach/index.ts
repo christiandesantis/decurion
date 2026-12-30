@@ -1,17 +1,15 @@
-'use strict';
-
 /**
  * The hosts, and one request to one or all of them: this host in-process, another over ssh, and
  * one that only reports from its file.
  */
 
-const os = require('node:os');
+import os from 'node:os';
 
-const { usage } = require('../util/errors');
-const { handle } = require('../host');
-const { bundle } = require('./bundle');
-const { fromReport } = require('./report');
-const { ssh, remoteCommand, sshAlias } = require('./ssh');
+import { usage } from '../util/errors.ts';
+import { handle } from '../host/index.ts';
+import { bundle } from './bundle.ts';
+import { fromReport } from './report.ts';
+import { ssh, remoteCommand, sshAlias } from './ssh.ts';
 
 const LIST_TIMEOUT_MS = 25000;
 // The operations that take longer than a list; a long transcript is a few hundred MB to scan.
@@ -22,7 +20,7 @@ const TIMEOUTS_MS = { summary: 60000, search: 60000, read: 60000, send: 60000, s
  * machine's short hostname, else that hostname.
  * @param {object[]} hosts those of the config
  */
-function thisHost(hosts, { env = process.env, hostname = os.hostname() } = {}) {
+export function thisHost(hosts, { env = process.env, hostname = os.hostname() } = {}) {
   if (env.AGENTS_HOST) return env.AGENTS_HOST;
   const short = hostname.split('.')[0].toLowerCase() || 'localhost';
   const hit = hosts.find((h) => h.name === short || h.hostnames.some((n) => n.toLowerCase() === short));
@@ -30,7 +28,7 @@ function thisHost(hosts, { env = process.env, hostname = os.hostname() } = {}) {
 }
 
 /** This host first, then the configured ones in order. */
-function hostOrder({ hosts, here }) {
+export function hostOrder({ hosts, here }) {
   return [here, ...hosts.map((h) => h.name).filter((n) => n !== here)];
 }
 
@@ -40,7 +38,7 @@ function hostOrder({ hosts, here }) {
  * @param {Record<string, string|boolean>} opts
  * @param {{ hosts: object[], here: string }} fleet
  */
-function pickHost(opts, fleet) {
+export function pickHost(opts, fleet) {
   const picked = fleet.hosts.filter((h) => h.flag && opts[h.flag]);
   if (picked.length > 1) throw usage(`use ${picked.map((h) => `-${h.flag}`).join(' or ')}, not both`);
   if (opts.host !== undefined && picked.length) throw usage(`use --host or -${picked[0].flag}, not both`);
@@ -55,7 +53,7 @@ function pickHost(opts, fleet) {
 }
 
 /** How to name a host on the command line, for the hints the output gives; empty for this host. */
-function hostFlag(name, { hosts, here }) {
+export function hostFlag(name, { hosts, here }) {
   if (name === here) return '';
   const h = hosts.find((x) => x.name === name);
   return h && h.flag ? `-${h.flag}` : `--host ${name}`;
@@ -69,7 +67,7 @@ function hostFlag(name, { hosts, here }) {
  * @param {object} req
  * @param {{ hosts: object[], here: string, ssh?: Function, hostDeps?: object }} deps
  */
-async function run(name, req, deps) {
+export async function run(name, req, deps) {
   if (name === deps.here) {
     try {
       return { ok: true, result: await handle(req, deps.hostDeps) };
@@ -95,10 +93,8 @@ async function run(name, req, deps) {
 }
 
 /** Run the same request on several hosts at once; results in host order, each with whether that host is often away. */
-async function fanOut(names, req, deps) {
+export async function fanOut(names, req, deps) {
   const results = await Promise.all(names.map((n) => run(n, req, deps)));
   const away = (n) => n !== deps.here && deps.hosts.some((h) => h.name === n && h.away);
   return names.map((n, i) => ({ host: n, away: away(n), ...results[i] }));
 }
-
-module.exports = { thisHost, hostOrder, pickHost, hostFlag, run, fanOut };

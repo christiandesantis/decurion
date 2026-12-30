@@ -1,10 +1,8 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const path = require('node:path');
-const { watch } = require('../lib/output/watch');
-const { tmpHome, dirs, fakeExec, hostDeps, cli } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import path from 'node:path';
+import { watch } from '../src/output/watch.ts';
+import { tmpHome, dirs, fakeExec, hostDeps, cli } from './helpers.ts';
 
 const s = (id, over = {}) => ({
   account: 'default',

@@ -1,8 +1,6 @@
-'use strict';
-
 /** A transcript turn by turn: what starts a turn, what belongs to it, and the text a reader wants of both. */
 
-const { eachLine } = require('../../util/files');
+import { eachLine } from '../../util/files.ts';
 
 const TOOL_TEXT_MAX = 4000; // a tool result kept for --tools is cut here
 
@@ -25,7 +23,7 @@ function blockText(content) {
  * belong to none.
  * @returns {'user'|'peer'|'notification'|'command'|'output'|'meta'|'tool'|'skip'}
  */
-function entryKind(e) {
+export function entryKind(e) {
   if (e.isSidechain || e.isCompactSummary || e.isVisibleInTranscriptOnly) return 'skip';
   const c = e.message && e.message.content;
   if (Array.isArray(c) && c.some((x) => x.type === 'tool_result')) return 'tool';
@@ -75,7 +73,7 @@ function toolInput(input) {
  * the last tool call that never got a result.
  * @returns {{ turns: number, customTitle: string|null, aiTitle: string|null, openCall: { tool: string, input: string }|null }}
  */
-function scanTurns(file, { tools = false } = {}, onTurn = () => {}) {
+export function scanTurns(file, { tools = false } = {}, onTurn = () => {}) {
   let cur = null;
   let count = 0;
   let customTitle = null;
@@ -153,5 +151,3 @@ function scanTurns(file, { tools = false } = {}, onTurn = () => {}) {
     openCall: last ? { tool: last.name, input: toolInput(last.input) } : null,
   };
 }
-
-module.exports = { entryKind, scanTurns };

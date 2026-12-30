@@ -10,20 +10,19 @@
     "url": "git+https://github.com/christiandesantis/decurion.git"
   },
   "bugs": "https://github.com/christiandesantis/decurion/issues",
-  "type": "commonjs",
+  "type": "module",
   "bin": {
-    "agents": "agents.js"
+    "agents": "dist/agents.js"
   },
   "files": [
-    "agents.js",
-    "lib",
+    "dist",
     "skills",
     "docs",
     "DESIGN.md",
     "CHANGELOG.md"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "os": [
     "linux",
@@ -39,7 +38,8 @@
     "cli"
   ],
   "scripts": {
-    "test": "node --test"
+    "build": "node scripts/build.ts",
+    "test": "node --test \"test/**/*.test.ts\""
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

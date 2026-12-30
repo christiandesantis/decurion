@@ -1,13 +1,11 @@
-'use strict';
-
 /** One model for every kind of session: where it comes from, its key, and that `can` says what the commands then do. */
 
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const net = require('node:net');
-const path = require('node:path');
-const { WORK, socketPath, writeKey, tmpHome, write, dirs, fakeExec, hostDeps, cli } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { WORK, socketPath, writeKey, tmpHome, write, dirs, fakeExec, hostDeps, cli } from './helpers.ts';
 
 const NOW = Date.parse('2026-11-30T20:00:00.000Z');
 const uuid = (n) => `0000000${n.toString(16)}-1111-4222-8333-444444444444`;

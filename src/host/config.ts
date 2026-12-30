@@ -1,16 +1,14 @@
-'use strict';
-
 /** The config file, checked, and where state is kept. */
 
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
-const { Failure } = require('../util/errors');
-const { isDir } = require('../util/files');
+import { Failure } from '../util/errors.ts';
+import { isDir } from '../util/files.ts';
 
-const APP = 'decurion'; // names the config and state folders and what `agents service` installs
-const FORMER = 'session-herd'; // the same up to 0.2.0, whose folders go on being used where they are
-const DEFAULT_ACCOUNT = 'default';
+export const APP = 'decurion'; // names the config and state folders and what `agents service` installs
+export const FORMER = 'session-herd'; // the same up to 0.2.0, whose folders go on being used where they are
+export const DEFAULT_ACCOUNT = 'default';
 const CONFIG_KEYS = [
   'remoteControl',
   'claude',
@@ -30,7 +28,7 @@ const RESERVED_FLAGS = ['h', 'n', 'v', 'w']; // one-letter flags the command use
  * Where the config file is: AGENTS_CONFIG, else `decurion/config.json` in the XDG config folder, on
  * Windows in %APPDATA%. One under the former name is read where it lies while there is none here.
  */
-function configPath(home, env, platform = process.platform) {
+export function configPath(home, env, platform = process.platform) {
   const usual =
     platform === 'win32' ? env.APPDATA || path.join(home, 'AppData', 'Roaming') : path.join(home, '.config');
   if (env.AGENTS_CONFIG) return env.AGENTS_CONFIG;
@@ -44,7 +42,7 @@ function configPath(home, env, platform = process.platform) {
  * keeps its data. A folder under the former name stays in use: marks hold paths into it, and an
  * older `agents` may still write there.
  */
-function statePath(home, env, platform = process.platform) {
+export function statePath(home, env, platform = process.platform) {
   const usual =
     platform === 'win32' ? env.LOCALAPPDATA || path.join(home, 'AppData', 'Local') : path.join(home, '.local/state');
   if (env.AGENTS_STATE_DIR) return env.AGENTS_STATE_DIR;
@@ -66,7 +64,7 @@ function onlyKeys(v, allowed, at) {
 }
 
 /** Whether a path starts at the home folder: `~`, `~/x`, or on Windows `~\x`. */
-function underHome(p) {
+export function underHome(p) {
   return p === '~' || p.startsWith('~/') || p.startsWith(`~${path.sep}`);
 }
 
@@ -91,7 +89,7 @@ function listOf(v, at) {
  * @returns {{ remoteControl: boolean, claude: string|null, projectsRoot: string, defaultFolder: string|null, defaultAccount: string, accounts: { name: string, configDir: string, folders: string[] }[], hosts: { name: string, ssh: string, flag: string|null, hostnames: string[], away: boolean, reports: string|null }[], autoDoneAfterDays: number|null }}
  * @throws {Error} naming the key that is wrong
  */
-function checkConfig(raw, home) {
+export function checkConfig(raw, home) {
   onlyKeys(raw, CONFIG_KEYS, 'the config');
   if (raw.remoteControl !== undefined && typeof raw.remoteControl !== 'boolean')
     throw new Error('"remoteControl" must be true or false');
@@ -159,7 +157,7 @@ function checkConfig(raw, home) {
  * This host's checked config; the defaults when there is no config file.
  * @throws {Failure} code `config`, naming the file and what is wrong with it
  */
-function loadConfig(home, env, platform = process.platform) {
+export function loadConfig(home, env, platform = process.platform) {
   const file = configPath(home, env, platform);
   let text = '{}';
   try {
@@ -180,5 +178,3 @@ function loadConfig(home, env, platform = process.platform) {
     throw new Failure(`${file}: ${e.message}`, 'config');
   }
 }
-
-module.exports = { configPath, APP, FORMER, DEFAULT_ACCOUNT, statePath, underHome, checkConfig, loadConfig };

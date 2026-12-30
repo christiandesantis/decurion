@@ -1,11 +1,9 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { unitFiles } = require('../lib/service/systemd');
-const { WINDOWS, tmpHome, write, hostDeps, cli } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { unitFiles } from '../src/service/systemd.ts';
+import { WINDOWS, tmpHome, write, hostDeps, cli } from './helpers.ts';
 
 /** A machine whose systemctl and loginctl are recorded; `answers` gives a call's result by its verb. */
 function machine(t, { platform = 'linux', env = {}, answers = {} } = {}) {
@@ -42,7 +40,11 @@ test(
     );
     assert.match(r.stdout, /loginctl enable-linger/);
     const boot = fs.readFileSync(path.join(dir, 'decurion-boot.service'), 'utf8');
-    assert.ok(boot.includes(`ExecStart="${process.execPath}" "${require.resolve('../agents.js')}" boot\n`));
+    assert.ok(
+      boot.includes(
+        `ExecStart="${process.execPath}" "${path.join(import.meta.dirname, '..', 'src', 'agents.ts')}" boot\n`,
+      ),
+    );
     assert.ok(boot.includes('Environment="PATH=/usr/bin"\n'));
   },
 );
@@ -145,7 +147,12 @@ test('on macOS install writes two launch agents: one for the next login, one tha
   assert.match(boot, /<key>AbandonProcessGroup<\/key>\s*<true\/>/, 'else launchd ends the sessions boot brings back');
   assert.match(snapshot, /<key>StartInterval<\/key>\s*<integer>300<\/integer>/);
   assert.doesNotMatch(snapshot, /RunAtLoad/);
-  assert.ok(boot.includes(`<string>${require.resolve('../agents.js')}</string>\n    <string>boot</string>`), boot);
+  assert.ok(
+    boot.includes(
+      `<string>${path.join(import.meta.dirname, '..', 'src', 'agents.ts')}</string>\n    <string>boot</string>`,
+    ),
+    boot,
+  );
   assert.ok(boot.includes('<key>PATH</key>\n    <string>/opt/my &lt;tools&gt;/bin:/usr/bin</string>'), boot);
   assert.doesNotMatch(boot, /never/);
   assert.match(r.stdout, /next login/);

@@ -1,13 +1,11 @@
-'use strict';
-
 /** What 0.2.0 left under the name it had, session-herd, goes on being used or is taken over, so an update loses nothing. */
 
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const host = require('./parts');
-const { WINDOWS, tmpHome, write, dirs, fakeExec, hostDeps, cli } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as host from './parts.ts';
+import { WINDOWS, tmpHome, write, dirs, fakeExec, hostDeps, cli } from './helpers.ts';
 
 const FORMER = 'session-herd';
 
@@ -121,6 +119,6 @@ test('ls says so when the old units run a program that is gone, and only then', 
     gone.stdout,
     /session-herd-boot\.service runs \/gone\/agents\.js, which is gone.*agents service install/,
   );
-  const works = await cli(['ls'], installed(t, __filename).deps);
+  const works = await cli(['ls'], installed(t, import.meta.filename).deps);
   assert.doesNotMatch(works.stdout, /service/);
 });

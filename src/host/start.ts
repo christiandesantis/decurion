@@ -1,12 +1,10 @@
-'use strict';
-
 /** Starting a session. */
 
-const harness = require('../harness');
-const { Failure } = require('../util/errors');
-const { samePath } = require('../util/files');
-const { isHome, rootFor, startFolder, untrusted } = require('./folders');
-const { newRow, safeRows } = require('./list');
+import * as harness from '../harness/index.ts';
+import { Failure } from '../util/errors.ts';
+import { samePath } from '../util/files.ts';
+import { isHome, rootFor, startFolder, untrusted } from './folders.ts';
+import { newRow, safeRows } from './list.ts';
 
 /**
  * Start a background session in a folder, on the folder's account, with Remote Control when
@@ -14,7 +12,7 @@ const { newRow, safeRows } = require('./list');
  * trusts it.
  * @param {{ project?: string, path?: string, cwd?: string, name?: string, worktree?: string, model?: string, effort?: string, prompt?: string, account?: string, remoteControl?: boolean, waitMs?: number }} req
  */
-function start(h, req) {
+export function start(h, req) {
   harness.requireProgram(h);
   const dir = startFolder(h, req);
   if (isHome(h, dir)) {
@@ -70,5 +68,3 @@ function start(h, req) {
     notes,
   };
 }
-
-module.exports = { start };

@@ -1,11 +1,9 @@
-'use strict';
-
 /**
  * `agents watch`: one JSON line for every change to a session, so a program can follow all of
  * them over one pipe. Each host is listed on its own clock and compared with the time before.
  */
 
-const { SCHEMA, sessionOf } = require('./json');
+import { SCHEMA, sessionOf } from './json.ts';
 
 const LOCAL_SECONDS = 2; // one list here takes about a tenth of a second
 const REMOTE_SECONDS = 10; // each one is an ssh connection
@@ -26,7 +24,7 @@ function content(s) {
  * @param {object[]} sessions
  * @returns {{ event: 'added'|'changed'|'removed', session: object }[]}
  */
-function diff(before, sessions) {
+export function diff(before, sessions) {
   const events = [];
   const now = new Map(sessions.map((s) => [keyOf(s), s]));
   for (const [key, s] of now) {
@@ -47,7 +45,7 @@ function diff(before, sessions) {
  * An account that fails to list is left out of the comparison, so its sessions do not vanish.
  * @param {{ here: string, names: string[], list: (name: string) => Promise<object>, print: (line: string) => void, wait: (ms: number) => Promise<boolean>, seconds?: number, now?: () => number }} m
  */
-async function watch({ here, names, list, print, wait, seconds, now = Date.now }) {
+export async function watch({ here, names, list, print, wait, seconds, now = Date.now }) {
   const emit = (e) => print(`${JSON.stringify({ schema: SCHEMA, at: new Date(now()).toISOString(), ...e })}\n`);
   let pending = names.length;
   const follow = async (name) => {
@@ -71,5 +69,3 @@ async function watch({ here, names, list, print, wait, seconds, now = Date.now }
   };
   await Promise.all(names.map(follow));
 }
-
-module.exports = { diff, watch };

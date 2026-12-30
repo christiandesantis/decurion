@@ -1,13 +1,11 @@
-'use strict';
-
 /**
  * Every session of this host as one kind of row, with its key, where it comes from and what can be
  * done with it.
  */
 
-const harness = require('../harness');
-const { roots } = require('./folders');
-const { readMark, safeLifecycle, sleepFields } = require('./state');
+import * as harness from '../harness/index.ts';
+import { roots } from './folders.ts';
+import { readMark, safeLifecycle, sleepFields } from './state.ts';
 
 /**
  * What can be done with a session from here. This is what the commands go by too, so a program
@@ -22,12 +20,12 @@ const { readMark, safeLifecycle, sleepFields } = require('./state');
  * | stop | `stop`, `park` and `done` ending its process |
  * | wake | `wake` |
  */
-function abilities({ read = false, message = false, attach = false, stop = false, wake = false } = {}) {
+export function abilities({ read = false, message = false, attach = false, stop = false, wake = false } = {}) {
   return { read, message, prompt: attach, answer: attach, attach, stop, wake };
 }
 
 /** Where else a session can be reached than through `agents`. */
-function elsewhere(link) {
+export function elsewhere(link) {
   return link ? [{ where: 'remote-control', link }] : [];
 }
 
@@ -130,7 +128,7 @@ function listRoot(h, root, extra = {}) {
   return setKeys(rows);
 }
 
-function safeRows(h, root) {
+export function safeRows(h, root) {
   try {
     return listRoot(h, root);
   } catch {
@@ -139,7 +137,7 @@ function safeRows(h, root) {
 }
 
 /** The row of a session that started a moment ago and that Claude Code does not list yet. */
-function newRow(root, id, dir) {
+export function newRow(root, id, dir) {
   return {
     account: root.account,
     id,
@@ -170,7 +168,7 @@ function newRow(root, id, dir) {
 }
 
 /** The row of a conversation that only its transcript tells of; null for a transcript nothing was said in. */
-function endedRow(root, sessionId, file, extra = {}) {
+export function endedRow(root, sessionId, file, extra = {}) {
   const facts = harness.transcriptFacts(file);
   if (!facts) return null;
   const { origin, name, cwd, startedAt, endedAt } = facts;
@@ -216,7 +214,7 @@ function endedRows(root, rows, extra) {
 }
 
 /** Every session on every account of this host; an account that fails is reported, not fatal. */
-function list(h, extra = {}) {
+export function list(h, extra = {}) {
   harness.requireProgram(h);
   const rs = roots(h);
   const sessions = [];
@@ -237,5 +235,3 @@ function list(h, extra = {}) {
     errors,
   };
 }
-
-module.exports = { abilities, elsewhere, safeRows, newRow, endedRow, list };

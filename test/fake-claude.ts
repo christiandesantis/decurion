@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * A stand-in for the `claude` program, for test/program.test.js: it keeps background sessions in
  * CLAUDE_CONFIG_DIR (or ~/.claude) the way Claude Code does, each with a process of its own that
@@ -7,12 +5,12 @@
  * call in `calls.jsonl`.
  */
 
-const cp = require('node:child_process');
-const crypto = require('node:crypto');
-const fs = require('node:fs');
-const net = require('node:net');
-const os = require('node:os');
-const path = require('node:path');
+import cp from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 
 const WINDOWS = process.platform === 'win32';
 const root = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');

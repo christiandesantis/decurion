@@ -1,12 +1,10 @@
-'use strict';
-
 /** Hosts that are often away or only report their list, and the default account under another name. */
 
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { WORK, localArgv, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli, stubSsh } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { WORK, localArgv, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli, stubSsh } from './helpers.ts';
 
 const NOW = Date.parse('2026-11-30T20:00:00.000Z');
 const ID = '00000001-1111-4222-8333-444444444444';

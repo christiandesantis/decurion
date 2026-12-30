@@ -1,8 +1,6 @@
-'use strict';
-
 /** What `agents help` prints. */
 
-const HELP = `agents: all your Claude Code sessions, on every machine and account (Decurion)
+export const HELP = `agents: all your Claude Code sessions, on every machine and account (Decurion)
 
   agents [--account A] [--host H]   open Claude Code's agent view
   agents ls [--all] [--unfinished] [--ended] [--origin O] [--last-message] [--subagents]
@@ -67,5 +65,3 @@ const HELP = `agents: all your Claude Code sessions, on every machine and accoun
 
   Exit: 0 ok, 1 failed, 2 usage or config, 3 a host did not answer, 4 refused, 5 not found,
   6 Claude Code is missing, too old or not signed in.`;
-
-module.exports = { HELP };

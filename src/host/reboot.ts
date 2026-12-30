@@ -1,17 +1,15 @@
-'use strict';
-
 /**
  * Bringing sessions back after a reboot, and what the snapshot does every five minutes for that.
  */
 
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
-const harness = require('../harness');
-const { readJson, writeJsonAtomic } = require('../util/files');
-const { autoMarkDone } = require('./autodone');
-const { roots } = require('./folders');
-const { readMark, recordLifecycle, renameHint, safeLifecycle, snapshotName } = require('./state');
+import * as harness from '../harness/index.ts';
+import { readJson, writeJsonAtomic } from '../util/files.ts';
+import { autoMarkDone } from './autodone.ts';
+import { roots } from './folders.ts';
+import { readMark, recordLifecycle, renameHint, safeLifecycle, snapshotName } from './state.ts';
 
 function bootTime(h) {
   return h.now() - h.uptime() * 1000;
@@ -22,7 +20,7 @@ function bootTime(h) {
  * reboot. Read from the registry (no supervisor is started). Skipped until `boot` has run since
  * this machine started, so an early run cannot overwrite the list a reboot left behind.
  */
-function snapshot(h) {
+export function snapshot(h) {
   const file = path.join(h.stateDir, 'running.json');
   const prev = readJson(file);
   const booted = readJson(path.join(h.stateDir, 'boot.json'));
@@ -44,7 +42,7 @@ function snapshot(h) {
  * (see lifecycle), then sessions asleep past the auto-done limit marked done. No later step can
  * undo or fail the snapshot; their errors are reported in the result.
  */
-function snapshotAll(h) {
+export function snapshotAll(h) {
   return { ...snapshot(h), lifecycle: recordLifecycle(h), autoDone: autoMarkDone(h) };
 }
 
@@ -65,7 +63,7 @@ function snapshotAll(h) {
  * its own. Decided for every session before any respawn, since a respawn starts the
  * supervisor, which may rewrite the others' state.
  */
-function bootPlan(h) {
+export function bootPlan(h) {
   const snap = readJson(path.join(h.stateDir, 'running.json')) || { roots: {} };
   const plan = [];
   for (const root of roots(h)) {
@@ -116,7 +114,7 @@ function bootPlan(h) {
  * transient scope, which outlives the unit.
  * @returns {[string, string[]]}
  */
-function respawnCommand(h, id) {
+export function respawnCommand(h, id) {
   const [bin, ...args] = harness.respawnArgv(h, id);
   const direct = [bin, args];
   if (h.platform !== 'linux' || !h.env.INVOCATION_ID) return direct;
@@ -135,7 +133,7 @@ function respawnCommand(h, id) {
 }
 
 /** Respawn what `bootPlan` picks, log it, and mark that boot ran. */
-function boot(h, { dryRun = false } = {}) {
+export function boot(h, { dryRun = false } = {}) {
   const plan = bootPlan(h);
   if (!dryRun && plan.some((p) => !p.skip)) harness.requireProgram(h);
   const log = [];
@@ -165,5 +163,3 @@ function boot(h, { dryRun = false } = {}) {
   }
   return { dryRun, plan };
 }
-
-module.exports = { respawnCommand, bootPlan, snapshot, snapshotAll, boot };

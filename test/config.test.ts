@@ -1,12 +1,11 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const host = require('./parts');
-const fleet = require('./parts');
-const { WINDOWS, tmpHome, write, hostDeps } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import cp from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as host from './parts.ts';
+import * as fleet from './parts.ts';
+import { NODE, WINDOWS, tmpHome, write, hostDeps } from './helpers.ts';
 
 const HOME = path.resolve('/home/sam');
 const check = (raw) => host.checkConfig(raw, HOME);
@@ -188,7 +187,6 @@ test(
   'the remote command finds node without a login shell, and what is sent along answers there with nothing installed',
   { skip: WINDOWS && 'another host answers with sh' },
   (t) => {
-    const cp = require('node:child_process');
     const home = tmpHome(t);
     const b64 = Buffer.from(JSON.stringify({ op: 'nope' })).toString('base64');
     const command = fleet.remoteCommand(b64);
@@ -197,7 +195,7 @@ test(
       input: fleet.bundle(),
       encoding: 'utf8',
       cwd: home,
-      env: { HOME: home, PATH: path.dirname(process.execPath) },
+      env: { HOME: home, PATH: path.dirname(NODE) },
     });
     assert.deepStrictEqual(
       JSON.parse(r.stdout.trim()),
@@ -209,7 +207,7 @@ test(
 
 test(
   'claude is AGENTS_CLAUDE_BIN, else the one in the config, else the first on PATH, else where the installer puts it, else the bare name',
-  { skip: WINDOWS && 'see windows.test.js' },
+  { skip: WINDOWS && 'see windows.test.ts' },
   (t) => {
     const home = tmpHome(t);
     const bin = (env) => host.context({ home, env, config: {} }).program;

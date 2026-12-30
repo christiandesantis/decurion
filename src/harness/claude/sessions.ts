@@ -1,19 +1,17 @@
-'use strict';
-
 /**
  * Its sessions: the list it gives, the file each running one keeps, the job of a background one,
  * and where a session comes from.
  */
 
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
-const { Failure } = require('../../util/errors');
-const { readJson } = require('../../util/files');
-const { lastLine, onRoot } = require('./program');
+import { Failure } from '../../util/errors.ts';
+import { readJson } from '../../util/files.ts';
+import { lastLine, onRoot } from './program.ts';
 
 // Where a session comes from. Claude Code runs a background one itself, whatever it was started from.
-const ORIGINS = ['background', 'terminal', 'desktop', 'editor', 'script', 'cloud', 'unknown'];
+export const ORIGINS = ['background', 'terminal', 'desktop', 'editor', 'script', 'cloud', 'unknown'];
 
 // By the `entrypoint` of a process, whose values Claude Code documents for its telemetry. What a
 // session of an app or an editor runs in its shell inherits the name.
@@ -32,7 +30,7 @@ const ORIGIN_OF = {
 };
 
 /** Where a process comes from. `byApp` is a second sign that the desktop app itself drives it, without which its name is only inherited. */
-function originOf(entrypoint, byApp) {
+export function originOf(entrypoint, byApp) {
   const origin = Object.hasOwn(ORIGIN_OF, String(entrypoint)) ? ORIGIN_OF[entrypoint] : 'unknown';
   return origin === 'desktop' && !byApp ? 'unknown' : origin;
 }
@@ -42,7 +40,7 @@ function originOf(entrypoint, byApp) {
  * without it Claude Code leaves out a sleeping session whose state is `done`, which is the one
  * that claims it finished.
  */
-function listed(h, root) {
+export function listed(h, root) {
   const r = onRoot(h, root, ['agents', '--json', '--all'], { timeout: 30000 });
   if (r.code !== 0) throw new Failure(`claude agents --json failed on the ${root.account} account: ${lastLine(r)}`);
   try {
@@ -57,7 +55,7 @@ function listed(h, root) {
  * by one that crashed is among them, so check the pid.
  * @returns {{ pid: number, background: boolean, id: string|null, sessionId: string|null, name: string|null, cwd: string|null, origin: string, status: string|null, statusAt: number|null, startedAt: number|null, link: string|null, socket: string|null, protocol: number|undefined }[]}
  */
-function registry(root) {
+export function registry(root) {
   const dir = path.join(root.dir, 'sessions');
   let files = [];
   try {
@@ -89,12 +87,12 @@ function rcLink(bridgeId) {
 }
 
 /** The Remote Control address a background session last had, from its job state; null when none. */
-function savedLink(st) {
+export function savedLink(st) {
   return rcLink(st && st.bridgeSessionId);
 }
 
 /** What a job's saved state says about the work, for `ls` and `summary`; null without one. */
-function jobFields(st) {
+export function jobFields(st) {
   if (!st) return null;
   return {
     state: st.state || null,
@@ -109,12 +107,12 @@ function jobFields(st) {
 }
 
 /** Look up a job's saved state on a root. */
-function jobState(root, id) {
+export function jobState(root, id) {
   return id ? readJson(path.join(root.dir, 'jobs', id, 'state.json')) : null;
 }
 
 /** The ids of an account's background sessions that Claude Code still keeps. */
-function jobIds(root) {
+export function jobIds(root) {
   try {
     return fs
       .readdirSync(path.join(root.dir, 'jobs'))
@@ -126,13 +124,13 @@ function jobIds(root) {
 }
 
 /** The background sessions a supervisor that has died still had running. */
-function strandedIds(h, root) {
+export function strandedIds(h, root) {
   const roster = readJson(path.join(root.dir, 'daemon', 'roster.json'));
   return roster && roster.workers && !h.isLive(roster.supervisorPid) ? Object.keys(roster.workers) : [];
 }
 
 /** Whether a background job is a shell command (`claude --bg --exec`), which has no conversation. */
-function isShellCommand(st) {
+export function isShellCommand(st) {
   return Boolean(st && st.template === 'exec');
 }
 
@@ -145,24 +143,10 @@ function isShellCommand(st) {
  * @param {object|null} st its job state
  * @param {string|null} transcript
  */
-function wontOpen(s, st, transcript) {
+export function wontOpen(s, st, transcript) {
   if (isShellCommand(st)) return 'is a shell command and no session; starting it again would run it again';
   if (s.heldElsewhere) return 'has its conversation open in another process, and Claude Code opens it only once';
   if (!s.running && st && st.linkScanPath && !transcript)
     return 'has no conversation left on this disk, so starting it again would send it its first prompt again';
   return null;
 }
-
-module.exports = {
-  ORIGINS,
-  originOf,
-  listed,
-  registry,
-  savedLink,
-  jobFields,
-  jobState,
-  jobIds,
-  strandedIds,
-  isShellCommand,
-  wontOpen,
-};

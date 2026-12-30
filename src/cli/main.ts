@@ -1,19 +1,17 @@
-'use strict';
-
 /** One command line from start to exit status. */
 
-const { usage } = require('../util/errors');
-const { context } = require('../host/context');
-const { thisHost } = require('../reach');
-const { newSession, open, trust } = require('./commands/open');
-const { ls, agentView, check, watchSessions } = require('./commands/overview');
-const { peek, read, search, summary, wait } = require('./commands/read');
-const { mark, send, stop, wake } = require('./commands/steer');
-const { boot, service, snapshot, showVersion } = require('./commands/upkeep');
-const { parse } = require('./args');
-const { HELP } = require('./help');
-const { out } = require('./output');
-const { defaultSpawn } = require('./terminal');
+import { usage } from '../util/errors.ts';
+import { context } from '../host/context.ts';
+import { thisHost } from '../reach/index.ts';
+import { newSession, open, trust } from './commands/open.ts';
+import { ls, agentView, check, watchSessions } from './commands/overview.ts';
+import { peek, read, search, summary, wait } from './commands/read.ts';
+import { mark, send, stop, wake } from './commands/steer.ts';
+import { boot, service, snapshot, showVersion } from './commands/upkeep.ts';
+import { parse } from './args.ts';
+import { HELP } from './help.ts';
+import { out } from './output.ts';
+import { defaultSpawn } from './terminal.ts';
 
 const EXIT = {
   usage: 2,
@@ -60,7 +58,7 @@ const COMMANDS = {
  * @returns {Promise<number>} the exit status
  * @throws {Error} with the `exit` status and `code` of what went wrong
  */
-async function main(argv, deps = {}) {
+export async function main(argv, deps = {}) {
   try {
     return await dispatch(argv, deps);
   } catch (e) {
@@ -93,5 +91,3 @@ async function dispatch(argv, deps) {
   if (!Object.hasOwn(COMMANDS, parsed.cmd)) throw usage(`unknown command "${parsed.cmd}"; run agents help`);
   return COMMANDS[parsed.cmd](parsed, d);
 }
-
-module.exports = { main };

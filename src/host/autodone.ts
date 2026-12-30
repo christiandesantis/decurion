@@ -1,12 +1,10 @@
-'use strict';
-
 /** Marking a session done that has slept past the limit of the config, `autoDoneAfterDays`. */
 
-const harness = require('../harness');
-const { writeJsonAtomic } = require('../util/files');
-const { toMs } = require('../util/text');
-const { roots } = require('./folders');
-const { markFile, readMark, safeLifecycle, sleepFields, UNFINISHED } = require('./state');
+import * as harness from '../harness/index.ts';
+import { writeJsonAtomic } from '../util/files.ts';
+import { toMs } from '../util/text.ts';
+import { roots } from './folders.ts';
+import { markFile, readMark, safeLifecycle, sleepFields, UNFINISHED } from './state.ts';
 
 const DAY_MS = 86400000;
 
@@ -16,7 +14,7 @@ const DAY_MS = 86400000;
  * from its class's `since`, and never from before a lapsed mark or its waking, so a session
  * woken from a mark gets the full time again.
  */
-function autoDoneDue(s, afterDays, at) {
+export function autoDoneDue(s, afterDays, at) {
   if (!s || s.kind !== 'background' || s.running || s.heldElsewhere || !UNFINISHED.has(s.class) || !s.sleep)
     return false;
   const since = toMs(s.sleep.since);
@@ -77,7 +75,7 @@ function autoMarkRoot(h, root, afterDays) {
  * fails is reported.
  * @returns {{ afterDays: number|null, marked: object[], errors: object[] }}
  */
-function autoMarkDone(h) {
+export function autoMarkDone(h) {
   const res = { afterDays: h.config.autoDoneAfterDays, marked: [], errors: [] };
   if (!res.afterDays) return res;
   for (const root of roots(h)) {
@@ -89,5 +87,3 @@ function autoMarkDone(h) {
   }
   return res;
 }
-
-module.exports = { autoDoneDue, autoMarkDone };

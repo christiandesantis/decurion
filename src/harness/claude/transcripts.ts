@@ -1,23 +1,21 @@
-'use strict';
-
 /**
  * Its transcripts: finding the one of a session, and what the ends of one tell: the last message, the
  * permission mode, where it came from. Turns are in turns.js.
  */
 
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
-const { readJson } = require('../../util/files');
-const { isoOrNull, toMs } = require('../../util/text');
-const { originOf } = require('./sessions');
+import { readJson } from '../../util/files.ts';
+import { isoOrNull, toMs } from '../../util/text.ts';
+import { originOf } from './sessions.ts';
 
 /**
  * The transcript of a session on a root: the job's own record of it for a background session,
  * else `<root>/projects/<cwd with every other character a dash>/<sessionId>.jsonl`, else that
  * file under any project folder (a long folder name is shortened there). Null when none exists.
  */
-function transcriptFile(root, s, st) {
+export function transcriptFile(root, s, st) {
   if (!s.sessionId && !(st && st.linkScanPath)) return null;
   const tries = [];
   if (st && st.linkScanPath) tries.push(st.linkScanPath);
@@ -41,7 +39,7 @@ function transcriptFile(root, s, st) {
  * has set aside are not among them.
  * @returns {Map<string, string>}
  */
-function transcripts(root) {
+export function transcripts(root) {
   const base = path.join(root.dir, 'projects');
   const found = new Map();
   let folders = [];
@@ -82,7 +80,7 @@ function linesOf(fd, start, length) {
  * from, its folder and name, when it began and when something was last said. Null when nothing was.
  * @returns {{ origin: string, name: string|null, cwd: string|null, startedAt: number, endedAt: string }|null}
  */
-function transcriptFacts(file) {
+export function transcriptFacts(file) {
   let entries;
   try {
     const fd = fs.openSync(file, 'r');
@@ -120,7 +118,7 @@ const lastMessages = new Map(); // by transcript: its size and time when read, a
  * The last thing the session's assistant wrote, from the tail of its transcript, as
  * `{ at, text }`; null when there is none. Kept until the file changes.
  */
-function lastMessage(file) {
+export function lastMessage(file) {
   if (!file) return null;
   let stat;
   let text;
@@ -169,7 +167,7 @@ function lastMessage(file) {
  * process started (epoch milliseconds).
  * @returns {{ id: string, parent: string|null, type: string|null, description: string|null, model: string|null, running: boolean, startedAt: string|null, updatedAt: string|null }[]}
  */
-function subagents(file, s, since = 0) {
+export function subagents(file, s, since = 0) {
   if (!file || !s.sessionId) return [];
   const dir = path.join(path.dirname(file), s.sessionId, 'subagents');
   let names = [];
@@ -225,7 +223,7 @@ const TAIL_BYTES = 1024 * 1024; // the end of a transcript read for a recent ent
  * on), read backwards from its end in chunks so a long transcript is not read whole unless the
  * mode was never written; null when there is none or no file.
  */
-function lastPermissionMode(file) {
+export function lastPermissionMode(file) {
   if (!file) return null;
   let fd;
   try {
@@ -269,16 +267,6 @@ function tailHas(file, needle) {
 }
 
 /** Whether a message has reached the conversation: its id is in the end of the transcript. */
-function hasMessage(file, msgId) {
+export function hasMessage(file, msgId) {
   return Boolean(file && msgId && tailHas(file, `"msg_id":"${msgId}"`));
 }
-
-module.exports = {
-  transcriptFile,
-  transcripts,
-  transcriptFacts,
-  lastMessage,
-  subagents,
-  lastPermissionMode,
-  hasMessage,
-};

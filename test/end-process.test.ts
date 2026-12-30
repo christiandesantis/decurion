@@ -1,14 +1,12 @@
-'use strict';
-
 /** Ending processes: a wrong number, or a program that reads one wrongly, can end all that a person runs. */
 
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { endProcess } = require('../ci/end-process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { endProcess } from '../ci/end-process.ts';
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 
 test('only the number of one other process is ended', () => {
   const ended = [];
@@ -32,15 +30,17 @@ test('only the number of one other process is ended', () => {
 
 test('a process is ended nowhere else, and never by a program for it', () => {
   // memory-limit.mjs ends the groups it started, and only on a runner that is thrown away.
-  const MAY = { 'ci/end-process.js': 1, 'ci/memory-limit.mjs': 1 };
+  const MAY = { 'ci/end-process.ts': 1, 'ci/memory-limit.mjs': 1 };
   const files = fs
     .readdirSync(ROOT, { recursive: true })
     .map((f) => f.split(path.sep).join('/'))
     .filter(
       (f) =>
-        /\.(c|m)?js$|\.(sh|ps1|ya?ml)$/.test(f) && !/(^|\/)(node_modules|\.git)\//.test(f) && !f.startsWith('test/'),
+        /\.(c|m)?[jt]s$|\.(sh|ps1|ya?ml)$/.test(f) &&
+        !/(^|\/)(node_modules|\.git|dist)\//.test(f) &&
+        !f.startsWith('test/'),
     );
-  assert.ok(files.includes('ci/real-claude.js') && files.includes('install.sh'));
+  assert.ok(files.includes('ci/real-claude.ts') && files.includes('install.sh'));
   for (const file of files) {
     const code = fs
       .readFileSync(path.join(ROOT, file), 'utf8')

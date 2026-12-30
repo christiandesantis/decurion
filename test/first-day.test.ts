@@ -1,12 +1,10 @@
-'use strict';
-
 /** wait, send --wake, check, and the step a session was cut off in. */
 
-const test = require('node:test');
-const assert = require('node:assert');
-const net = require('node:net');
-const path = require('node:path');
-const { WORK, socketPath, writeKey, tmpHome, write, dirs, fakeExec, hostDeps, cli, stubSsh } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import net from 'node:net';
+import path from 'node:path';
+import { WORK, socketPath, writeKey, tmpHome, write, dirs, fakeExec, hostDeps, cli, stubSsh } from './helpers.ts';
 
 const ID = '00000001';
 const SESSION = `${ID}-1111-4222-8333-444444444444`;

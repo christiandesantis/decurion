@@ -1,14 +1,12 @@
-'use strict';
-
 /** Reading a session: its state, its screen, and its conversation turn by turn. */
 
-const harness = require('../harness');
-const { Failure } = require('../util/errors');
-const { notOurs, resolve } = require('./find');
-const { roots } = require('./folders');
+import * as harness from '../harness/index.ts';
+import { Failure } from '../util/errors.ts';
+import { notOurs, resolve } from './find.ts';
+import { roots } from './folders.ts';
 
 /** State, last message and, for a background session, its recent screen. */
-function peek(h, query, { lines = 15, account } = {}) {
+export function peek(h, query, { lines = 15, account } = {}) {
   const t = resolve(h, query, { account });
   const s = t.session;
   const root = roots(h).find((r) => r.account === t.root.account);
@@ -46,7 +44,7 @@ function requireTranscript(file, s) {
  * Compaction summaries are never used: they go stale.
  * @param {{ query: string, account?: string, prompts?: number }} req
  */
-function summary(h, req) {
+export function summary(h, req) {
   const { t, s, st, file, root } = transcriptTarget(h, req);
   const want = req.prompts === undefined ? 3 : Math.max(0, Number(req.prompts) || 0);
   const prompts = [];
@@ -83,7 +81,7 @@ function summary(h, req) {
 }
 
 /** A short piece of text around the first of the words found in it. */
-function snippet(text, words, width = 200) {
+export function snippet(text, words, width = 200) {
   const flat = text.replace(/\s+/g, ' ').trim();
   const low = flat.toLowerCase();
   const at = Math.min(...words.map((w) => low.indexOf(w)).filter((i) => i >= 0));
@@ -99,7 +97,7 @@ function snippet(text, words, width = 200) {
  * with `tools` also tool calls, their results and meta lines.
  * @param {{ query: string, account?: string, words: string[], limit?: number, offset?: number, tools?: boolean }} req
  */
-function search(h, req) {
+export function search(h, req) {
   const words = (req.words || []).map((w) => String(w).toLowerCase()).filter(Boolean);
   if (!words.length) throw new Failure('give the words to search for', 'usage');
   const limit = req.limit === undefined ? 10 : Number(req.limit);
@@ -151,7 +149,7 @@ function search(h, req) {
 }
 
 /** `A-B`, `A`, or `A-` (to the last turn) as [from, to|null]. */
-function parseTurns(spec) {
+export function parseTurns(spec) {
   const m = /^\s*(\d+)\s*(?:(-)\s*(\d+)?)?\s*$/.exec(String(spec || ''));
   if (!m) throw new Failure('--turns takes a turn number or a range: 12, 10-14 or 10-', 'usage');
   const from = Number(m[1]);
@@ -165,7 +163,7 @@ function parseTurns(spec) {
  * and a command's output, and with `tools` the tool calls and their results too.
  * @param {{ query: string, account?: string, turns: string, tools?: boolean }} req
  */
-function read(h, req) {
+export function read(h, req) {
   const [from, to] = parseTurns(req.turns);
   const { t, s, file } = transcriptTarget(h, req);
   requireTranscript(file, s);
@@ -176,5 +174,3 @@ function read(h, req) {
   if (from > scan.turns) throw new Failure(`it has ${scan.turns} turns`, 'not-found');
   return { ...t, from, to: to === null ? scan.turns : Math.min(to, scan.turns), total: scan.turns, turns: kept };
 }
-
-module.exports = { parseTurns, snippet, peek, summary, search, read };

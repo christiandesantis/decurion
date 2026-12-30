@@ -1,12 +1,10 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const host = require('./parts');
-const view = require('../lib/output/text');
-const { localArgv, WORK, HOSTS, tmpHome, write, dirs, fakeExec, hostDeps, cli, stubSsh } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as host from './parts.ts';
+import * as view from '../src/output/text.ts';
+import { localArgv, WORK, HOSTS, tmpHome, write, dirs, fakeExec, hostDeps, cli, stubSsh } from './helpers.ts';
 
 const NOW = Date.parse('2026-11-30T20:00:00.000Z');
 const day = (hhmm, rest = ':00.000Z') => `2026-11-30T${hhmm}${rest}`;
@@ -718,9 +716,8 @@ test('park --self: the session is found by CLAUDE_CODE_SESSION_ID and stopped la
   assert.strictEqual(spawned.length, 1);
   const s = spawned[0];
   assert.strictEqual(s.bin, process.execPath);
-  assert.strictEqual(s.args[0], '-e');
-  assert.ok(s.args[1].includes(JSON.stringify(require.resolve('../lib/host'))));
-  const job = JSON.parse(Buffer.from(/cli\(\["([A-Za-z0-9+/=]+)"\]\)/.exec(s.args[1])[1], 'base64').toString('utf8'));
+  assert.strictEqual(s.args[0], path.join(import.meta.dirname, '..', 'src', 'host', 'main.ts'));
+  const job = JSON.parse(Buffer.from(s.args[1], 'base64').toString('utf8'));
   assert.deepStrictEqual(job, { op: 'stopWhenIdle', query: '5e1f0001', account: 'default', since: NOW });
   assert.ok(!('CLAUDE_CONFIG_DIR' in s.opts.env));
   assert.strictEqual(readMark(home, '5e1f0001').handoff, handoff);

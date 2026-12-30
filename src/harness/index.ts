@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The harness: the program that thinks and keeps the sessions. Claude Code is the only one so far,
  * so what the rest of this package calls is what lib/harness/claude gives. Another one, Codex
@@ -7,4 +5,4 @@
  * an account belongs to. DESIGN.md lists the calls.
  */
 
-module.exports = require('./claude');
+export * from './claude/index.ts';

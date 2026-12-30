@@ -1,11 +1,9 @@
-'use strict';
-
 /** The one session that a key, an id or a name means, and why some cannot be opened or ended. */
 
-const harness = require('../harness');
-const { Failure } = require('../util/errors');
-const { roots } = require('./folders');
-const { endedRow, list } = require('./list');
+import * as harness from '../harness/index.ts';
+import { Failure } from '../util/errors.ts';
+import { roots } from './folders.ts';
+import { endedRow, list } from './list.ts';
 
 const WHOLE_ID = /^(?:([A-Za-z0-9][\w-]*)\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/; // of a conversation, or a key without its host
 
@@ -22,7 +20,7 @@ function endedById(rs, query, account) {
 }
 
 /** The rows of a list that a key, an id or a name can mean, and by which of these it was found (see find). */
-function matching(all, q, account) {
+export function matching(all, q, account) {
   const sessions = account ? all.filter((s) => s.account === account) : all;
   const byKey = sessions.filter((s) => s.key === q);
   const byId = byKey.length
@@ -55,7 +53,7 @@ function matching(all, q, account) {
  * wins over its own stopped or interactive copies.
  * @returns {{ by: string|null, matches: { session: object, root: { account: string, dir: string } }[], program: string, home: string }}
  */
-function find(h, query, { account } = {}) {
+export function find(h, query, { account } = {}) {
   if (!query) throw new Failure('a session name or id is needed', 'usage');
   const q = String(query);
   const rs = roots(h);
@@ -70,7 +68,7 @@ function find(h, query, { account } = {}) {
 }
 
 /** Where a session comes from, or what Claude Code calls it when that is not known. */
-function originText(s) {
+export function originText(s) {
   return s.origin && s.origin !== 'unknown' ? s.origin : s.kind;
 }
 
@@ -86,7 +84,7 @@ function matchLines(matches, hostName) {
 }
 
 /** The one session a name or id means on this host (see find); refuses none or several. */
-function resolve(h, query, opts = {}) {
+export function resolve(h, query, opts = {}) {
   const f = find(h, query, opts);
   const q = String(query);
   if (!f.matches.length)
@@ -112,16 +110,14 @@ const WHOSE = {
 };
 
 /** Whose a session is that `agents` cannot open or end, in words that follow a refusal; null for a background one. */
-function notOurs(s) {
+export function notOurs(s) {
   const who = s.name || s.sessionId;
   if (s.found) return `${who} has ended, and only its conversation is left`;
   return s.kind === 'background' ? null : `${who} ${WHOSE[s.origin] || 'is not a background session'}`;
 }
 
 /** Refuse what works only with background sessions for any other. */
-function requireBackground(s, does) {
+export function requireBackground(s, does) {
   const why = notOurs(s);
   if (why) throw new Failure(`refused: ${why}; ${does} only background sessions`, 'refused');
 }
-
-module.exports = { matching, find, originText, resolve, notOurs, requireBackground };

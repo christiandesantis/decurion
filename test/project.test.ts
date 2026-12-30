@@ -1,10 +1,9 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const path = require('node:path');
-const host = require('./parts');
-const { WORK, tmpHome, dirs, trust, fakeExec, hostDeps } = require('./helpers');
+import fs from 'node:fs';
+import test from 'node:test';
+import assert from 'node:assert';
+import path from 'node:path';
+import * as host from './parts.ts';
+import { WORK, tmpHome, dirs, trust, fakeExec, hostDeps } from './helpers.ts';
 
 function setup(t, config = { accounts: [WORK] }) {
   const home = tmpHome(t);
@@ -124,7 +123,7 @@ test('trust is read per account and covers the folders below a trusted one', (t)
 
 test('trust of a linked folder is found under its real path', (t) => {
   const { home, h } = setup(t);
-  require('node:fs').symlinkSync(path.join(home, 'code/webapp'), path.join(home, 'link'));
+  fs.symlinkSync(path.join(home, 'code/webapp'), path.join(home, 'link'));
   trust(path.join(home, '.claude.json'), [path.join(home, 'code/webapp')]);
   assert.strictEqual(host.trusted(host.roots(h)[0], path.join(home, 'link')), true);
 });

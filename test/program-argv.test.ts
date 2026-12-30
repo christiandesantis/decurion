@@ -1,11 +1,9 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const cp = require('node:child_process');
-const path = require('node:path');
-const { machine } = require('./program');
-const { dirs } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import cp from 'node:child_process';
+import path from 'node:path';
+import { machine } from './program.ts';
+import { dirs } from './helpers.ts';
 
 test("the argv of open and trust runs as it is, on the session's account, whatever the caller has set", (t) => {
   const { home, env, run, json } = machine(t);

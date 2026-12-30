@@ -1,18 +1,16 @@
-'use strict';
-
 /** Starting and opening: new, trust, open. */
 
-const harness = require('../../harness');
-const { Failure, usage } = require('../../util/errors');
-const { commandLine, quote, shq } = require('../../util/text');
-const { notOurs } = require('../../host/find');
-const { fanOut, hostFlag, hostOrder, pickHost, run } = require('../../reach');
-const { onAccount } = require('./overview');
-const { emit, out } = require('../output');
-const { fail, findTarget, placeRequest } = require('../target');
-const { harnessArgv, defaultAsk, interactive } = require('../terminal');
-const json = require('../../output/json');
-const view = require('../../output/text');
+import * as harness from '../../harness/index.ts';
+import { Failure, usage } from '../../util/errors.ts';
+import { commandLine, quote, shq } from '../../util/text.ts';
+import { notOurs } from '../../host/find.ts';
+import { fanOut, hostFlag, hostOrder, pickHost, run } from '../../reach/index.ts';
+import { onAccount } from './overview.ts';
+import { emit, out } from '../output.ts';
+import { fail, findTarget, placeRequest } from '../target.ts';
+import { harnessArgv, defaultAsk, interactive } from '../terminal.ts';
+import * as json from '../../output/json.ts';
+import * as view from '../../output/text.ts';
 
 /**
  * The first prompt of a session started `--from` another: it points at the earlier session's
@@ -31,7 +29,7 @@ function fromPrompt(src, handoff, text) {
   return `${text}\n\nThe handoff from the earlier session ${who} is at ${handoff}; read it first.`;
 }
 
-async function newSession(parsed, deps) {
+export async function newSession(parsed, deps) {
   const { opts, positional, after } = parsed;
   if (positional.length && after.length)
     throw usage('give the prompt once: as the bare words, or after -- when it starts with a dash');
@@ -78,7 +76,7 @@ async function newSession(parsed, deps) {
  * `trust`: open Claude Code in a folder it does not trust yet, so the person at this terminal
  * can answer its trust question. Never answers it, and never writes the trust itself.
  */
-async function trust(parsed, deps) {
+export async function trust(parsed, deps) {
   const { opts } = parsed;
   const { target, req } = placeRequest(opts, deps);
   const ask = async () => {
@@ -151,7 +149,7 @@ async function pickSession(parsed, deps) {
  * `open`: attach to a background session in this terminal. `--print` (and `--json`) give the
  * program and arguments instead, for another program to run in a terminal of its own.
  */
-async function open(parsed, deps) {
+export async function open(parsed, deps) {
   const { opts } = parsed;
   const query = parsed.positional[0];
   const print = Boolean(opts.print || opts.json);
@@ -183,5 +181,3 @@ async function open(parsed, deps) {
     await run(t.host, { op: 'markWoken', account: t.root.account, id: s.id }, deps);
   return deps.spawn(argv[0], argv.slice(1));
 }
-
-module.exports = { newSession, trust, open };

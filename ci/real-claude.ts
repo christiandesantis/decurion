@@ -1,25 +1,23 @@
-'use strict';
-
 /**
  * Checks `agents` against the real Claude Code, in a throwaway home folder, with no account: its
  * API is ci/stand-in-api.js and its token is made up. `node ci/real-claude.js <part>`, where a part
  * is one of the names at the end. `terminal` needs node-pty, from the folder PTY_DIR names.
  */
 
-const assert = require('node:assert');
-const cp = require('node:child_process');
-const fs = require('node:fs');
-const { createRequire } = require('node:module');
-const os = require('node:os');
-const path = require('node:path');
-const { configPath } = require('../lib/host/config');
-const { context } = require('../lib/host/context');
-const { stripAnsi } = require('../lib/util/text');
-const { endProcess } = require('./end-process');
-const { ANSWER, start } = require('./stand-in-api');
+import assert from 'node:assert';
+import cp from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { configPath } from '../src/host/config.ts';
+import { context } from '../src/host/context.ts';
+import { stripAnsi } from '../src/util/text.ts';
+import { endProcess } from './end-process.ts';
+import { ANSWER, start } from './stand-in-api.ts';
 
 const WINDOWS = process.platform === 'win32';
-const AGENTS = path.join(__dirname, '..', 'agents.js');
+const AGENTS = path.join(import.meta.dirname, '..', 'dist', 'agents.js');
 const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'agents-real-')));
 const project = path.join(home, 'code', 'my shop_1');
 const base = path.join(home, '.claude');

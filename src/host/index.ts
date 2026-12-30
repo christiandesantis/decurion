@@ -1,28 +1,26 @@
-'use strict';
-
 /**
  * One request to this host, answered. Here it is a function call; on another host the same files
  * arrive over ssh and `cli` answers (see lib/reach/bundle.js).
  */
 
-const { Failure } = require('../util/errors');
-const { check } = require('./check');
-const { context } = require('./context');
-const { find, resolve } = require('./find');
-const { trustPlan, viewPlan } = require('./folders');
-const { list } = require('./list');
-const { peek, read, search, summary } = require('./read');
-const { boot, snapshotAll } = require('./reboot');
-const { start } = require('./start');
-const { markWoken } = require('./state');
-const { markAndStop, send, stop, stopWhenIdle, wake } = require('./steer');
+import { Failure } from '../util/errors.ts';
+import { check } from './check.ts';
+import { context } from './context.ts';
+import { find, resolve } from './find.ts';
+import { trustPlan, viewPlan } from './folders.ts';
+import { list } from './list.ts';
+import { peek, read, search, summary } from './read.ts';
+import { boot, snapshotAll } from './reboot.ts';
+import { start } from './start.ts';
+import { markWoken } from './state.ts';
+import { markAndStop, send, stop, stopWhenIdle, wake } from './steer.ts';
 
 /**
  * Run one request on this host.
  * @param {{ op: string } & object} req
  * @param {Parameters<typeof context>[0]} [deps]
  */
-function handle(req, deps) {
+export function handle(req, deps) {
   const h = context(deps);
   switch (req.op) {
     case 'check':
@@ -72,7 +70,7 @@ function handle(req, deps) {
  * `node - <base64 request>` on a remote host: prints one JSON line with the result or the error.
  * An operation that waits on a socket (send) answers with a promise, which is awaited.
  */
-function cli(argv) {
+export function cli(argv) {
   const print = (res) => process.stdout.write(`\n${JSON.stringify(res)}\n`);
   const failed = (e) => print({ ok: false, error: e.message, code: e.code || 'failed' });
   let result;
@@ -84,5 +82,3 @@ function cli(argv) {
   }
   return Promise.resolve(result).then((r) => print({ ok: true, result: r }), failed);
 }
-
-module.exports = { handle, cli };

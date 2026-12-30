@@ -1,13 +1,11 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const net = require('node:net');
-const path = require('node:path');
-const host = require('./parts');
-const send = require('../lib/cli/message');
-const {
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import * as host from './parts.ts';
+import * as send from '../src/cli/message.ts';
+import {
   WINDOWS,
   WORK,
   HOSTS,
@@ -19,7 +17,7 @@ const {
   fakeExec,
   hostDeps,
   cli,
-} = require('./helpers');
+} from './helpers.ts';
 
 // The parser the receiving session runs on a message, as Claude Code 2.1.341 ships it.
 const RECEIVER_RE =

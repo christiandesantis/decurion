@@ -1,12 +1,11 @@
-'use strict';
-
 /** Finding and running programs, on Windows never through a shell. */
 
-const cp = require('node:child_process');
-const fs = require('node:fs');
-const path = require('node:path');
+import cp from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-function runProgram(bin, args, opts = {}) {
+export function runProgram(bin, args, opts = {}) {
   const r = cp.spawnSync(bin, args, {
     cwd: opts.cwd,
     env: opts.env,
@@ -26,7 +25,7 @@ function runProgram(bin, args, opts = {}) {
 }
 
 /** Start a process that outlives this one, in its own process group, with no terminal and no output kept. */
-function spawnDetached(bin, args, opts = {}) {
+export function spawnDetached(bin, args, opts = {}) {
   const child = cp.spawn(bin, args, {
     cwd: opts.cwd,
     env: opts.env,
@@ -39,12 +38,20 @@ function spawnDetached(bin, args, opts = {}) {
 }
 
 /** A program that comes with Windows, by its full path: Windows looks for a bare name in the current folder first. */
-function systemProgram(env, name) {
+export function systemProgram(env, name) {
   return path.join(env.SystemRoot || env.SYSTEMROOT || 'C:\\Windows', 'System32', name);
 }
 
+/**
+ * A file of this package that is run by itself, by its place next to the one that asks, whose
+ * `import.meta.url` is `from`. It has the same ending: .js in the package, .ts in a checkout.
+ */
+export function partOf(from, name) {
+  return fileURLToPath(new URL(`${name}${path.extname(from)}`, from));
+}
+
 /** Whether Windows runs a file through a shell. */
-function isScript(file) {
+export function isScript(file) {
   return /\.(cmd|bat|ps1)$/i.test(file);
 }
 
@@ -53,7 +60,7 @@ function isScript(file) {
  * `.cmd` without cmd.exe, which would read a prompt's quotes, `%` and `&` as its own, so the
  * shim is read and its program run instead.
  */
-function shimTarget(file) {
+export function shimTarget(file) {
   try {
     const m = /"%(?:~dp0|dp0%)\\?([^"%]+\.exe)"\s+%\*/i.exec(fs.readFileSync(file, 'utf8'));
     const exe = m && path.join(path.dirname(file), m[1]);
@@ -68,7 +75,7 @@ function shimTarget(file) {
  * name in the current folder first. A script that no program can be read from is given only when
  * there is nothing better, for the caller to refuse.
  */
-function findExe(name, env, places) {
+export function findExe(name, env, places) {
   const dirs = String(env.PATH || env.Path || '')
     .split(';')
     .map((d) => d.replace(/"/g, ''))
@@ -85,7 +92,7 @@ function findExe(name, env, places) {
 }
 
 /** The first executable of that name on PATH, else the first of the usual places that exists, else the bare name. */
-function findBin(name, env, places) {
+export function findBin(name, env, places) {
   for (const dir of String(env.PATH || '')
     .split(path.delimiter)
     .filter((d) => path.isAbsolute(d))) {
@@ -97,5 +104,3 @@ function findBin(name, env, places) {
   }
   return places.find((p) => fs.existsSync(p)) || name;
 }
-
-module.exports = { runProgram, spawnDetached, systemProgram, isScript, shimTarget, findExe, findBin };

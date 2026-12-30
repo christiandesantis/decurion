@@ -1,15 +1,13 @@
-'use strict';
-
 /** Reading one session: summary, search, read, peek, and waiting for it. */
 
-const { Failure, usage } = require('../../util/errors');
-const { hostFlag } = require('../../reach');
-const { emit, pause } = require('../output');
-const { findTarget, onTarget, wholeNumber } = require('../target');
-const json = require('../../output/json');
-const view = require('../../output/text');
+import { Failure, usage } from '../../util/errors.ts';
+import { hostFlag } from '../../reach/index.ts';
+import { emit, pause } from '../output.ts';
+import { findTarget, onTarget, wholeNumber } from '../target.ts';
+import * as json from '../../output/json.ts';
+import * as view from '../../output/text.ts';
 
-async function peek(parsed, deps) {
+export async function peek(parsed, deps) {
   const lines = wholeNumber(parsed.opts.lines, '--lines');
   if (lines === 0) throw usage('--lines takes a positive number');
   const t = await findTarget(parsed.positional[0], parsed.opts, deps);
@@ -18,7 +16,7 @@ async function peek(parsed, deps) {
   return 0;
 }
 
-async function summary(parsed, deps) {
+export async function summary(parsed, deps) {
   const prompts = wholeNumber(parsed.opts.prompts, '--prompts');
   const t = await findTarget(parsed.positional[0], parsed.opts, deps);
   const r = await onTarget(t, { op: 'summary', prompts }, deps);
@@ -26,7 +24,7 @@ async function summary(parsed, deps) {
   return 0;
 }
 
-async function search(parsed, deps) {
+export async function search(parsed, deps) {
   const [name, ...words] = parsed.positional;
   const all = [...words, ...parsed.after];
   if (!name || !all.length) throw usage('agents search <name|id> <words...>');
@@ -39,7 +37,7 @@ async function search(parsed, deps) {
   return 0;
 }
 
-async function read(parsed, deps) {
+export async function read(parsed, deps) {
   const name = parsed.positional[0];
   const turns = parsed.opts.turns !== undefined ? parsed.opts.turns : parsed.positional[1];
   if (!name || turns === undefined) throw usage('agents read <name|id> --turns A-B (or one turn, or A- to the end)');
@@ -53,7 +51,7 @@ const HERE_MS = 2000; // between two looks at a session here
 const ELSEWHERE_MS = 10000; // and on another host, where each is an ssh connection
 
 /** `wait`: until the session works no more: it is idle, waits for a person, or sleeps. */
-async function wait(parsed, deps) {
+export async function wait(parsed, deps) {
   const { opts } = parsed;
   const seconds = opts.timeout === undefined ? Infinity : Number(opts.timeout);
   if (!(seconds > 0)) throw usage('--timeout takes a number of seconds above 0');
@@ -79,5 +77,3 @@ async function wait(parsed, deps) {
   emit(opts, view.waitView(r), json.waitJson(r));
   return 0;
 }
-
-module.exports = { peek, summary, search, read, wait };

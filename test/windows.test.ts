@@ -1,16 +1,14 @@
-'use strict';
-
 /** What differs on Windows and can be checked by itself. Paths are Windows paths only there, so some of it runs only there. */
 
-const test = require('node:test');
-const assert = require('node:assert');
-const cp = require('node:child_process');
-const crypto = require('node:crypto');
-const fs = require('node:fs');
-const path = require('node:path');
-const host = require('./parts');
-const send = require('../lib/cli/message');
-const { WINDOWS, WORK, tmpHome, write, dirs, trust, fakeExec, hostDeps } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import cp from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as host from './parts.ts';
+import * as send from '../src/cli/message.ts';
+import { WINDOWS, WORK, tmpHome, write, dirs, trust, fakeExec, hostDeps } from './helpers.ts';
 
 const onWindows = { skip: !WINDOWS && 'needs Windows' };
 

@@ -1,29 +1,27 @@
-'use strict';
-
 /** Which folder and which account a new session goes to. */
 
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
-const harness = require('../harness');
-const { Failure } = require('../util/errors');
-const { isDir, realOrSelf, samePath } = require('../util/files');
-const { quote } = require('../util/text');
-const { underHome } = require('./config');
+import * as harness from '../harness/index.ts';
+import { Failure } from '../util/errors.ts';
+import { isDir, realOrSelf, samePath } from '../util/files.ts';
+import { quote } from '../util/text.ts';
+import { underHome } from './config.ts';
 
 /**
  * The accounts on this host whose config folder exists: the default one and the configured
  * ones. Each has its own background supervisor and its own sessions.
  * @returns {{ account: string, dir: string, plain: boolean, configFile: string }[]}
  */
-function roots(h) {
+export function roots(h) {
   return [
     harness.makeRoot(h, h.config.defaultAccount, harness.defaultDir(h)),
     ...h.config.accounts.map((a) => harness.makeRoot(h, a.name, a.configDir)),
   ].filter((r) => isDir(r.dir));
 }
 
-function expandHome(h, p) {
+export function expandHome(h, p) {
   return underHome(p) ? path.join(h.home, p.slice(2)) : p;
 }
 
@@ -45,7 +43,7 @@ function looksLikePath(q) {
  * The projects root is the config's `projectsRoot`, by default the home folder.
  * @returns {string} an existing folder
  */
-function resolveProject(h, query) {
+export function resolveProject(h, query) {
   const q = String(query).split(path.sep).join('/').replace(/\/+$/, '');
   const base = h.config.projectsRoot;
   if (looksLikePath(q)) throw new Failure(`--project takes a project name; for a folder use --path ${query}`, 'usage');
@@ -83,13 +81,13 @@ function resolveProject(h, query) {
 }
 
 /** A folder given as a path (`~`, absolute, or relative to the caller's folder); it must exist. */
-function resolvePath(h, p, cwd) {
+export function resolvePath(h, p, cwd) {
   const dir = path.resolve(cwd || h.home, expandHome(h, String(p)));
   if (!isDir(dir)) throw new Failure(`no folder ${dir}`, 'not-found');
   return dir;
 }
 
-function isHome(h, dir) {
+export function isHome(h, dir) {
   return samePath(dir, h.home) || (process.platform === 'win32' && samePath(realOrSelf(dir), realOrSelf(h.home)));
 }
 
@@ -99,7 +97,7 @@ function isHome(h, dir) {
  * session, so there it is the config's `defaultFolder`.
  * @param {{ project?: string, path?: string, cwd?: string }} req
  */
-function startFolder(h, req) {
+export function startFolder(h, req) {
   if (req.project && req.path) throw new Failure('give --project or --path, not both', 'usage');
   if (req.project) return resolveProject(h, req.project);
   if (req.path) return resolvePath(h, req.path, req.cwd);
@@ -126,7 +124,7 @@ function within(dir, p) {
  * `folders` hold it (the deepest one wins), else the default account. An account whose config
  * folder is missing is refused, so its work never lands on another account.
  */
-function rootFor(h, dir, wanted) {
+export function rootFor(h, dir, wanted) {
   const rs = roots(h);
   let name = wanted;
   if (!name) {
@@ -153,7 +151,7 @@ function rootFor(h, dir, wanted) {
   );
 }
 
-function untrusted(h, root, dir) {
+export function untrusted(h, root, dir) {
   return new Failure(
     `refused: ${dir} is not trusted on the ${root.account} account yet. Only a person can trust it: run agents trust --path ${quote(dir, h.platform)}${root.account === h.config.defaultAccount ? '' : ` --account ${root.account}`} in a terminal, answer Claude Code's question, then try again.`,
     'untrusted',
@@ -165,7 +163,7 @@ function untrusted(h, root, dir) {
  * Read only. Trust is a person's answer to Claude Code's own question, never written here.
  * @param {{ project?: string, path?: string, cwd?: string, account?: string }} req
  */
-function trustPlan(h, req) {
+export function trustPlan(h, req) {
   harness.requireProgram(h);
   const dir = startFolder(h, req);
   if (isHome(h, dir)) throw new Failure('refused: Claude Code never keeps trust for the home folder', 'refused');
@@ -185,7 +183,7 @@ function trustPlan(h, req) {
  * else the caller's folder, or the home folder for a caller on another host.
  * @param {{ account?: string, cwd?: string }} req
  */
-function viewPlan(h, req) {
+export function viewPlan(h, req) {
   harness.requireProgram(h);
   const root = rootFor(h, req.cwd || h.home, req.account);
   const account = h.config.accounts.find((a) => a.name === root.account);
@@ -202,16 +200,3 @@ function viewPlan(h, req) {
     remoteControl: h.config.remoteControl,
   };
 }
-
-module.exports = {
-  resolvePath,
-  resolveProject,
-  roots,
-  expandHome,
-  isHome,
-  startFolder,
-  rootFor,
-  untrusted,
-  trustPlan,
-  viewPlan,
-};

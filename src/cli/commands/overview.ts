@@ -1,18 +1,16 @@
-'use strict';
-
 /** Looking at everything: ls, watch, check, and the harness's own view. */
 
-const harness = require('../../harness');
-const { Failure, usage } = require('../../util/errors');
-const { context } = require('../../host/context');
-const { fanOut, hostOrder, pickHost, run } = require('../../reach');
-const { emit, out, pause } = require('../output');
-const { fail } = require('../target');
-const { harnessArgv, interactive } = require('../terminal');
-const json = require('../../output/json');
-const view = require('../../output/text');
-const { watch } = require('../../output/watch');
-const services = require('../../service');
+import * as harness from '../../harness/index.ts';
+import { Failure, usage } from '../../util/errors.ts';
+import { context } from '../../host/context.ts';
+import { fanOut, hostOrder, pickHost, run } from '../../reach/index.ts';
+import { emit, out, pause } from '../output.ts';
+import { fail } from '../target.ts';
+import { harnessArgv, interactive } from '../terminal.ts';
+import * as json from '../../output/json.ts';
+import * as view from '../../output/text.ts';
+import { watch } from '../../output/watch.ts';
+import * as services from '../../service/index.ts';
 
 /** What ls and watch ask each host for. */
 function listRequest(opts) {
@@ -24,7 +22,7 @@ function listRequest(opts) {
   };
 }
 
-function onAccount(res, account) {
+export function onAccount(res, account) {
   if (!res.ok || !account) return res;
   const mine = (x) => x.account === account;
   return {
@@ -34,7 +32,7 @@ function onAccount(res, account) {
 }
 
 /** `ls`: every session on every host, the possibly unfinished ones first, done ones hidden unless --all. */
-async function ls(parsed, deps) {
+export async function ls(parsed, deps) {
   const { opts } = parsed;
   if (opts.origin !== undefined && !harness.ORIGINS.includes(opts.origin))
     throw usage(`--origin is one of ${harness.ORIGINS.join(', ')}`);
@@ -61,7 +59,7 @@ async function ls(parsed, deps) {
 }
 
 /** `check`: whether every host is ready to run sessions. Fails when one is not, but for a host that is away. */
-async function check(parsed, deps) {
+export async function check(parsed, deps) {
   const chosen = pickHost(parsed.opts, deps);
   const asked = await fanOut(chosen ? [chosen] : hostOrder(deps), { op: 'check' }, deps);
   const hosts = asked.map((h) => ({
@@ -73,7 +71,7 @@ async function check(parsed, deps) {
 }
 
 /** `watch`: a JSON line for every change, until the reader goes away or the process is stopped. */
-async function watchSessions(parsed, deps) {
+export async function watchSessions(parsed, deps) {
   const { opts } = parsed;
   const seconds = opts.interval === undefined ? undefined : Number(opts.interval);
   if (seconds !== undefined && !(seconds >= 1)) throw usage('--interval takes a number of seconds, 1 or more');
@@ -97,7 +95,7 @@ async function watchSessions(parsed, deps) {
   return 0;
 }
 
-async function agentView(parsed, deps) {
+export async function agentView(parsed, deps) {
   const target = pickHost(parsed.opts, deps) || deps.here;
   if (!interactive(deps)) throw new Failure('agent view needs a terminal; use `agents ls`', 'refused');
   const req = { op: 'viewPlan', account: parsed.opts.account };
@@ -108,5 +106,3 @@ async function agentView(parsed, deps) {
   const [bin, ...args] = harnessArgv(target, root, program, harness.agentViewArgs(remoteControl), deps, dir);
   return deps.spawn(bin, args, target === deps.here ? { cwd: dir } : {});
 }
-
-module.exports = { onAccount, ls, check, watchSessions, agentView };

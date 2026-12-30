@@ -1,11 +1,9 @@
-'use strict';
-
 /** The log of its supervisor, and what that says of why a session sleeps. */
 
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
-const { isoOrNull, toMs } = require('../../util/text');
+import { isoOrNull, toMs } from '../../util/text.ts';
 
 const LOG_READ_MAX = 4 * 1024 * 1024; // the most of a supervisor log read at once; older lines are skipped
 const LOG_HEAD_BYTES = 64; // the log's first bytes, compared to tell a rotated or rewritten log from a grown one
@@ -23,7 +21,7 @@ function logFile(root) {
  * `bg retire <id>: <cause>, idle <N>[, ...]`, `bg settled <id> (<reason>)` and
  * `bg claimed|claimed-spare|spawned <id>`. The format is Claude Code's own and may change.
  */
-function parseLogLine(line) {
+export function parseLogLine(line) {
   const m = /^\[([^\]]+)\] \[(\w+)\] (.*)$/.exec(line);
   if (!m) return null;
   const [, at, who, msg] = m;
@@ -50,7 +48,7 @@ function parseLogLine(line) {
  * or `ended` (it settled some other way). The settle that follows a retire stays part of the
  * retire. Folding the same lines twice gives the same record.
  */
-function applyLogEvent(rec, e) {
+export function applyLogEvent(rec, e) {
   if (e.kind === 'shutdown') {
     rec.shutdown = { cause: e.cause, at: e.at };
     return;
@@ -93,7 +91,7 @@ function applyLogEvent(rec, e) {
  * cut to its tail. A last line still being written is left for the next read. Null when the
  * log does not exist.
  */
-function readLogSince(file, saved) {
+export function readLogSince(file, saved) {
   let fd;
   try {
     fd = fs.openSync(file, 'r');
@@ -138,7 +136,7 @@ function readLogSince(file, saved) {
 }
 
 /** Whether a mark still holds: not woken through `agents`, and the session has not started again since. */
-function markHolds(mark, ev) {
+export function markHolds(mark, ev) {
   if (!mark || mark.wokenAt || !['parked', 'done'].includes(mark.mark)) return false;
   return !(ev && ev.event === 'started' && Date.parse(ev.at) > Date.parse(mark.at));
 }
@@ -162,7 +160,7 @@ function markHolds(mark, ev) {
  * @param {{ ev?: object|null, st?: object|null, mark?: object|null }} facts
  * @returns {{ class: string, claim: string, since: string|null, cause: string|null, state: string|null, needs: string|null, mark: object|null }|null}
  */
-function classify(s, { ev = null, st = null, mark = null } = {}) {
+export function classify(s, { ev = null, st = null, mark = null } = {}) {
   if (s.kind !== 'background') return null;
   const state = (st && st.state) || s.state || null;
   const base = { state, needs: (st && st.needs) || null, mark: mark || null };
@@ -197,7 +195,7 @@ function classify(s, { ev = null, st = null, mark = null } = {}) {
 }
 
 /** Bring a record of each session's last event up to date with what the log gained since. */
-function updateEvents(root, rec) {
+export function updateEvents(root, rec) {
   const read = readLogSince(logFile(root), rec.log);
   if (!read) return;
   for (const line of read.text.split(/\r?\n/)) {
@@ -206,5 +204,3 @@ function updateEvents(root, rec) {
   }
   rec.log = read.log;
 }
-
-module.exports = { updateEvents, parseLogLine, applyLogEvent, readLogSince, markHolds, classify };

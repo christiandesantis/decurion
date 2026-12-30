@@ -1,14 +1,12 @@
-'use strict';
-
 /**
  * A stand-in for the Anthropic API, so that CI can run the real Claude Code with no account: every
  * message gets the same short answer, but for a prompt `DO <tool> <json>`, which gets that tool
  * call. The JSON has to be as JSON.stringify writes it.
  */
 
-const http = require('node:http');
+import http from 'node:http';
 
-const ANSWER = 'Hello from the stand-in.';
+export const ANSWER = 'Hello from the stand-in.';
 
 function answerTo(messages) {
   const parts = (messages || []).flatMap((m) =>
@@ -24,7 +22,7 @@ function answerTo(messages) {
 }
 
 /** Listen on a free port of this machine; resolves with the server. */
-function start() {
+export function start() {
   const server = http.createServer((req, res) => {
     let text = '';
     req.on('data', (d) => {
@@ -78,5 +76,3 @@ function start() {
     server.listen(0, '127.0.0.1', () => resolve(server));
   });
 }
-
-module.exports = { ANSWER, start };

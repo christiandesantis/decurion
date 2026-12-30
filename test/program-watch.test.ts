@@ -1,14 +1,13 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const cp = require('node:child_process');
-const { AGENTS, machine } = require('./program');
+import test from 'node:test';
+import assert from 'node:assert';
+import cp from 'node:child_process';
+import { NODE } from './helpers.ts';
+import { AGENTS, machine } from './program.ts';
 
 test('watch says what changes, and ends when its reader goes away', async (t) => {
   const { project, env, json } = machine(t);
   json('new', '--name', 'shop', 'go');
-  const child = cp.spawn(process.execPath, [AGENTS, 'watch', '--interval', '1'], {
+  const child = cp.spawn(NODE, [AGENTS, 'watch', '--interval', '1'], {
     cwd: project,
     env,
     stdio: ['ignore', 'pipe', 'inherit'],

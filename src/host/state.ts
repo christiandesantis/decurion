@@ -1,19 +1,17 @@
-'use strict';
-
 /**
  * What `agents` itself remembers of sessions, in its state folder: marks (parked, done) and each
  * session's last event.
  */
 
-const path = require('node:path');
+import path from 'node:path';
 
-const harness = require('../harness');
-const { readJson, writeJsonAtomic } = require('../util/files');
-const { DEFAULT_ACCOUNT } = require('./config');
-const { roots } = require('./folders');
+import * as harness from '../harness/index.ts';
+import { readJson, writeJsonAtomic } from '../util/files.ts';
+import { DEFAULT_ACCOUNT } from './config.ts';
+import { roots } from './folders.ts';
 
 // Every class of background session that may still have work left: all but running, parked and done.
-const UNFINISHED = new Set([
+export const UNFINISHED = new Set([
   'asleep-says-finished',
   'asleep-waiting-for-you',
   'asleep-stuck',
@@ -37,7 +35,7 @@ function lifecycleFile(h, root) {
  * gone are dropped from it.
  * @returns {{ log: object|null, shutdown: object|null, sessions: Record<string, object> }}
  */
-function lifecycle(h, root, { save = false } = {}) {
+export function lifecycle(h, root, { save = false } = {}) {
   const file = lifecycleFile(h, root);
   const saved = readJson(file);
   const rec =
@@ -53,7 +51,7 @@ function lifecycle(h, root, { save = false } = {}) {
 }
 
 /** A root's lifecycle record for reading only; an empty one when the log or the record cannot be read. */
-function safeLifecycle(h, root) {
+export function safeLifecycle(h, root) {
   try {
     return lifecycle(h, root);
   } catch {
@@ -62,7 +60,7 @@ function safeLifecycle(h, root) {
 }
 
 /** What the 5-minute snapshot records of the supervisors' logs, root by root; never throws, a root that fails is reported. */
-function recordLifecycle(h) {
+export function recordLifecycle(h) {
   const out = [];
   try {
     for (const root of roots(h)) {
@@ -78,17 +76,17 @@ function recordLifecycle(h) {
   return out;
 }
 
-function markFile(h, account, id) {
+export function markFile(h, account, id) {
   return path.join(h.stateDir, 'marks', stateName(h, account), `${id}.json`);
 }
 
 /** The mark on a session (`parked` or `done`), kept by `agents` on this host; null when none. */
-function readMark(h, account, id) {
+export function readMark(h, account, id) {
   return id && /^[0-9a-f]{6,}$/.test(id) ? readJson(markFile(h, account, id)) : null;
 }
 
 /** Note on a session's mark that it was woken through `agents`, so the mark no longer counts; its handoff stays readable. */
-function markWoken(h, account, id) {
+export function markWoken(h, account, id) {
   const mark = readMark(h, account, id);
   if (!mark || mark.wokenAt) return mark;
   mark.wokenAt = new Date(h.now()).toISOString();
@@ -97,7 +95,7 @@ function markWoken(h, account, id) {
 }
 
 /** What `ls` carries for a sleeping session: its class's details, the mark cut to what a reader needs. */
-function sleepFields(c) {
+export function sleepFields(c) {
   const m = c.mark;
   return {
     claim: c.claim,
@@ -122,25 +120,12 @@ function sleepFields(c) {
  * The name the last snapshot saw a background session run under on a root, or null. A session
  * that already came back nameless runs under its id, which is no name.
  */
-function snapshotName(snap, root, id) {
+export function snapshotName(snap, root, id) {
   const e = ((snap && snap.roots && snap.roots[root.dir]) || []).find((x) => x && x.id === id);
   return e && e.name && e.name !== id ? e.name : null;
 }
 
 /** What to say when a background job keeps no name, or another one, so a restart shows it under that instead. */
-function renameHint(id, stored, name) {
+export function renameHint(id, stored, name) {
   return `its background job keeps ${stored ? `the name ${stored}` : 'no name'}, so a restart shows it as ${stored || id}, not ${name}; to fix that: agents open ${id}, then /rename ${name}`;
 }
-
-module.exports = {
-  UNFINISHED,
-  lifecycle,
-  safeLifecycle,
-  recordLifecycle,
-  markFile,
-  readMark,
-  markWoken,
-  sleepFields,
-  snapshotName,
-  renameHint,
-};

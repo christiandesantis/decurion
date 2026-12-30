@@ -1,25 +1,24 @@
-'use strict';
-
 /** The machine: service, snapshot, boot, version. */
 
-const dns = require('node:dns');
-const path = require('node:path');
+import dns from 'node:dns';
+import fs from 'node:fs';
 
-const harness = require('../../harness');
-const { usage } = require('../../util/errors');
-const { context } = require('../../host/context');
-const { handle } = require('../../host');
-const { pickHost } = require('../../reach');
-const { emit } = require('../output');
-const json = require('../../output/json');
-const view = require('../../output/text');
-const services = require('../../service');
-const { version } = require('../../../package.json');
+import * as harness from '../../harness/index.ts';
+import { partOf } from '../../util/programs.ts';
+import { usage } from '../../util/errors.ts';
+import { context } from '../../host/context.ts';
+import { handle } from '../../host/index.ts';
+import { pickHost } from '../../reach/index.ts';
+import { emit } from '../output.ts';
+import * as json from '../../output/json.ts';
+import * as view from '../../output/text.ts';
+import * as services from '../../service/index.ts';
+const { version } = JSON.parse(fs.readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
 
-const AGENTS = path.join(__dirname, '..', '..', '..', 'agents.js'); // what the service files run
+const AGENTS = partOf(import.meta.url, '../../agents'); // what the service files run
 const NETWORK_WAIT_MS = 90000; // how long boot waits for the network before respawning anyway
 
-async function service(parsed, deps) {
+export async function service(parsed, deps) {
   const verb = parsed.positional[0] || 'status';
   if (pickHost(parsed.opts, deps)) throw usage('agents service works on this host only; run it on the other one');
   const h = context(deps.hostDeps);
@@ -33,7 +32,7 @@ async function service(parsed, deps) {
   return 0;
 }
 
-async function snapshot(parsed, deps) {
+export async function snapshot(parsed, deps) {
   const r = handle({ op: 'snapshot' }, deps.hostDeps);
   for (const l of r.lifecycle)
     if (l.error)
@@ -71,16 +70,14 @@ async function waitForNetwork(deps, limitMs = NETWORK_WAIT_MS) {
   }
 }
 
-async function boot(parsed, deps) {
+export async function boot(parsed, deps) {
   if (!parsed.opts.dryRun) await waitForNetwork(deps);
   const r = handle({ op: 'boot', dryRun: Boolean(parsed.opts.dryRun) }, deps.hostDeps);
   emit(parsed.opts, view.bootView(r), json.answer(r));
   return r.plan.some((p) => p.result && p.result.startsWith('failed')) ? 1 : 0;
 }
 
-function showVersion(parsed) {
+export function showVersion(parsed) {
   emit(parsed.opts, version, json.answer({ version, minimumClaudeCode: harness.MIN_CLAUDE }));
   return 0;
 }
-
-module.exports = { service, snapshot, boot, showVersion };

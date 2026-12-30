@@ -1,8 +1,6 @@
-'use strict';
-
 /** What both kinds of service files need. */
 
-const harness = require('../harness');
+import * as harness from '../harness/index.ts';
 
 // What they need from the shell that installs them; systemd and launchd start with a bare environment.
 const KEPT_ENV = [
@@ -16,8 +14,6 @@ const KEPT_ENV = [
   'AGENTS_HOST',
 ];
 
-function keptEnv(env) {
+export function keptEnv(env) {
   return KEPT_ENV.filter((k) => env[k] && !/[\n\r]/.test(env[k]));
 }
-
-module.exports = { keptEnv };

@@ -1,19 +1,17 @@
-'use strict';
-
 /** The systemd user units (Linux). */
 
-const path = require('node:path');
+import path from 'node:path';
 
-const { Failure } = require('../util/errors');
-const { APP, FORMER } = require('../host/config');
-const { keptEnv } = require('./shared');
+import { Failure } from '../util/errors.ts';
+import { APP, FORMER } from '../host/config.ts';
+import { keptEnv } from './shared.ts';
 
-const BOOT = `${APP}-boot.service`;
+export const BOOT = `${APP}-boot.service`;
 const SNAPSHOT = `${APP}-snapshot.service`;
 const TIMER = `${APP}-snapshot.timer`;
 
 /** What a unit was called up to 0.2.0. */
-function formerName(unit) {
+export function formerName(unit) {
   return `${FORMER}${unit.slice(APP.length)}`;
 }
 
@@ -32,7 +30,7 @@ function argument(v) {
  * @param {{ node: string, script: string, env: Record<string, string|undefined> }} m the node binary, agents.js and the environment to keep
  * @returns {Record<string, string>}
  */
-function unitFiles({ node, script, env }) {
+export function unitFiles({ node, script, env }) {
   const kept = keptEnv(env)
     .map((k) => `Environment=${quoted(`${k}=${env[k]}`)}`)
     .join('\n');
@@ -47,7 +45,7 @@ function unitFiles({ node, script, env }) {
   };
 }
 
-function unitDir(h) {
+export function unitDir(h) {
   return path.join(h.env.XDG_CONFIG_HOME || path.join(h.home, '.config'), 'systemd/user');
 }
 
@@ -83,12 +81,12 @@ function lingering(h) {
   return r.code === 0 && v ? v === 'yes' : null;
 }
 
-const systemd = {
+export const systemd = {
   former: [BOOT, SNAPSHOT, TIMER].map(formerName),
   dir: unitDir,
   names: [BOOT, SNAPSHOT, TIMER],
   files: unitFiles,
-  require: requireSystemd,
+  ready: requireSystemd,
   on(h) {
     must(h, 'daemon-reload');
     must(h, 'enable', BOOT);
@@ -104,5 +102,3 @@ const systemd = {
   enabled: (h, name) => systemctl(h, 'is-enabled', name).stdout.trim() === 'enabled',
   linger: lingering,
 };
-
-module.exports = { BOOT, unitFiles, formerName, unitDir, systemd };

@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The JSON that `--json` and `agents watch` print: a documented interface other programs build
  * on (docs/json.md). Every key is picked here by name, so nothing the modules hand
@@ -8,8 +6,8 @@
  * pins every shape.
  */
 
-const SCHEMA = 1;
-const PREVIEW_MAX = 1000; // characters of a last message that ls and watch carry
+export const SCHEMA = 1;
+export const PREVIEW_MAX = 1000; // characters of a last message that ls and watch carry
 
 const JOB = ['state', 'tempo', 'detail', 'needs', 'suggestedReply', 'intent', 'updatedAt', 'result'];
 const SLEEP = ['claim', 'since', 'cause', 'state', 'needs'];
@@ -26,7 +24,7 @@ function pick(o, keys) {
  * person, `working` in a turn or between steps of work it drives itself, else `idle`.
  * @returns {'working'|'waiting'|'idle'|'asleep'}
  */
-function activityOf(s) {
+export function activityOf(s) {
   if (!s.running) return 'asleep';
   if (s.status === 'waiting') return 'waiting';
   if (s.status === 'busy') return 'working';
@@ -58,7 +56,7 @@ function markOf(m) {
  * @param {string} host the name of the host it is on
  * @param {object} s a row (lib/host/list.js)
  */
-function sessionOf(host, s) {
+export function sessionOf(host, s) {
   const text = s.lastMessage && s.lastMessage.text;
   return {
     host,
@@ -84,12 +82,12 @@ function sessionOf(host, s) {
 }
 
 /** A successful answer. */
-function answer(body) {
+export function answer(body) {
   return { schema: SCHEMA, ok: true, ...body };
 }
 
 /** A failed one. */
-function failure(e) {
+export function failure(e) {
   return { schema: SCHEMA, ok: false, error: e.message, code: e.code || 'failed', exit: e.exit || 1 };
 }
 
@@ -98,7 +96,7 @@ function about(r, body) {
   return answer({ host: r.host, hostFlag: r.hostFlag || '', session: sessionOf(r.host, r.session), ...body });
 }
 
-function listJson(here, hosts, arranged, now) {
+export function listJson(here, hosts, arranged, now) {
   return answer({
     at: new Date(now).toISOString(),
     here,
@@ -118,7 +116,7 @@ function listJson(here, hosts, arranged, now) {
 }
 
 /** `check`: what each host said of itself; `error` when it did not. */
-function checkJson(hosts) {
+export function checkJson(hosts) {
   return answer({
     hosts: hosts.map((h) => ({
       host: h.host,
@@ -132,11 +130,11 @@ function checkJson(hosts) {
   });
 }
 
-function waitJson(r) {
+export function waitJson(r) {
   return about(r, {});
 }
 
-function summaryJson(r) {
+export function summaryJson(r) {
   return about(r, {
     ...pick(r, ['name', 'title']),
     job: pick(r.job, JOB),
@@ -149,7 +147,7 @@ function summaryJson(r) {
   });
 }
 
-function searchJson(r) {
+export function searchJson(r) {
   return about(r, {
     ...pick(r, ['words', 'total', 'offset', 'limit', 'next', 'turns']),
     matches: r.matches.map((m) => pick(m, ['turn', 'from', 'at', 'part', 'snippet'])),
@@ -157,14 +155,14 @@ function searchJson(r) {
 }
 
 /** Each item keeps the keys of its type: text and `at` for a reply, name and input for a tool call, error and text for its result. */
-function readJson(r) {
+export function readJson(r) {
   return about(r, {
     ...pick(r, ['from', 'to', 'total']),
     turns: r.turns.map((t) => ({ ...pick(t, ['turn', 'from', 'at', 'prompt']), items: t.items })),
   });
 }
 
-function peekJson(r) {
+export function peekJson(r) {
   return about(r, {
     ...pick(r, ['detail', 'result']),
     lastMessage: r.lastMessage ? r.lastMessage.text : null,
@@ -172,7 +170,7 @@ function peekJson(r) {
   });
 }
 
-function newJson(r) {
+export function newJson(r) {
   return about(r, {
     ...pick(r, ['id', 'name', 'sessionId', 'dir', 'account', 'link']),
     from: pick(r.from, ['id', 'name', 'handoff']),
@@ -180,7 +178,7 @@ function newJson(r) {
   });
 }
 
-function sendJson(r) {
+export function sendJson(r) {
   return about(r, {
     account: r.session.account,
     ...pick(r, ['msgId', 'fromName', 'from', 'fromMode', 'replyHint', 'seen']),
@@ -188,11 +186,11 @@ function sendJson(r) {
   });
 }
 
-function stopJson(r) {
+export function stopJson(r) {
   return about(r, pick(r, ['stopped', 'note']));
 }
 
-function markJson(r) {
+export function markJson(r) {
   return about(r, {
     self: Boolean(r.self),
     mark: markOf(r.mark),
@@ -202,30 +200,9 @@ function markJson(r) {
   });
 }
 
-function wakeJson(r) {
+export function wakeJson(r) {
   return about(r, {
     ...pick(r, ['woken', 'note', 'link', 'oldLink', 'sameLink', 'sessionId', 'sameSession']),
     notes: r.notes || [],
   });
 }
-
-module.exports = {
-  SCHEMA,
-  PREVIEW_MAX,
-  activityOf,
-  sessionOf,
-  answer,
-  failure,
-  listJson,
-  checkJson,
-  waitJson,
-  summaryJson,
-  searchJson,
-  readJson,
-  peekJson,
-  newJson,
-  sendJson,
-  stopJson,
-  markJson,
-  wakeJson,
-};

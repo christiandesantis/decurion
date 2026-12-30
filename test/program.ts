@@ -1,15 +1,13 @@
-'use strict';
-
 /** For the tests that run the program as a person does, with test/fake-claude.js as a `claude` program on PATH. */
 
-const assert = require('node:assert');
-const cp = require('node:child_process');
-const fs = require('node:fs');
-const path = require('node:path');
-const { WINDOWS, tmpHome, write, dirs, trust } = require('./helpers');
+import assert from 'node:assert';
+import cp from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { NODE, WINDOWS, tmpHome, write, dirs, trust } from './helpers.ts';
 
-const AGENTS = require.resolve('../agents.js');
-const FAKE = require.resolve('./fake-claude.js');
+export const AGENTS = path.join(import.meta.dirname, '..', 'dist', 'agents.js');
+const FAKE = path.join(import.meta.dirname, 'fake-claude.ts');
 
 // Windows runs programs, not scripts, so there the fake is behind a small one that passes its
 // command line on unread. `detach` starts a session's process through the Windows shell: one
@@ -73,7 +71,7 @@ function running(pid) {
 }
 
 /** A home folder with a trusted project, a second account, and the fake on PATH. */
-function machine(t) {
+export function machine(t) {
   let home;
   // No session outlives its test, whatever went wrong. Before tmpHome, whose removal has to come after.
   t.after(() => {
@@ -119,7 +117,7 @@ function machine(t) {
     ...(WINDOWS ? { SystemRoot: process.env.SystemRoot, PATHEXT: process.env.PATHEXT } : {}),
   };
   const run = (argv, { cwd = project, ...extra } = {}) =>
-    cp.spawnSync(process.execPath, [AGENTS, ...argv], { encoding: 'utf8', cwd, env: { ...env, ...extra } });
+    cp.spawnSync(NODE, [AGENTS, ...argv], { encoding: 'utf8', cwd, env: { ...env, ...extra } });
   const json = (...argv) => {
     const r = run([argv[0], '--json', ...argv.slice(1)]);
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
@@ -141,5 +139,3 @@ function machine(t) {
         .map((l) => JSON.parse(l)),
   };
 }
-
-module.exports = { AGENTS, machine };

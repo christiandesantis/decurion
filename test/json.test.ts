@@ -1,18 +1,28 @@
-'use strict';
-
 /**
  * Pins the JSON other programs build on. A failure here means a change to the interface: a new
  * key is added to the lists below and to docs/json.md; anything else needs a new schema number.
  */
 
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const net = require('node:net');
-const path = require('node:path');
-const cp = require('node:child_process');
-const json = require('../lib/output/json');
-const { localArgv, socketPath, writeKey, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli } = require('./helpers');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import cp from 'node:child_process';
+import * as json from '../src/output/json.ts';
+import {
+  NODE,
+  localArgv,
+  socketPath,
+  writeKey,
+  tmpHome,
+  write,
+  dirs,
+  trust,
+  fakeExec,
+  hostDeps,
+  cli,
+} from './helpers.ts';
 
 const SESSION = [
   'host',
@@ -420,7 +430,7 @@ test('a last message in a list is cut and says so', () => {
 test('the program itself: version with the schema, and a failure as JSON on stdout with its code and exit', (t) => {
   const home = tmpHome(t);
   const run = (...argv) =>
-    cp.spawnSync(process.execPath, [require.resolve('../agents.js'), ...argv], {
+    cp.spawnSync(NODE, [path.join(import.meta.dirname, '..', 'dist', 'agents.js'), ...argv], {
       encoding: 'utf8',
       cwd: home,
       env: { HOME: home, PATH: '', AGENTS_CLAUDE_BIN: path.join(home, 'no-claude') },
@@ -429,7 +439,7 @@ test('the program itself: version with the schema, and a failure as JSON on stdo
   assert.deepStrictEqual(v, {
     schema: 1,
     ok: true,
-    version: require('../package.json').version,
+    version: JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8')).version,
     minimumClaudeCode: '2.1.299',
   });
   const f = run('ls', '--json');

@@ -1,9 +1,7 @@
-'use strict';
-
 /** Plain-text output of `agents`: tables and short reports, no colour and no symbols. */
 
-const { originText } = require('../host/find');
-const { UNFINISHED } = require('../host/state');
+import { originText } from '../host/find.ts';
+import { UNFINISHED } from '../host/state.ts';
 
 const LINGER_NOTE =
   'note: your user services start at login, not at boot; to start them at boot run: loginctl enable-linger';
@@ -14,7 +12,7 @@ function short(p, home) {
 }
 
 /** A length of time in one unit: minutes under an hour, hours under two days, then days. */
-function ago(ms) {
+export function ago(ms) {
   const m = Math.max(0, Math.floor(ms / 60000));
   if (m < 60) return `${m}m`;
   if (m < 48 * 60) return `${Math.floor(m / 60)}h`;
@@ -31,7 +29,7 @@ function slept(s, now) {
  * One status word: what a running session is doing, or, for a background one that is not
  * running, its class: how long it has slept and its own claim, or its mark.
  */
-function statusText(s, now = Date.now()) {
+export function statusText(s, now = Date.now()) {
   if (s.found) return `ended${slept(s, now) ? ` ${slept(s, now)} ago` : ''}`;
   if (s.kind === 'background' && !s.running && s.heldElsewhere) return 'open elsewhere (same conversation)';
   if (s.kind === 'background' && !s.running && s.sleep) {
@@ -64,7 +62,7 @@ function table(rows, headers) {
  * @param {object[]} sessions rows with their host
  * @returns {{ rows: object[], unfinished: number, hiddenDone: number }}
  */
-function arrange(sessions, { all = false, unfinished = false } = {}) {
+export function arrange(sessions, { all = false, unfinished = false } = {}) {
   const since = (s) => (s.sleep && Date.parse(s.sleep.since)) || 0;
   const open = sessions.filter((s) => UNFINISHED.has(s.class)).sort((a, b) => since(b) - since(a));
   if (unfinished) return { rows: open, unfinished: open.length, hiddenDone: 0 };
@@ -104,7 +102,7 @@ function sessionTable(hosts, rows, headers) {
  * @param {{ rows: object[], unfinished: number, hiddenDone: number }} arranged
  * @param {{ name: string, script: string }|null} [broken] what service.broken gives
  */
-function listView(hosts, arranged, now = Date.now(), broken = null) {
+export function listView(hosts, arranged, now = Date.now(), broken = null) {
   const home = Object.fromEntries(hosts.filter((h) => h.ok).map((h) => [h.host, h.result.home]));
   const rows = arranged.rows.map((s) => [
     s.host,
@@ -140,7 +138,7 @@ function listView(hosts, arranged, now = Date.now(), broken = null) {
 }
 
 /** `ls --unfinished`: only the possibly unfinished sessions, with how long each has slept and its claim. */
-function unfinishedView(hosts, arranged, now = Date.now()) {
+export function unfinishedView(hosts, arranged, now = Date.now()) {
   const home = Object.fromEntries(hosts.filter((h) => h.ok).map((h) => [h.host, h.result.home]));
   const rows = arranged.rows.map((s) => [
     s.host,
@@ -162,7 +160,7 @@ function unfinishedView(hosts, arranged, now = Date.now()) {
 }
 
 /** `check`: a line for each host, and one for each of its accounts. */
-function checkView(hosts, now = Date.now()) {
+export function checkView(hosts, now = Date.now()) {
   const width = Math.max(...hosts.map((h) => h.host.length));
   const line = (first, rest) => `${first.padEnd(width)}  ${rest}`;
   return hosts
@@ -196,13 +194,13 @@ function checkView(hosts, now = Date.now()) {
 }
 
 /** What a session does once `agents wait` is over. */
-function waitView(r) {
+export function waitView(r) {
   const s = r.session;
   return `${s.name || '(unnamed)'} (${s.id || (s.sessionId || '').slice(0, 8)}) on ${r.host}: ${r.activity}${s.needs ? `, ${s.needs}` : ''}`;
 }
 
 /** What `agents park` or `agents done` did. */
-function markView(r) {
+export function markView(r) {
   const s = r.session;
   const m = r.mark;
   const flag = r.hostFlag ? `${r.hostFlag} ` : '';
@@ -221,7 +219,7 @@ function markView(r) {
 }
 
 /** What `agents park --dry-run` or `agents done --dry-run` would do, and where a handoff could go. */
-function markPlanView(r) {
+export function markPlanView(r) {
   const s = r.session;
   return [
     `${s.name || '(unnamed)'} (${s.id}) on ${r.host}, ${r.account} account${r.self ? ', this session' : ''}`,
@@ -233,7 +231,7 @@ function markPlanView(r) {
 }
 
 /** What `agents wake` did, and whether the link stayed the same. */
-function wakeView(r) {
+export function wakeView(r) {
   const s = r.session;
   const lines = [
     `${r.woken ? 'woken' : 'running'}    ${s.name || '(unnamed)'} (${s.id}) on ${r.host}, ${r.root.account} account${r.woken ? '' : `: ${r.note}`}`,
@@ -247,7 +245,7 @@ function wakeView(r) {
   return lines.join('\n');
 }
 
-function startView(r) {
+export function startView(r) {
   const s = r.session;
   const lines = [`started  ${s.name}  (id ${s.id}) on ${r.host}, ${s.account} account`, `folder   ${s.cwd}`];
   if (s.link || r.remoteControl) lines.push(`remote   ${s.link || 'not connected yet'}`);
@@ -256,7 +254,7 @@ function startView(r) {
   return lines.join('\n');
 }
 
-function peekView(r, { full = false } = {}) {
+export function peekView(r, { full = false } = {}) {
   const s = r.session;
   const msg = r.lastMessage && cut(r.lastMessage.text, 1500, full);
   const lines = [
@@ -274,7 +272,7 @@ function peekView(r, { full = false } = {}) {
 }
 
 /** The numbered list `open` picks from: the `ls` columns with a number in front. */
-function pickView(rows) {
+export function pickView(rows) {
   const body = rows.map((t, i) => {
     const s = t.session;
     return [
@@ -311,7 +309,7 @@ function indent(text, pad = '  ') {
     .join('\n');
 }
 
-function summaryView(r, { full = false } = {}) {
+export function summaryView(r, { full = false } = {}) {
   const s = r.session;
   const j = r.job;
   const flag = r.hostFlag ? `${r.hostFlag} ` : '';
@@ -361,7 +359,7 @@ function summaryView(r, { full = false } = {}) {
   return lines.join('\n');
 }
 
-function searchView(r) {
+export function searchView(r) {
   const s = r.session;
   const ref = s.id || s.sessionId;
   const head = `${s.name || '(unnamed)'}  ${ref}  on ${r.host}: ${r.total} of ${r.turns} turns hold ${r.words.map((w) => `"${w}"`).join(' and ')}`;
@@ -377,7 +375,7 @@ function searchView(r) {
   return lines.join('\n');
 }
 
-function readView(r) {
+export function readView(r) {
   const s = r.session;
   const lines = [
     `${s.name || '(unnamed)'}  ${s.id || s.sessionId}  on ${r.host}: turns ${r.from}-${r.to} of ${r.total}`,
@@ -396,13 +394,13 @@ function readView(r) {
   return lines.join('\n');
 }
 
-function bootView(r) {
+export function bootView(r) {
   if (!r.plan.length) return r.dryRun ? 'nothing to respawn' : 'nothing to respawn (logged)';
   return r.plan.map((p) => `${p.account}  ${p.id}  ${p.name || ''}  ${p.result}`).join('\n');
 }
 
 /** One line for a sent message, then its notes. */
-function sendView(r) {
+export function sendView(r) {
   const s = r.session;
   const seen =
     r.seen === true
@@ -418,7 +416,7 @@ function sendView(r) {
 }
 
 /** What `agents service` did, would do, or found. */
-function serviceView(r) {
+export function serviceView(r) {
   if (r.action === 'status') {
     const lines = r.units.map(
       (u) =>
@@ -444,25 +442,3 @@ function serviceView(r) {
   if (r.linger === false) lines.push(LINGER_NOTE);
   return lines.join('\n');
 }
-
-module.exports = {
-  checkView,
-  waitView,
-  sendView,
-  arrange,
-  unfinishedView,
-  markView,
-  markPlanView,
-  wakeView,
-  ago,
-  listView,
-  startView,
-  peekView,
-  pickView,
-  summaryView,
-  searchView,
-  readView,
-  bootView,
-  serviceView,
-  statusText,
-};

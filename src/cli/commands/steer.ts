@@ -1,21 +1,19 @@
-'use strict';
-
 /** Acting on one session: stop, park, done, wake, send. */
 
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
-const harness = require('../../harness');
-const { Failure, usage } = require('../../util/errors');
-const { context } = require('../../host/context');
-const { pickHost } = require('../../reach');
-const { build, senderIdentity } = require('../message');
-const { emit } = require('../output');
-const { findTarget, onTarget } = require('../target');
-const json = require('../../output/json');
-const view = require('../../output/text');
+import * as harness from '../../harness/index.ts';
+import { Failure, usage } from '../../util/errors.ts';
+import { context } from '../../host/context.ts';
+import { pickHost } from '../../reach/index.ts';
+import { build, senderIdentity } from '../message.ts';
+import { emit } from '../output.ts';
+import { findTarget, onTarget } from '../target.ts';
+import * as json from '../../output/json.ts';
+import * as view from '../../output/text.ts';
 
-async function stop(parsed, deps) {
+export async function stop(parsed, deps) {
   const t = await findTarget(parsed.positional[0], parsed.opts, deps);
   const r = await onTarget(t, { op: 'stop' }, deps);
   const s = r.session;
@@ -46,7 +44,7 @@ function kebab(name) {
  * that turns out to be the caller does the same. `--dry-run` shows the session and a place for
  * a handoff, and does nothing.
  */
-async function mark(parsed, deps, mark) {
+export async function mark(parsed, deps, mark) {
   const { opts } = parsed;
   const verb = mark === 'parked' ? 'park' : 'done';
   const env = deps.env || process.env;
@@ -95,7 +93,7 @@ async function mark(parsed, deps, mark) {
   return 0;
 }
 
-async function wake(parsed, deps) {
+export async function wake(parsed, deps) {
   const t = await findTarget(parsed.positional[0], parsed.opts, deps);
   const r = await onTarget(t, { op: 'wake' }, deps);
   emit(parsed.opts, view.wakeView(r), json.wakeJson(r));
@@ -117,7 +115,7 @@ function messageText(parsed, deps) {
  * anywhere else it says it cannot be answered. `--verify` waits a few seconds for it to show up
  * in the receiver's transcript.
  */
-async function send(parsed, deps) {
+export async function send(parsed, deps) {
   const { opts } = parsed;
   if (!parsed.positional[0]) throw usage('agents send <name|id> <message...> (or - to read it from stdin)');
   const body = messageText(parsed, deps);
@@ -156,5 +154,3 @@ async function send(parsed, deps) {
   emit(opts, view.sendView(r), json.sendJson(r));
   return 0;
 }
-
-module.exports = { stop, mark, wake, send };

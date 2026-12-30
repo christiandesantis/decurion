@@ -1,16 +1,14 @@
-'use strict';
-
 /**
  * What every other file here gets as `h`: this host's home, config and state folder, and how to
  * run things on it.
  */
 
-const os = require('node:os');
+import os from 'node:os';
 
-const harness = require('../harness');
-const { sleep } = require('../util/files');
-const { runProgram, spawnDetached } = require('../util/programs');
-const { checkConfig, loadConfig, statePath } = require('./config');
+import * as harness from '../harness/index.ts';
+import { sleep } from '../util/files.ts';
+import { runProgram, spawnDetached } from '../util/programs.ts';
+import { checkConfig, loadConfig, statePath } from './config.ts';
 
 /**
  * Where this host keeps things, and how to run commands on it. Every part can be replaced in tests.
@@ -19,7 +17,7 @@ const { checkConfig, loadConfig, statePath } = require('./config');
  * `claude` in the config, names it outright.
  * @param {{ home?: string, platform?: string, env?: object, config?: object, exec?: Function, isLive?: Function, now?: Function, uptime?: Function, sleep?: Function, spawnDetached?: Function }} [deps]
  */
-function context(deps = {}) {
+export function context(deps = {}) {
   const home = deps.home || os.homedir();
   const platform = deps.platform || process.platform;
   const env = deps.env || process.env;
@@ -42,5 +40,3 @@ function context(deps = {}) {
     spawnDetached: deps.spawnDetached || spawnDetached,
   };
 }
-
-module.exports = { context };

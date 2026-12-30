@@ -1,8 +1,6 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const { machine } = require('./program');
+import test from 'node:test';
+import assert from 'node:assert';
+import { machine } from './program.ts';
 
 test('a session that stops itself is stopped after the command has returned', async (t) => {
   const { run, json } = machine(t);

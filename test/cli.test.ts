@@ -1,13 +1,12 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert');
-const path = require('node:path');
-const { parse } = require('../lib/cli/args');
-const { HELP } = require('../lib/cli/help');
-const { bundle, sshProgram } = require('./parts');
-const { commandLine, quote, configPath } = require('./parts');
-const {
+import fs from 'node:fs';
+import test from 'node:test';
+import assert from 'node:assert';
+import path from 'node:path';
+import { parse } from '../src/cli/args.ts';
+import { HELP } from '../src/cli/help.ts';
+import { bundle, sshProgram } from './parts.ts';
+import { commandLine, quote, configPath } from './parts.ts';
+import {
   WINDOWS,
   WORK,
   HOSTS,
@@ -20,7 +19,7 @@ const {
   hostDeps,
   cli,
   stubSsh,
-} = require('./helpers');
+} from './helpers.ts';
 
 const REMOTE_CLAUDE = '/home/sam/.local/bin/claude';
 
@@ -386,7 +385,7 @@ test('trust opens Claude Code in the folder for the person to answer, and writes
   let r = await cli(['trust'], { ...deps, tty: true, spawn });
   assert.deepStrictEqual([r.code, r.error.code], [4, 'untrusted']);
   assert.deepStrictEqual(spawned, [{ argv: localArgv(null, 'claude'), cwd: dir }]);
-  assert.strictEqual(require('node:fs').readFileSync(file, 'utf8'), '{"projects":{}}');
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), '{"projects":{}}');
   // the person says yes, which Claude Code records
   r = await cli(['trust'], {
     ...deps,

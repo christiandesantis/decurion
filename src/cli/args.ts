@@ -1,8 +1,6 @@
-'use strict';
-
 /** The command line as a command, its words and its flags. */
 
-const { usage } = require('../util/errors');
+import { usage } from '../util/errors.ts';
 
 const VALUE_FLAGS = new Set([
   'host',
@@ -57,7 +55,7 @@ const CAMEL = (s) => s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
  * @param {{ hostFlags?: string[] }} [options]
  * @returns {{ cmd: string|null, positional: string[], opts: Record<string, string|boolean>, after: string[] }}
  */
-function parse(argv, { hostFlags = [] } = {}) {
+export function parse(argv, { hostFlags = [] } = {}) {
   const letters = new Set(hostFlags);
   const opts = {};
   const positional = [];
@@ -97,5 +95,3 @@ function parse(argv, { hostFlags = [] } = {}) {
   const cmd = positional.length ? positional.shift() : null;
   return { cmd, positional, opts, after };
 }
-
-module.exports = { parse };

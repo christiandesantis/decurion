@@ -1,15 +1,13 @@
-'use strict';
-
 /**
  * Files and paths, on Windows too, where a file another program has open cannot be read or
  * replaced for a moment.
  */
 
-const fs = require('node:fs');
-const path = require('node:path');
-const { StringDecoder } = require('node:string_decoder');
+import fs from 'node:fs';
+import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 
-function sleep(ms) {
+export function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
@@ -28,7 +26,7 @@ function whenFree(fn, tries) {
   }
 }
 
-function readJson(file) {
+export function readJson(file) {
   try {
     return JSON.parse(whenFree(() => fs.readFileSync(file, 'utf8'), 4));
   } catch {
@@ -36,7 +34,7 @@ function readJson(file) {
   }
 }
 
-function isDir(p) {
+export function isDir(p) {
   try {
     return fs.statSync(p).isDirectory();
   } catch {
@@ -44,7 +42,7 @@ function isDir(p) {
   }
 }
 
-function writeJsonAtomic(file, data) {
+export function writeJsonAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
@@ -57,12 +55,12 @@ function writeJsonAtomic(file, data) {
 }
 
 /** Whether two paths name the same folder; on Windows without regard to case. */
-function samePath(a, b) {
+export function samePath(a, b) {
   const [x, y] = [a, b].map((p) => path.resolve(p));
   return x === y || (process.platform === 'win32' && x.toLowerCase() === y.toLowerCase());
 }
 
-function realOrSelf(p) {
+export function realOrSelf(p) {
   try {
     // Only the native one spells out a short Windows name such as RUNNER~1.
     return process.platform === 'win32' ? fs.realpathSync.native(p) : fs.realpathSync(p);
@@ -72,7 +70,7 @@ function realOrSelf(p) {
 }
 
 /** Call fn with each line of a file, read in chunks so a transcript of hundreds of MB never sits in memory. */
-function eachLine(file, fn) {
+export function eachLine(file, fn) {
   const fd = fs.openSync(file, 'r');
   const buf = Buffer.alloc(4 * 1024 * 1024);
   const utf8 = new StringDecoder('utf8'); // a character can straddle two chunks
@@ -90,5 +88,3 @@ function eachLine(file, fn) {
     fs.closeSync(fd);
   }
 }
-
-module.exports = { sleep, readJson, isDir, writeJsonAtomic, samePath, realOrSelf, eachLine };

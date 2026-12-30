@@ -1,17 +1,16 @@
-'use strict';
-
 /** Acting on a session: stop, park, finish, wake and message it. */
 
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
-const harness = require('../harness');
-const { Failure } = require('../util/errors');
-const { readJson, writeJsonAtomic } = require('../util/files');
-const { requireBackground, resolve } = require('./find');
-const { expandHome, roots } = require('./folders');
-const { abilities, elsewhere } = require('./list');
-const { markFile, markWoken, renameHint, sleepFields, snapshotName } = require('./state');
+import * as harness from '../harness/index.ts';
+import { Failure } from '../util/errors.ts';
+import { readJson, writeJsonAtomic } from '../util/files.ts';
+import { partOf } from '../util/programs.ts';
+import { requireBackground, resolve } from './find.ts';
+import { expandHome, roots } from './folders.ts';
+import { abilities, elsewhere } from './list.ts';
+import { markFile, markWoken, renameHint, sleepFields, snapshotName } from './state.ts';
 
 const STOP_WAIT_MIN_MS = 3000; // a session stopping itself waits at least this long
 const STOP_WAIT_MAX_MS = 180000; // and at most this long for its reply to finish
@@ -35,7 +34,7 @@ function stoppedRow(h, s, cls, claim, mark = null) {
 }
 
 /** Stop a background session (its conversation is kept). */
-function stop(h, query, opts = {}) {
+export function stop(h, query, opts = {}) {
   const t = resolve(h, query, opts);
   const s = t.session;
   requireBackground(s, 'agents stops');
@@ -53,7 +52,7 @@ function stop(h, query, opts = {}) {
  * command returns at once and the reply is not cut off.
  * @param {{ query: string, account?: string, mark: 'parked'|'done', note?: string, handoff?: string, self?: boolean }} req
  */
-function markAndStop(h, req) {
+export function markAndStop(h, req) {
   if (!['parked', 'done'].includes(req.mark)) throw new Failure(`unknown mark ${req.mark}`, 'usage');
   const t = resolve(h, req.query, req);
   const s = t.session;
@@ -81,16 +80,15 @@ function markAndStop(h, req) {
   if (!s.running)
     return { ...t, session: after(), mark, stopped: false, stopsLater: false, note: 'it was already asleep' };
   if (req.self) {
-    // Only a session here can stop itself. A host this was sent to has no file to run again (lib/reach/bundle.js).
-    if (!__dirname) throw new Failure('a session can stop itself only on its own host', 'refused');
+    // Only a session here can stop itself. A host this was sent to has no file to run again (src/reach/bundle.ts).
+    if (!import.meta.url) throw new Failure('a session can stop itself only on its own host', 'refused');
     const job = Buffer.from(
       JSON.stringify({ op: 'stopWhenIdle', query: s.id, account: root.account, since: h.now() }),
     ).toString('base64');
-    h.spawnDetached(
-      process.execPath,
-      ['-e', `require(${JSON.stringify(path.join(__dirname, 'index.js'))}).cli([${JSON.stringify(job)}])`],
-      { env: harness.rootEnv(h, root), cwd: h.home },
-    );
+    h.spawnDetached(process.execPath, [partOf(import.meta.url, './main'), job], {
+      env: harness.rootEnv(h, root),
+      cwd: h.home,
+    });
     return { ...t, mark, stopped: false, stopsLater: true };
   }
   const failed = harness.stopBackground(h, root, s.id);
@@ -104,7 +102,7 @@ function markAndStop(h, req) {
  * then `claude stop`. Run by the detached process markAndStop starts; logs to park.log.
  * @param {{ query: string, account: string, since?: number, minMs?: number, maxMs?: number }} req
  */
-function stopWhenIdle(h, req) {
+export function stopWhenIdle(h, req) {
   const root = roots(h).find((r) => r.account === req.account);
   if (!root) throw new Failure(`no account ${req.account} on this host`, 'refused');
   const since = req.since || h.now();
@@ -142,7 +140,7 @@ function stopWhenIdle(h, req) {
  * A mark on it is noted as woken. A running session is left alone.
  * @param {{ query: string, account?: string, waitMs?: number }} req
  */
-function wake(h, req) {
+export function wake(h, req) {
   const t = resolve(h, req.query, req);
   const s = t.session;
   requireBackground(s, 'agents wake respawns');
@@ -223,7 +221,7 @@ function wake(h, req) {
  * seconds for the message's id to show up in the session's transcript.
  * @param {{ query: string, account?: string, frame: object, selfSocket?: string, verify?: boolean, waitMs?: number }} req
  */
-async function send(h, req) {
+export async function send(h, req) {
   const t = resolve(h, req.query, req);
   const s = t.session;
   const who = `${s.name || s.id || s.sessionId} (${t.root.account} account)`;
@@ -270,5 +268,3 @@ async function send(h, req) {
   }
   return out;
 }
-
-module.exports = { stop, markAndStop, stopWhenIdle, wake, send };

@@ -1,11 +1,9 @@
 #!/usr/bin/env node
-'use strict';
-
 /** The `agents` command. lib/cli/main.js runs one command line; this gives its result to the shell. */
 
-const { main } = require('./lib/cli/main');
-const { out } = require('./lib/cli/output');
-const { failure } = require('./lib/output/json');
+import { main } from './cli/main.ts';
+import { out } from './cli/output.ts';
+import { failure } from './output/json.ts';
 
 main(process.argv.slice(2)).then(
   (code) => {

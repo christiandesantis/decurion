@@ -1,15 +1,13 @@
-'use strict';
-
 /** The inbox of a session: the form of a message from another session, and delivering one. */
 
-const crypto = require('node:crypto');
-const net = require('node:net');
-const path = require('node:path');
+import crypto from 'node:crypto';
+import net from 'node:net';
+import path from 'node:path';
 
-const { readJson } = require('../../util/files');
+import { readJson } from '../../util/files.ts';
 
 const SEND_TIMEOUT_MS = 5000; // connecting and writing one line to a local socket
-const NAME_MAX = 40; // the session-name part of from-name; the receiver's preview cuts long names
+export const NAME_MAX = 40; // the session-name part of from-name; the receiver's preview cuts long names
 
 /**
  * A value the receiver's wrapper accepts as `from-name`: no `"`, `<`, `>` or line breaks, runs of
@@ -17,7 +15,7 @@ const NAME_MAX = 40; // the session-name part of from-name; the receiver's previ
  * @param {string} s
  * @param {number} [max]
  */
-function sanitizeName(s, max = NAME_MAX) {
+export function sanitizeName(s, max = NAME_MAX) {
   const clean = String(s || '')
     .replace(/["<>]/g, '')
     .replace(/\s+/g, ' ')
@@ -30,7 +28,7 @@ function sanitizeName(s, max = NAME_MAX) {
  * The permission class the receiver weighs a message by: `bypass` for a sender in
  * bypassPermissions mode, `prompting` for any other mode, null when the mode is unknown.
  */
-function permissionClass(mode) {
+export function permissionClass(mode) {
   if (!mode) return null;
   return mode === 'bypassPermissions' ? 'bypass' : 'prompting';
 }
@@ -40,7 +38,7 @@ function permissionClass(mode) {
  * (from, from-name, from-mode); an attribute that is not given is left out.
  * @param {{ from?: string|null, fromName: string, fromMode?: string|null, body: string }} m
  */
-function wrapper({ from, fromName, fromMode, body }) {
+export function wrapper({ from, fromName, fromMode, body }) {
   const attrs = [
     from ? ` from="${from}"` : '',
     ` from-name="${sanitizeName(fromName, 80)}"`,
@@ -53,7 +51,7 @@ function wrapper({ from, fromName, fromMode, body }) {
  * The frame written to the receiver's socket: the keys in the order SendMessage writes them,
  * `from` only when there is a reply address.
  */
-function frame({ msgId, content, from }) {
+export function frame({ msgId, content, from }) {
   const f = { msgV: 1, msg_id: msgId, type: 'user', message: { role: 'user', content }, priority: 'next' };
   if (from) f.from = from;
   return f;
@@ -67,7 +65,7 @@ function frame({ msgId, content, from }) {
  * be used here.
  * @returns {string|null} null when there is no such key
  */
-function pipeAuth(root, reg) {
+export function pipeAuth(root, reg) {
   const name = crypto.createHash('sha256').update(reg.socket.toLowerCase()).digest('hex');
   const key = readJson(path.join(root.dir, 'sessions', `${reg.pid}.${name}.key`));
   return key && typeof key.peerToken === 'string' ? JSON.stringify({ type: 'auth', token: key.peerToken }) : null;
@@ -94,7 +92,7 @@ function writeSocket(socketPath, text) {
 }
 
 /** Why a running session cannot take a message from here, or null when it can. */
-function inboxProblem(h, root, reg, selfSocket) {
+export function inboxProblem(h, root, reg, selfSocket) {
   if (!reg || !reg.socket) return 'has no messaging socket in its registry entry';
   if (reg.protocol !== 1)
     return `speaks peer protocol ${reg.protocol === undefined ? '(none)' : reg.protocol}; agents send writes version 1`;
@@ -105,13 +103,13 @@ function inboxProblem(h, root, reg, selfSocket) {
 }
 
 /** Write a message (see messageFrame) to a session's inbox; resolves once the session has it. */
-async function deliver(h, root, reg, frame) {
+export async function deliver(h, root, reg, frame) {
   const lines = [...(h.platform === 'win32' ? [pipeAuth(root, reg)] : []), JSON.stringify(frame)];
   await writeSocket(reg.socket, `${lines.join('\n')}\n`);
 }
 
 /** The session this process runs inside and its config folder, from what Claude Code sets in its environment; null outside one. */
-function selfOf(env, home) {
+export function selfOf(env, home) {
   const pid = Number(env.CLAUDE_PID);
   return Number.isInteger(pid) && pid > 0 && env.CLAUDE_CODE_MESSAGING_SOCKET
     ? {
@@ -123,25 +121,11 @@ function selfOf(env, home) {
 }
 
 /** The inbox of the session this process runs inside; undefined outside one. */
-function selfSocket(env) {
+export function selfSocket(env) {
   return env.CLAUDE_CODE_MESSAGING_SOCKET;
 }
 
 /** The conversation this process runs in; null outside one. */
-function selfSessionId(env) {
+export function selfSessionId(env) {
   return env.CLAUDE_CODE_SESSION_ID || null;
 }
-
-module.exports = {
-  NAME_MAX,
-  sanitizeName,
-  permissionClass,
-  wrapper,
-  frame,
-  pipeAuth,
-  inboxProblem,
-  deliver,
-  selfOf,
-  selfSocket,
-  selfSessionId,
-};
