@@ -3,13 +3,12 @@
 import crypto from 'node:crypto';
 import os from 'node:os';
 
-import * as harness from '../harness/index.ts';
+import { harnesses, harnessOf } from '../harness/index.ts';
+import type { HarnessId, Message, Self } from '../harness/index.ts';
 import { roots } from '../host/folders.ts';
-import { usage } from '../util/errors.ts';
-import { samePath } from '../util/files.ts';
-import { shq } from '../util/text.ts';
-import type { Frame, PermissionClass } from '../harness/index.ts';
 import type { Host } from '../host/context.ts';
+import { usage } from '../util/errors.ts';
+import { NAME_MAX, plainName, shq } from '../util/text.ts';
 
 function safeUser(): string {
   try {
@@ -20,96 +19,60 @@ function safeUser(): string {
 }
 
 /** Who sends a message: a session, which can be answered, or somebody at a terminal. */
-export type Sender =
-  | {
-      kind: 'session';
-      host: string;
-      account: string;
-      name: string;
-      ref: string; // what a command calls it
-      socket: string;
-      mode: string | null; // its permission mode
-    }
-  | { kind: 'terminal'; host: string; user: string };
+export type Sender = ({ kind: 'session'; host: string } & Self) | { kind: 'terminal'; host: string; user: string };
 
-/** A message ready to be delivered, and what it says of its sender. */
-export interface Message {
-  frame: Frame;
-  msgId: string;
-  fromName: string;
-  from: string | null; // the address to answer to
-  fromMode: PermissionClass | null;
-  hint: string | null; // how to answer when there is no address
-  native: boolean; // whether Claude Code's own SendMessage would reach the receiver too
+/** A message ready to be sent, and whether the sender's harness could have reached the receiver by itself. */
+export interface Outgoing {
+  message: Message;
+  native: boolean;
 }
 
-/**
- * Who is sending: the Claude Code session this runs inside (its registry entry names it, its
- * socket and its permission mode), or a terminal.
- */
+/** Who is sending: the session this runs inside, whichever harness keeps it, or a terminal. */
 export function senderIdentity(h: Host, hostName: string): Sender {
-  const env = h.env;
-  const self = harness.selfOf(env, h.home);
-  const terminal: Sender = { kind: 'terminal', host: hostName, user: env.USER || env.USERNAME || safeUser() };
-  if (!self) return terminal;
-  const root = roots(h).find((r) => samePath(r.dir, self.configDir));
-  const reg = root && harness.registry(root).find((e) => e.pid === self.pid);
-  if (!root || !reg) return terminal;
-  const mode = harness.lastPermissionMode(harness.transcriptFile(root, reg, null));
-  const ref = reg.name || reg.id || (reg.sessionId ?? '').slice(0, 8) || String(self.pid);
-  return {
-    kind: 'session',
-    host: hostName,
-    account: root.account,
-    name: reg.name || ref,
-    ref,
-    socket: reg.socket || self.socket,
-    mode,
-  };
+  for (const harness of harnesses) {
+    const own = roots(h).filter((r) => harnessOf(r) === harness);
+    const self = harness.self(h, own);
+    if (self) return { kind: 'session', host: hostName, ...self };
+  }
+  return { kind: 'terminal', host: hostName, user: h.env.USER || h.env.USERNAME || safeUser() };
 }
 
 /**
- * The message for one receiver: the wrapper's attributes and any reply line, from who sends
- * it and where the receiver is. A session on the same host gives its socket as `from`, so a
- * plain SendMessage answers it; on another host that path means nothing, so the body ends with
- * the command that answers instead. A terminal has no address at all.
+ * The message for one receiver, from who sends it and where the receiver is. A session of the same harness on
+ * the same host gives its address, so its harness can answer by itself. To any other the address means
+ * nothing, so the command that answers comes instead. A terminal cannot be answered at all.
  */
 export function build({
   sender,
   target,
   body,
-  msgId = crypto.randomUUID(),
+  id = crypto.randomUUID(),
 }: {
   sender: Sender;
-  target: { host: string; account: string };
+  target: { host: string; account: string; harness: HarnessId };
   body: string;
-  msgId?: string;
-}): Message {
+  id?: string;
+}): Outgoing {
   const text = body.replace(/\s+$/, '');
   if (!text) throw usage('the message is empty');
-  const { from, fromMode, hint, ...said } = introduction(sender, sender.host === target.host);
-  const fromName = harness.sanitizeName(said.fromName, 80);
-  const content = harness.wrapper({ from, fromName, fromMode, body: hint ? `${text}\n\n${hint}` : text });
-  const native = sender.kind === 'session' && sender.host === target.host && sender.account === target.account;
-  return { frame: harness.frame({ msgId, content, from }), msgId, fromName, from, fromMode, hint, native };
-}
-
-/** How a sender presents itself, and how it can be answered. */
-function introduction(sender: Sender, sameHost: boolean): Pick<Message, 'fromName' | 'from' | 'fromMode' | 'hint'> {
-  if (sender.kind === 'terminal')
-    return {
-      fromName: `terminal (${harness.sanitizeName(sender.user, 20)}@${sender.host})`,
-      from: null,
-      fromMode: null,
-      hint: 'Sent with agents send from a terminal, not from a session, so there is no address to reply to.',
-    };
-  const { account, host, socket } = sender;
-  // The receiver's parser takes only these characters in a reply address.
-  const from = sameHost && /^[A-Za-z0-9%:_/.\\-]+$/.test(socket) ? `uds:${socket}` : null;
+  if (sender.kind === 'terminal') {
+    const from = { name: `terminal (${plainName(sender.user, 20)}@${sender.host})`, address: null, mode: null };
+    const note = 'Sent with agents send from a terminal, not from a session, so there is no address to reply to.';
+    return { message: { id, text, note, from }, native: false };
+  }
+  const { account, host, mode, ref } = sender;
+  const sameHost = host === target.host;
+  const sameHarness = harnessOf(sender) === harnessOf(target);
+  const address = sameHost && sameHarness ? sender.address : null;
+  const name = `${plainName(sender.name)} (${account} account${sameHost ? '' : `, ${host}`})`;
+  const answer = `Reply with: agents send ${shq(ref)} --account ${account} --host ${host} "<your reply>"`;
   return {
-    fromName: `${harness.sanitizeName(sender.name)} (${account} account${sameHost ? '' : `, ${host}`})`,
-    from,
-    fromMode: harness.permissionClass(sender.mode),
-    hint: from ? null : `Reply with: agents send ${shq(sender.ref)} --account ${account} --host ${host} "<your reply>"`,
+    message: {
+      id,
+      text,
+      note: address ? null : answer,
+      from: { name: plainName(name, 2 * NAME_MAX), address, mode },
+    },
+    native: sameHost && sameHarness && account === target.account,
   };
 }

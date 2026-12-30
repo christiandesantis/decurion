@@ -17,8 +17,9 @@ import { removePeer, savePeer, type Peer } from '../src/gate/peers.ts';
 import { tokenFile, workerSocket } from '../src/gate/worker.ts';
 import { handle } from '../src/host/index.ts';
 import { createClient, type Machine } from '../src/link/client.ts';
+import { UNREAD } from '../src/link/view.ts';
 import { startWorker } from '../src/link/worker.ts';
-import { fakeExec, hostDeps, socketPath, tmpHome, WINDOWS, WORK, write, writeKey } from './helpers.ts';
+import { fakeExec, hostDeps, row, socketPath, tmpHome, WINDOWS, WORK, write, writeKey } from './helpers.ts';
 
 const DAY = 86400000;
 const SECRET = 'the deploy key is under the mat';
@@ -187,6 +188,52 @@ test('who may only list sees that a session is there, and nothing that was said 
       `that machine does not allow this one to ${right}`,
     ]),
   );
+});
+
+test('what is not named in the view reaches nobody who may only list, whatever a row holds one day', () => {
+  const full = row({
+    status: 'busy',
+    waitingFor: SECRET,
+    needs: SECRET,
+    wontOpen: SECRET,
+    state: SECRET,
+    lastMessage: { at: null, text: SECRET },
+    subagents: [],
+    job: {
+      state: SECRET,
+      tempo: 'idle',
+      detail: SECRET,
+      needs: SECRET,
+      suggestedReply: SECRET,
+      intent: SECRET,
+      updatedAt: null,
+      result: SECRET,
+    },
+    sleep: {
+      claim: 'done',
+      since: null,
+      cause: SECRET,
+      state: SECRET,
+      needs: SECRET,
+      mark: { mark: 'done', at: '', handoff: SECRET, note: SECRET, wokenAt: null, auto: false },
+    },
+  });
+  const session = { ...full, aNewKey: SECRET, can: { ...full.can, aNewKey: SECRET } };
+  const root = { account: 'default', dir: '/x', aNewKey: SECRET };
+  const list = UNREAD.list({
+    home: null,
+    roots: [root],
+    sessions: [session],
+    errors: [{ account: 'default', error: SECRET }],
+  });
+  const seen = [
+    list,
+    UNREAD.find({ by: 'id', matches: [{ session, root }] }),
+    UNREAD.resolve({ session, root, home: '/x' }),
+  ];
+  assert.ok(!JSON.stringify(seen).includes(SECRET));
+  const [one] = list.sessions;
+  assert.deepStrictEqual([one.name, one.status, one.job?.tempo, one.state], [full.name, 'busy', 'idle', null]);
 });
 
 test('a right to message is none to read, and the answer to a message tells nothing either', async (t) => {
@@ -459,7 +506,7 @@ test('the worker takes a call only with its token, and does no more than its lis
   assert.deepStrictEqual([alone.ok, !alone.ok && alone.code], [false, 'unreachable']);
 });
 
-test('the key is made once and only its owner may read it', (t) => {
+test('the key is made once and only its owner may read it', async (t) => {
   const folder = path.join(tmpHome(t), 'gate');
   const { id } = loadKey(folder);
   assert.strictEqual(loadKey(folder).id, id);

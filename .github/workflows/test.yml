@@ -189,7 +189,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        part: [sessions, messages, origins, boot, link, terminal]
+        part: [contract, sessions, messages, origins, boot, link, terminal]
         include:
           - { os: macos-latest, part: launchd }
     steps:
@@ -214,7 +214,7 @@ jobs:
       fail-fast: false
       matrix:
         from: [npm, its installer]
-        part: [signed-out, sessions, messages, origins, accounts, boot, link, terminal]
+        part: [signed-out, contract, sessions, messages, origins, accounts, boot, link, terminal]
     defaults:
       run:
         shell: pwsh

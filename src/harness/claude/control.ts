@@ -3,28 +3,18 @@
 import { Failure } from '../../util/errors.ts';
 import { stripAnsi } from '../../util/text.ts';
 import { text } from '../../util/unknown.ts';
-import type { Machine } from '../machine.ts';
-import type { RootRef } from '../types.ts';
+import type { Machine } from '../contract.ts';
+import type { Root, Start } from '../types.ts';
 import { lastLine, onRoot } from './program.ts';
 
 export const RC_LINK_WAIT_MS = 12000; // a new session registers its Remote Control id a few seconds after it starts
 export const SESSION_ID_WAIT_MS = 5000; // how long a new session has to write down its session id
 
-/** How a new session is wanted. */
-export interface Start {
-  name?: string | undefined;
-  worktree?: string | undefined;
-  model?: string | undefined;
-  effort?: string | undefined;
-  prompt?: string | undefined;
-  remoteControl?: boolean | undefined;
-}
-
 /** The session, or that Claude Code does not trust the folder. `idle` is one without a first prompt. */
-export type Started = { untrusted: true } | { untrusted?: never; id: string; name: string | null; idle: boolean };
+export type Begun = { untrusted: true } | { untrusted?: never; id: string; name: string | null; idle: boolean };
 
 /** Start a background session in a folder. */
-export function startBackground(h: Machine, root: RootRef, dir: string, asked: Start): Started {
+export function startBackground(h: Machine, root: Root, dir: string, asked: Start): Begun {
   const { name, worktree, model, effort, prompt, remoteControl } = asked;
   // --remote-control takes an optional name, so it must not sit right before the prompt.
   const args = ['--bg'];
@@ -47,14 +37,14 @@ export function startBackground(h: Machine, root: RootRef, dir: string, asked: S
 }
 
 /** End a background session's process; its conversation is kept. Gives why it failed, or null. */
-export function stopBackground(h: Machine, root: RootRef, id: string): string | null {
+export function stopBackground(h: Machine, root: Root, id: string): string | null {
   const r = onRoot(h, root, ['stop', id]);
   return r.code === 0 ? null : `claude stop ${id} failed: ${lastLine(r)}`;
 }
 
 /** The program and arguments that start a sleeping background session again, with its conversation. */
 export function respawnArgv(h: Machine, id: string): [string, ...string[]] {
-  return [h.program, 'respawn', id];
+  return [h.programs.claude, 'respawn', id];
 }
 
 /**
@@ -75,7 +65,7 @@ export function screenText(raw: string, lines = 15): string {
 }
 
 /** What a background session's terminal shows, as text; null when Claude Code cannot say. */
-export function screen(h: Machine, root: RootRef, id: string, lines?: number): string | null {
+export function screen(h: Machine, root: Root, id: string, lines?: number): string | null {
   const r = onRoot(h, root, ['logs', id]);
   return r.code === 0 ? screenText(r.stdout, lines) : null;
 }

@@ -12,9 +12,12 @@ New:
   says so, once `agents service install` was run.
 - `since`, and `agents ls` shows for how long a session has been idle, from an hour on.
 - `harness` names the program that keeps a session.
+- `formerKey` names the conversation a session began with, when `/clear` has given it another.
 
 Put right:
 
+- A background session that was cleared with `/clear` showed its old conversation, under the old key, while
+  it slept.
 - The README said that Claude Code has no way to answer a session that is not in the background. A hook can.
 
 ## 0.3.0

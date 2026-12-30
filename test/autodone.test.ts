@@ -117,18 +117,18 @@ const readJson = (f: string) => JSON.parse(fs.readFileSync(f, 'utf8'));
 
 // --- the snapshot -------------------------------------------------------------------------
 
-test('without autoDoneAfterDays the snapshot marks nothing', (t) => {
+test('without autoDoneAfterDays the snapshot marks nothing', async (t) => {
   const { marks, hostDeps: d } = fixture(t, { autoDoneAfterDays: null });
   const before = markFiles(marks);
-  const r = host.snapshotAll(host.context(d));
+  const r = await host.snapshotAll(host.context(d));
   assert.strictEqual(r.saved, true);
   assert.deepStrictEqual(r.autoDone, { afterDays: null, marked: [], errors: [] });
   assert.deepStrictEqual(markFiles(marks), before);
 });
 
-test('the snapshot marks done only sessions asleep over the limit, never running, held, parked or marked ones', (t) => {
+test('the snapshot marks done only sessions asleep over the limit, never running, held, parked or marked ones', async (t) => {
   const { home, marks, hostDeps: d, calls } = fixture(t, { now: AFTER });
-  const r = host.snapshotAll(host.context(d));
+  const r = await host.snapshotAll(host.context(d));
   assert.strictEqual(r.saved, true);
   assert.deepStrictEqual(
     r.autoDone.marked.map((m) => m.name),
@@ -167,14 +167,14 @@ test('the snapshot marks done only sessions asleep over the limit, never running
     assert.ok(!fs.existsSync(path.join(marks, `${id}.json`)), id);
 });
 
-test('the auto marks are idempotent: the next snapshot marks nothing and rewrites nothing', (t) => {
+test('the auto marks are idempotent: the next snapshot marks nothing and rewrites nothing', async (t) => {
   let now = AFTER;
   const { marks, hostDeps: d } = fixture(t, { now: AFTER });
   d.now = () => now;
-  host.snapshotAll(host.context(d));
+  await host.snapshotAll(host.context(d));
   const first = Object.fromEntries(markFiles(marks).map((f) => [f, fs.readFileSync(path.join(marks, f), 'utf8')]));
   now += 5 * 60000;
-  const r = host.snapshotAll(host.context(d));
+  const r = await host.snapshotAll(host.context(d));
   assert.deepStrictEqual(r.autoDone.marked, []);
   assert.deepStrictEqual(
     Object.fromEntries(markFiles(marks).map((f) => [f, fs.readFileSync(path.join(marks, f), 'utf8')])),
@@ -186,8 +186,8 @@ test('an auto mark shows as done (auto) and is hidden; waking the session ends i
   let now = AFTER;
   const { hostDeps: d } = fixture(t, { now: AFTER });
   d.now = () => now;
-  host.snapshotAll(host.context(d));
-  const by = Object.fromEntries(host.list(host.context(d)).sessions.map((s) => [s.name, s]));
+  await host.snapshotAll(host.context(d));
+  const by = Object.fromEntries((await host.list(host.context(d))).sessions.map((s) => [s.name, s]));
   assert.strictEqual(by['finished-old'].class, 'done');
   assert.strictEqual(by['finished-old'].sleep.mark.auto, true);
   assert.strictEqual(view.statusText(by['finished-old'], now), 'done (auto) 0m ago');
@@ -195,17 +195,17 @@ test('an auto mark shows as done (auto) and is hidden; waking the session ends i
   assert.match(ls.stdout, /finished-old\s+b1000001\s+done \(auto\) 0m ago/);
   await host.handle({ op: 'markWoken', account: 'default', id: 'b1000001' }, d);
   now += 60000;
-  const woken = host.list(host.context(d)).sessions.find((s) => s.name === 'finished-old');
+  const woken = (await host.list(host.context(d))).sessions.find((s) => s.name === 'finished-old');
   assert.strictEqual(woken?.class, 'asleep-says-finished');
   // asleep counts from the waking, so the next snapshot leaves it alone
-  assert.deepStrictEqual(host.snapshotAll(host.context(d)).autoDone.marked, []);
+  assert.deepStrictEqual((await host.snapshotAll(host.context(d))).autoDone.marked, []);
 });
 
-test('an account whose marks cannot be written is reported, and the snapshot is still saved', (t) => {
+test('an account whose marks cannot be written is reported, and the snapshot is still saved', async (t) => {
   const { home, hostDeps: d } = fixture(t, { now: AFTER });
   fs.rmSync(path.join(home, 'state/marks'), { recursive: true });
   write(path.join(home, 'state/marks'), 'in the way');
-  const r = host.snapshotAll(host.context(d));
+  const r = await host.snapshotAll(host.context(d));
   assert.strictEqual(r.saved, true);
   assert.strictEqual(r.autoDone.errors.length, 1);
   assert.strictEqual(r.autoDone.errors[0].account, 'default');

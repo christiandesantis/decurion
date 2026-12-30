@@ -2,27 +2,31 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { setTimeout } from 'node:timers/promises';
 
-import * as harness from '../harness/index.ts';
-import type { Mark, SessionClass } from '../harness/index.ts';
+import { abilities, harnessOf } from '../harness/index.ts';
+import type { Mark, Reason, SessionClass } from '../harness/index.ts';
 import { Failure } from '../util/errors.ts';
 import { isInstalled, partOf } from '../util/parts.ts';
-import { errorText } from '../util/unknown.ts';
 import type { Host } from './context.ts';
-import { backgroundId, resolve } from './find.ts';
+import { backgroundOnly, resolve } from './find.ts';
 import { accountOf, expandHome, roots } from './folders.ts';
-import { abilities, elsewhere } from './list.ts';
+import { rowsOf, withSessions } from './list.ts';
 import type { Answers, Asked, Request, Row } from './protocol.ts';
-import { markWoken, readSnapshot, renameHint, saveMark, sleepFields, snapshotName, type StoredMark } from './state.ts';
+import { markWoken, saveMark, type StoredMark } from './state.ts';
 
 const STOP_WAIT_MIN_MS = 3000; // a session stopping itself waits at least this long
 const STOP_WAIT_MAX_MS = 180000; // and at most this long for its reply to finish
-const VERIFY_WAIT_MS = 10000; // how long --verify looks for the message in the receiver's transcript
+
+const STOPPED: Record<Mark['mark'] | 'stopped-by-hand', { claim: string; why: Reason }> = {
+  parked: { claim: 'parked', why: 'stopped' },
+  done: { claim: 'done', why: 'finished' },
+  'stopped-by-hand': { claim: 'stopped by hand', why: 'stopped' },
+};
 
 /** A session's row as it is once it has been stopped, or marked and stopped. */
-function stoppedRow(h: Host, s: Row, cls: SessionClass, claim: string, mark: Mark | null = null): Row {
-  const at = new Date(h.now()).toISOString();
+function stoppedRow(h: Host, s: Row, cls: keyof typeof STOPPED & SessionClass, mark: Mark | null = null): Row {
+  const since = new Date(h.now()).toISOString();
+  const { claim, why } = STOPPED[cls];
   return {
     ...s,
     running: false,
@@ -30,23 +34,46 @@ function stoppedRow(h: Host, s: Row, cls: SessionClass, claim: string, mark: Mar
     status: null,
     waitingFor: null,
     rc: false,
-    class: cls,
+    class: s.class && cls,
     elsewhere: [],
     can: abilities({ ...s.can, message: false, stop: false, wake: s.can.attach }),
-    sleep: sleepFields({ claim, since: at, cause: 'killed', state: s.state, needs: s.needs, mark }),
-    rest: { state: 'asleep', why: harness.reasonOf({ class: cls, state: s.state }), since: at },
-    since: at,
+    sleep: { claim, since, cause: 'killed', state: s.state, needs: s.needs, mark: mark && markFields(mark) },
+    rest: { state: 'asleep', why, since },
+    since,
   };
 }
 
+function markFields({ mark, at, handoff, note, wokenAt, auto }: Mark): Mark {
+  return { mark, at, handoff, note, wokenAt, auto };
+}
+
+/** What a mark is kept under: the short id, or the conversation where there is none. */
+function markId(s: Row): string {
+  const id = s.id ?? s.sessionId;
+  if (id === null) throw new Failure(`${s.name ?? 'the session'} has no id yet`, 'refused');
+  return id;
+}
+
+/** Whether a session can be stopped; refuses one of a kind that never can. */
+function stops(s: Row, does: string): boolean {
+  if (!s.can.stop) backgroundOnly(s, does);
+  return s.can.stop;
+}
+
 /** Stop a background session (its conversation is kept). */
-export function stop(h: Host, req: Asked['stop']): Answers['stop'] {
-  const t = resolve(h, req.query, req);
-  const id = backgroundId(t.session, 'agents stops');
-  if (!t.session.running) return { ...t, stopped: false, note: 'it was not running' };
-  const failed = harness.stopBackground(h, t.root, id);
+export async function stop(h: Host, req: Asked['stop']): Promise<Answers['stop']> {
+  const t = await resolve(h, req.query, req);
+  if (!stops(t.session, 'agents stops')) return { ...t, stopped: false, note: 'it was not running' };
+  const failed = await end(h, t);
   if (failed) throw new Failure(failed);
-  return { ...t, session: stoppedRow(h, t.session, 'stopped-by-hand', 'stopped by hand'), stopped: true };
+  return { ...t, session: stoppedRow(h, t.session, 'stopped-by-hand'), stopped: true };
+}
+
+/** End what runs for a session; gives why that failed, or null. */
+function end(h: Host, { session, root }: Pick<Answers['resolve'], 'session' | 'root'>): Promise<string | null> {
+  return withSessions(h, accountOf(h, { root }), (all) =>
+    all.stop ? all.stop(session) : 'its harness cannot stop a session',
+  );
 }
 
 /**
@@ -56,10 +83,11 @@ export function stop(h: Host, req: Asked['stop']): Answers['stop'] {
  * stopped by a detached process once its reply has finished (see stopWhenIdle), so the
  * command returns at once and the reply is not cut off.
  */
-export function markAndStop(h: Host, req: Asked['mark']): Answers['mark'] {
-  const t = resolve(h, req.query, req);
+export async function markAndStop(h: Host, req: Asked['mark']): Promise<Answers['mark']> {
+  const t = await resolve(h, req.query, req);
   const s = t.session;
-  const id = backgroundId(s, `agents ${req.mark === 'parked' ? 'park' : 'done'} marks and stops`);
+  const running = stops(s, `agents ${req.mark === 'parked' ? 'park' : 'done'} marks and stops`);
+  const id = markId(s);
   const handoff = req.handoff ? path.resolve(expandHome(h, req.handoff)) : null;
   if (handoff && !fs.existsSync(handoff)) throw new Failure(`no handoff file ${handoff} on this host`, 'not-found');
   const root = accountOf(h, t);
@@ -77,26 +105,26 @@ export function markAndStop(h: Host, req: Asked['mark']): Answers['mark'] {
     wokenAt: null,
   };
   saveMark(h, mark);
-  if (s.running && req.self) {
+  if (running && req.self) {
     // Only a session here can stop itself. A host this was sent to has no file to run again (src/reach/bundle.ts).
     if (!isInstalled()) throw new Failure('a session can stop itself only on its own host', 'refused');
     const job: Request<'stopWhenIdle'> = { op: 'stopWhenIdle', query: id, account: root.account, since: h.now() };
     const packed = Buffer.from(JSON.stringify(job)).toString('base64');
     h.spawnDetached(process.execPath, [partOf('remote.cjs'), packed], {
-      env: harness.rootEnv(h, root),
+      env: h.env,
       cwd: h.home,
     });
     return { ...t, mark, stopped: false, stopsLater: true };
   }
-  const failed = s.running ? harness.stopBackground(h, root, id) : null;
+  const failed = running ? await end(h, t) : null;
   if (failed) throw new Failure(`marked ${req.mark}, but ${failed}`);
   return {
     ...t,
-    session: stoppedRow(h, s, req.mark, req.mark, mark),
+    session: stoppedRow(h, s, req.mark, mark),
     mark,
-    stopped: s.running,
+    stopped: running,
     stopsLater: false,
-    ...(s.running ? {} : { note: 'it was already asleep' }),
+    ...(running ? {} : { note: 'it was already asleep' }),
   };
 }
 
@@ -105,24 +133,12 @@ export function markAndStop(h: Host, req: Asked['mark']): Answers['mark'] {
  * registry entry says idle with a status newer than the request, at most STOP_WAIT_MAX_MS,
  * then `claude stop`. Run by the detached process markAndStop starts; logs to park.log.
  */
-export function stopWhenIdle(h: Host, req: Asked['stopWhenIdle']): Answers['stopWhenIdle'] {
+export async function stopWhenIdle(h: Host, req: Asked['stopWhenIdle']): Promise<Answers['stopWhenIdle']> {
   const root = roots(h).find((r) => r.account === req.account);
   if (!root) throw new Failure(`no account ${req.account} on this host`, 'refused');
   const { since = h.now(), minMs = STOP_WAIT_MIN_MS, maxMs = STOP_WAIT_MAX_MS } = req;
-  const look = (): Answers['stopWhenIdle'] | null => {
-    const now = h.now();
-    const e = harness.registry(root).find((x) => x.id === req.query && h.isLiveNow(x.pid));
-    if (!e) return { stopped: false, why: 'it had already ended' };
-    const idle = e.status === 'idle' && !(e.statusAt !== null && e.statusAt < since);
-    if (!(now >= since + minMs && idle) && now < since + maxMs) return null;
-    const error = harness.stopBackground(h, root, req.query);
-    return { stopped: !error, why: idle ? 'its reply finished' : 'it was still busy at the longest wait', error };
-  };
-  let result = look();
-  while (!result) {
-    h.sleep(1000);
-    result = look();
-  }
+  const result = await withSessions(h, root, (all) => all.stopLater?.(req.query, { since, minMs, maxMs }));
+  if (!result) throw new Failure('its harness cannot stop a session', 'refused');
   try {
     fs.mkdirSync(h.stateDir, { recursive: true });
     fs.appendFileSync(
@@ -133,130 +149,68 @@ export function stopWhenIdle(h: Host, req: Asked['stopWhenIdle']): Answers['stop
   return result;
 }
 
-/**
- * Wake a sleeping background session without attaching: `claude respawn <id>` on its root,
- * which keeps its session id and Remote Control link, then wait for the link as `start` does.
- * A mark on it is noted as woken. A running session is left alone.
- */
-export function wake(h: Host, req: Asked['wake']): Answers['wake'] {
-  const t = resolve(h, req.query, req);
+/** Wake a sleeping session without attaching. A mark on it is noted as woken. A running session is left alone. */
+export async function wake(h: Host, req: Asked['wake']): Promise<Answers['wake']> {
+  const t = await resolve(h, req.query, req);
   const s = t.session;
-  const id = backgroundId(s, 'agents wake respawns');
-  if (!s.running && s.wontOpen) throw new Failure(`refused: ${s.name ?? id} ${s.wontOpen}`, 'refused');
-  const root = accountOf(h, t);
-  if (!s.running) harness.requireLogin(h, root);
-  const before = harness.jobState(root, id);
-  const oldLink = before?.link ?? s.link;
-  if (s.running)
-    return {
-      ...t,
-      woken: false,
-      note: 'it is already running',
-      link: s.link ?? oldLink,
-      oldLink,
-      sameLink: true,
-      sessionId: s.sessionId,
-      sameSession: true,
-      notes: [],
-    };
-  // The respawn names it from its job alone; the last snapshot saw the name it ran under.
-  const lostName = before?.name ? null : snapshotName(readSnapshot(h), root, id);
-  const [bin, ...args] = harness.respawnArgv(h, id);
-  const r = h.exec(bin, args, { env: harness.rootEnv(h, root), cwd: h.home, timeout: 90000 });
-  if (r.code !== 0) throw new Failure(`claude respawn ${id} failed: ${harness.lastLine(r)}`);
-  markWoken(h, root.account, id);
-  const registered = () => harness.registry(root).find((x) => x.id === id && h.isLiveNow(x.pid));
-  let link: string | null = null;
-  let sessionId: string | null = null;
-  // One that never had a link only has to come back; one that had it gets time to reconnect.
-  const until = h.now() + (req.waitMs ?? (oldLink ? harness.RC_LINK_WAIT_MS : harness.SESSION_ID_WAIT_MS));
-  for (;;) {
-    const e = registered();
-    sessionId = e?.sessionId ?? sessionId;
-    link = e?.link ?? link;
-    // It can register under another id for a moment, before it takes up its conversation.
-    const back = sessionId && (!s.sessionId || sessionId === s.sessionId);
-    if ((back && (link || !oldLink)) || h.now() >= until) break;
-    h.sleep(500);
+  const { link, sessionId } = s;
+  if (!s.can.wake) {
+    backgroundOnly(s, 'agents wake respawns');
+    if (!s.running) throw new Failure(`refused: ${s.name ?? s.id} ${s.wontOpen ?? 'cannot be woken'}`, 'refused');
+    const as = { link, oldLink: link, sameLink: true, sessionId, sameSession: true, notes: [] };
+    return { ...t, woken: false, note: 'it is already running', ...as };
   }
-  const notes: string[] = [];
-  if (!link && oldLink) notes.push('no Remote Control link yet; `agents ls` shows it once it connects');
-  if (lostName) notes.push(renameHint(id, null, lostName));
-  const now = sessionId ?? s.sessionId;
-  const row: Row = {
-    ...s,
-    key: now === s.sessionId ? s.key : `${root.account}/${now}`,
-    running: true,
-    status: 'idle',
-    class: 'running',
-    sleep: null,
-    rest: null,
-    since: new Date(h.now()).toISOString(),
-    rc: link !== null,
-    link: link ?? oldLink,
-    sessionId: now,
-    elsewhere: elsewhere(link),
-    can: abilities({ ...s.can, message: !harness.inboxProblem(h, root, registered()), stop: true, wake: false }),
-  };
+  const root = accountOf(h, t);
+  const woken = await withSessions(h, root, (all) => all.wake?.(s, { waitMs: req.waitMs }));
+  if (!woken) throw new Failure('its harness cannot wake a session', 'refused');
+  markWoken(h, root.account, markId(s));
+  const now = woken.session.sessionId;
+  const sameSession = now === sessionId;
+  const [row] = rowsOf(h, root, [woken.session]);
+  const key = sameSession ? s.key : (row?.key ?? null);
   return {
     ...t,
-    session: row,
+    session: { ...woken.session, key, formerKey: s.formerKey },
     woken: true,
-    link,
-    oldLink,
-    sameLink: link === oldLink,
+    link: woken.link,
+    oldLink: woken.oldLink,
+    sameLink: woken.link === woken.oldLink,
     sessionId: now,
-    sameSession: now === s.sessionId,
-    notes,
+    sameSession,
+    notes: woken.notes,
   };
 }
 
-/**
- * Deliver a cross-session message to a live session on this host, as Claude Code's own
- * SendMessage does: one JSON line (the frame the caller built) written to the socket the
- * session's registry entry names, then closed; on Windows that is a named pipe, and a line with
- * its key goes first (see harness.pipeAuth). Refused for a session that is asleep, has no
- * socket, speaks another peer protocol, or is the sender itself. With `verify`, waits a few
- * seconds for the message's id to show up in the session's transcript.
- */
+/** Hand a message to a live session on this host, as another session's words. */
 export async function send(h: Host, req: Asked['send']): Promise<Answers['send']> {
-  const t = resolve(h, req.query, req);
+  const t = await resolve(h, req.query, req);
   const s = t.session;
   const who = `${s.name ?? s.id ?? s.sessionId} (${t.root.account} account)`;
   if (s.found) throw new Failure(`refused: ${who} has ended, so nothing is listening`, 'refused');
   if (!s.running) {
+    const ref = s.id ?? s.sessionId;
     throw new Failure(
-      `refused: ${who} is asleep, so nothing is listening; wake it with agents wake ${s.id} (or agents open ${s.id}), then send again`,
+      `refused: ${who} is asleep, so nothing is listening; wake it with agents wake ${ref} (or agents open ${ref}), then send again`,
       'refused',
     );
   }
-  const root = accountOf(h, t);
-  const reg = harness.registry(root).find((e) => e.pid === s.pid);
-  const problem = harness.inboxProblem(h, root, reg, req.selfSocket);
-  if (problem || !reg?.socket) throw new Failure(`refused: ${who} ${problem}`, 'refused');
-  try {
-    await harness.deliver(h, root, reg, req.frame);
-  } catch (e) {
-    throw new Failure(`could not deliver to ${who} through ${reg.socket}: ${errorText(e)}`);
-  }
-  const transcript = () =>
-    harness.transcriptFile(root, s, s.kind === 'background' ? harness.jobState(root, s.id) : null);
-  return {
-    session: s,
-    root: t.root,
-    socket: reg.socket,
-    msgId: req.frame.msg_id,
-    receiverMode: harness.lastPermissionMode(transcript()),
-    seen: req.verify ? await seen(h, transcript, req.frame.msg_id, req.waitMs) : null,
-  };
+  const asked = { verify: req.verify ?? false, waitMs: req.waitMs };
+  const sent = await withSessions(h, accountOf(h, t), (all) => all.message?.(s, req.message, asked));
+  if (!sent) throw new Failure(`refused: ${who} takes no messages`, 'refused');
+  return { session: s, root: t.root, msgId: req.message.id, ...sent };
 }
 
-/** Whether a message shows up in a conversation before the time is over. */
-async function seen(h: Host, transcript: () => string | null, msgId: string, waitMs = VERIFY_WAIT_MS) {
-  const until = h.now() + waitMs;
-  for (;;) {
-    if (harness.hasMessage(transcript(), msgId)) return true;
-    if (h.now() >= until) return false;
-    await setTimeout(500);
+/** What opens a session in a terminal of this host. Opening a parked or done one wakes it, so its mark stops counting. */
+export async function open(h: Host, req: Asked['open']): Promise<Answers['open']> {
+  const t = await resolve(h, req.query, req);
+  const s = t.session;
+  if (!s.can.attach) {
+    backgroundOnly(s, 'agents open attaches to');
+    throw new Failure(`refused: ${s.name ?? s.id} ${s.wontOpen ?? 'cannot be opened'}`, 'refused');
   }
+  const root = accountOf(h, t);
+  harnessOf(root).require(h);
+  const argv = await withSessions(h, root, (all) => all.attach?.(s, req.say));
+  if (!argv) throw new Failure('its harness cannot open a session', 'refused');
+  return { ...t, argv };
 }

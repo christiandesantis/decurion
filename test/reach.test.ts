@@ -9,7 +9,7 @@ import { ssh } from '../src/reach/ssh.ts';
 import { row, stubSsh, tmpHome, WINDOWS } from './helpers.ts';
 
 const hosts = [{ name: 'devbox', ssh: 'devbox', flag: null, hostnames: [], away: false, reports: null }];
-const root = { account: 'default', dir: '/home/sam/.claude', plain: true };
+const root = { account: 'default', dir: '/home/sam/.claude' };
 
 test('an answer that is not what was asked for is a failure, and never half a session', async () => {
   const ask = async (answer: unknown) => {

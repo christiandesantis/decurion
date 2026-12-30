@@ -105,6 +105,7 @@ export function sessionOf(host: string, s: Row): out.Session {
     harness: s.harness,
     rest: s.rest && { state: s.rest.state, why: s.rest.why, since: s.rest.since },
     since: s.since,
+    formerKey: s.formerKey && `${host}/${s.formerKey}`,
   };
 }
 
@@ -167,13 +168,15 @@ function checkedHost(h: Checked): out.CheckedHost {
   const none = { harness: null, accounts: [], config: null, state: null };
   if (!h.ok) return { host: h.host, ok: h.ready, error: h.error, ...none };
   if ('reportedAt' in h.result) return { host: h.host, ok: h.ready, error: null, ...none };
-  const { harness, accounts, config, state } = h.result;
-  const { name, program, version, minimum } = harness;
+  const { harnesses, accounts, config, state } = h.result;
+  const [usual] = harnesses; // it always comes first
   return {
     host: h.host,
     ok: h.ready,
     error: null,
-    harness: { name, program, version, minimum },
+    harness: usual
+      ? { name: usual.name, program: usual.program, version: usual.version, minimum: usual.minimum }
+      : null,
     accounts: accounts.map(({ account, dir, signedIn }) => ({ account, dir, signedIn })),
     config,
     state,

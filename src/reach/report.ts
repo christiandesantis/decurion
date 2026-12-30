@@ -3,9 +3,8 @@
 import fs from 'node:fs';
 
 import { matching } from '../host/find.ts';
-import { abilities, elsewhere } from '../host/list.ts';
 import type { Answers, FarOp, Request, Row } from '../host/protocol.ts';
-import { CLASSES, HARNESSES, MARKS, ORIGINS, REASONS } from '../harness/index.ts';
+import { abilities, CLASSES, elsewhere, HARNESSES, MARKS, ORIGINS, REASONS } from '../harness/index.ts';
 import type { Elsewhere, JobFields, Mark, Rest, Said, Sleep, Subagent } from '../harness/index.ts';
 import {
   count,
@@ -124,6 +123,7 @@ function reportedRow(s: Fields, account: string, here: string): Row {
     sleep: sleepIn(s.sleep),
     rest: restIn(s.rest),
     since: text(s.since),
+    formerKey: null,
     found: s.found === true,
     wontOpen: null,
     elsewhere: elsewhereIn(s.elsewhere),
@@ -166,7 +166,7 @@ const FROM_REPORT: { [O in FarOp]?: (report: Report, req: Request<O>) => Answers
     // Nobody runs anything on that account from here, so its folder does not matter.
     return {
       by,
-      matches: hits.map((session) => ({ session, root: { account: session.account, dir: '', plain: true } })),
+      matches: hits.map((session) => ({ session, root: { account: session.account, dir: '' } })),
     };
   },
 };

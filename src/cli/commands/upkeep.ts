@@ -3,7 +3,7 @@
 import dns from 'node:dns';
 import { setTimeout } from 'node:timers/promises';
 
-import * as harness from '../../harness/index.ts';
+import { harnessOf, USUAL } from '../../harness/index.ts';
 import { readJson } from '../../util/files.ts';
 import { fields, text } from '../../util/unknown.ts';
 import { partOf } from '../../util/parts.ts';
@@ -66,7 +66,7 @@ async function waitForNetwork(deps: Deps, limitMs = NETWORK_WAIT_MS): Promise<bo
   const until = Date.now() + limitMs;
   for (;;) {
     try {
-      await lookup(harness.NETWORK_NAME);
+      await lookup(harnessOf({ harness: USUAL }).site);
       return true;
     } catch {
       if (Date.now() >= until) return false;
@@ -83,7 +83,10 @@ export async function boot(parsed: CommandLine, deps: Deps): Promise<number> {
 }
 
 export function showVersion({ opts }: Pick<CommandLine, 'opts'>): number {
-  const answer: VersionAnswer = json.answer({ version: VERSION, minimumClaudeCode: harness.MIN_CLAUDE });
+  const answer: VersionAnswer = json.answer({
+    version: VERSION,
+    minimumClaudeCode: harnessOf({ harness: 'claude' }).minimum,
+  });
   emit(opts, VERSION, answer);
   return 0;
 }

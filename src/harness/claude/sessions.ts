@@ -9,8 +9,8 @@ import { Failure } from '../../util/errors.ts';
 import { namesIn, readJson } from '../../util/files.ts';
 import { toMs } from '../../util/text.ts';
 import { count, fields, isFields, text, tryJson } from '../../util/unknown.ts';
-import type { Machine } from '../machine.ts';
-import type { JobFields, JobState, Listed, Origin, Registered, RootRef } from '../types.ts';
+import type { Machine } from '../contract.ts';
+import type { JobFields, JobState, Listed, Origin, Registered, Root, RootRef } from '../types.ts';
 import { lastLine, onRoot } from './program.ts';
 
 // By the `entrypoint` of a process, whose values Claude Code documents for its telemetry. What a
@@ -40,7 +40,7 @@ export function originOf(entrypoint: string | null, byApp: boolean): Origin {
  * without it Claude Code leaves out a sleeping session whose state is `done`, which is the one
  * that claims it finished.
  */
-export function listed(h: Machine, root: RootRef): Listed[] {
+export function listed(h: Machine, root: Root): Listed[] {
   const r = onRoot(h, root, ['agents', '--json', '--all'], { timeout: 30000 });
   if (r.code !== 0) throw new Failure(`claude agents --json failed on the ${root.account} account: ${lastLine(r)}`);
   const entries = tryJson(r.stdout);
@@ -118,6 +118,7 @@ export function jobIn(st: unknown): JobState | null {
     updatedAt: text(st.updatedAt),
     result: text(fields(st.output).result),
     sessionId: text(st.sessionId),
+    resumes: text(st.resumeSessionId),
     name: text(st.name),
     cwd: text(st.cwd),
     link: rcLink(text(st.bridgeSessionId)),

@@ -24,7 +24,7 @@ removed, renamed or given another meaning raises the number.
 | Key | |
 |---|---|
 | `host`, `account` | where it is |
-| `key` | what names this session and no other: host, account and conversation, as `devbox/work/1c9e04ab-...`. Every command takes it. When a conversation is open twice, the second has its pid at the end, after a `+`. Null for the moment a new session has no conversation yet. The host is the name this machine has for it |
+| `key` | what names this session and no other: host, account and conversation, as `devbox/work/1c9e04ab-...`. Every command takes it. When a conversation is open twice, the second has its pid at the end, after a `+`. Null for the moment a new session has no conversation yet. The host is the name this machine has for it. Sleeping, waking and stopping do not change it |
 | `origin` | [where it comes from](commands.md#where-a-session-comes-from): `background`, `terminal`, `desktop`, `editor`, `script`, `cloud` or `unknown` |
 | `can` | what can be done with it from here: see [below](#what-can-be-done-with-it) |
 | `elsewhere` | where else it can be reached: a list of `where` (`remote-control`) and `link`, empty while there is none |
@@ -44,6 +44,7 @@ removed, renamed or given another meaning raises the number.
 | `harness` | the program that keeps it: `claude` |
 | `rest` | null while something runs for it, or `state` (`asleep`: its harness brings it back; `ended`: only the conversation is left), `why` and `since`: see [Why nothing runs](#why-nothing-runs) |
 | `since` | since when it does what `activity` says, or null when that is not known |
+| `formerKey` | the key it had when it began, when its conversation is another now: `/clear` in its terminal starts one. Null for most. A background session keeps its `id` all its life, so host, account and `id` together find it again too |
 | `heldElsewhere` | its background process has ended, but the conversation is open in a terminal |
 | `lastMessage` | null unless asked for: `at`, `text` (at most 1000 characters), `truncated` |
 | `subagents` | null unless asked for: a list of `id`, `parent`, `parentKind` (`session` or `subagent`), `type`, `description`, `model`, `state` (`running` or `finished`), `startedAt`, `updatedAt` |

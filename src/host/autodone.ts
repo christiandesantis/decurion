@@ -1,13 +1,13 @@
 /** Marking a session done that has slept past the limit of the config, `autoDoneAfterDays`. */
 
-import * as harness from '../harness/index.ts';
 import type { Root, SessionClass, Sleep } from '../harness/index.ts';
 import { toMs } from '../util/text.ts';
 import { errorText } from '../util/unknown.ts';
 import type { Host } from './context.ts';
 import { roots } from './folders.ts';
+import { withSessions } from './list.ts';
 import type { AutoDone } from './protocol.ts';
-import { liveIds, readMark, safeLifecycle, saveMark, sleepFields, unfinished } from './state.ts';
+import { saveMark, unfinished } from './state.ts';
 
 const DAY_MS = 86400000;
 
@@ -30,42 +30,29 @@ export function autoDoneDue(
 }
 
 /**
- * One account's sessions that are due now, read from the job folders, the supervisor's
- * lifecycle record and the registry (no `claude` call), then marked done with `auto: true`.
- * A live process on the session, or a mark that holds, leaves it alone. A lapsed mark's handoff
- * is kept in the new one.
+ * One account's sessions that are due now, as the harness knows them without being asked anew, marked done
+ * with `auto: true`. A lapsed mark's handoff is kept in the new one.
  */
-function autoMarkRoot(h: Host, root: Root, afterDays: number): AutoDone['marked'] {
-  const live = liveIds(h, root);
-  const events = safeLifecycle(h, root).sessions;
+async function autoMarkRoot(h: Host, root: Root, afterDays: number): Promise<AutoDone['marked']> {
   const now = h.now();
   const marked: AutoDone['marked'] = [];
-  for (const id of harness.jobIds(root)) {
-    if (live.has(id)) continue;
-    const st = harness.jobState(root, id);
-    if (!st || (st.sessionId && live.has(st.sessionId))) continue;
-    const prev = readMark(h, root.account, id);
-    const c = harness.classify(
-      { kind: 'background', running: false, state: st.state },
-      { ev: events[id], st, mark: prev },
-    );
-    if (!autoDoneDue({ kind: 'background', running: false, class: c.class, sleep: sleepFields(c) }, afterDays, now))
-      continue;
-    const mark = {
-      mark: 'done' as const,
+  for (const s of (await withSessions(h, root, (all) => all.dormant?.())) ?? []) {
+    const { id, sessionId, name, cwd, since } = s;
+    if (!autoDoneDue({ kind: 'background', running: false, class: s.class, sleep: s }, afterDays, now)) continue;
+    saveMark(h, {
+      mark: 'done',
       at: new Date(now).toISOString(),
       id,
-      sessionId: st.sessionId,
-      name: st.name,
+      sessionId,
+      name,
       account: root.account,
-      cwd: st.cwd,
-      handoff: prev?.handoff ?? null,
+      cwd,
+      handoff: s.mark?.handoff ?? null,
       note: `auto: asleep over ${afterDays} days`,
       auto: true,
       wokenAt: null,
-    };
-    saveMark(h, mark);
-    marked.push({ account: root.account, id, name: mark.name, class: c.class, since: c.since });
+    });
+    marked.push({ account: root.account, id, name, class: s.class, since });
   }
   return marked;
 }
@@ -75,12 +62,12 @@ function autoMarkRoot(h: Host, root: Root, afterDays: number): AutoDone['marked'
  * background session on every account that has slept past it. Never throws; an account that
  * fails is reported.
  */
-export function autoMarkDone(h: Host): AutoDone {
+export async function autoMarkDone(h: Host): Promise<AutoDone> {
   const res: AutoDone = { afterDays: h.config.autoDoneAfterDays, marked: [], errors: [] };
   if (!res.afterDays) return res;
   for (const root of roots(h)) {
     try {
-      res.marked.push(...autoMarkRoot(h, root, res.afterDays));
+      res.marked.push(...(await autoMarkRoot(h, root, res.afterDays)));
     } catch (e) {
       res.errors.push({ account: root.account, error: errorText(e) });
     }

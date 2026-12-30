@@ -205,12 +205,11 @@ export function checkView(hosts: readonly Checked[], now = Date.now()): string {
         ];
       if ('reportedAt' in h.result)
         return [line(h.host, `only reports, last ${ago(now - Date.parse(h.result.reportedAt))} ago`)];
-      const { harness, accounts, config } = h.result;
+      const { harnesses, accounts, config } = h.result;
+      const [first, ...others] = harnesses.map((x) => `${x.name} ${x.version || '(version unknown)'} at ${x.program}`);
       return [
-        line(
-          h.host,
-          `${h.ready ? 'ok' : 'not ready'}  ${harness.name} ${harness.version || '(version unknown)'} at ${harness.program}${config ? `, config ${config}` : ''}`,
-        ),
+        line(h.host, `${h.ready ? 'ok' : 'not ready'}  ${first ?? ''}${config ? `, config ${config}` : ''}`),
+        ...others.map((x) => line('', x)),
         ...accounts.map((a) =>
           line(
             '',

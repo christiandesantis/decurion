@@ -5,19 +5,18 @@
 
 import os from 'node:os';
 
-import * as harness from '../harness/index.ts';
-import type { Machine } from '../harness/index.ts';
+import path from 'node:path';
+
+import { findPrograms, liveCheck, type Machine } from '../harness/index.ts';
 import { sleep } from '../util/files.ts';
 import { runProgram, spawnDetached } from '../util/programs.ts';
-import { checkConfig, loadConfig, statePath, type Config } from './config.ts';
+import { checkConfig, DEFAULT_ACCOUNT, loadConfig, statePath, type Config } from './config.ts';
 
 export interface Host extends Machine {
   readonly config: Config;
   readonly stateDir: string;
-  readonly isLiveNow: (pid: number | null) => boolean;
-  readonly now: () => number;
+  readonly stateName: (account: string) => string; // what an account is called in there
   readonly uptime: () => number; // seconds
-  readonly sleep: (ms: number) => void;
   readonly spawnDetached: typeof spawnDetached;
   readonly uid: number; // the user, as launchd and loginctl want it
   readonly only: readonly string[] | null; // the accounts it knows of, for one who may see no other; null for all
@@ -37,17 +36,22 @@ export function context(deps: HostDeps = {}): Host {
   const env = deps.env ?? process.env;
   const exec = deps.exec ?? runProgram;
   const config = deps.config ? checkConfig(deps.config, home) : loadConfig(home, env, platform);
+  const stateDir = statePath(home, env, platform);
+  // The usual account keeps its own name there when the config calls it something else, so that its marks stay.
+  const stateName = (account: string) => (account === config.defaultAccount ? DEFAULT_ACCOUNT : account);
   return {
     home,
     platform,
     env,
     exec,
     config,
-    program: harness.findProgram(home, env, platform, config.claude),
-    stateDir: statePath(home, env, platform),
-    isLive: deps.isLive ?? harness.liveCheck(platform, exec, env),
+    programs: findPrograms(home, env, platform, config),
+    stateDir,
+    stateName,
+    recordFile: (kind, account) => path.join(stateDir, kind, `${stateName(account)}.json`),
+    isLive: deps.isLive ?? liveCheck(platform, exec, env),
     // Except on Linux, the check caches one process table; waiting for a process to end needs a fresh look each time.
-    isLiveNow: deps.isLive ?? ((pid) => harness.liveCheck(platform, exec, env)(pid)),
+    isLiveNow: deps.isLive ?? ((pid) => liveCheck(platform, exec, env)(pid)),
     now: deps.now ?? Date.now,
     uptime: deps.uptime ?? os.uptime,
     sleep: deps.sleep ?? sleep,

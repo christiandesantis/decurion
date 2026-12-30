@@ -15,9 +15,9 @@ it.
 | `src/output` | what they get back | `json` picks every key by name, `text` is for people, `watch` compares one list with the next |
 | `src/service` | what brings sessions back after a reboot | `systemd`, `launchd` |
 | `src/reach` | a request to a machine: this one directly, another over ssh, or from the list it sent | `index`, `ssh`, `bundle`, `report` |
-| `src/link` | one machine asking another without ssh: not in use yet, see [below](#the-link) | `worker` answers, `watchers` tells of changes, `view` hides what was said, `client` asks, `calls` is what both know |
+| `src/link` | one machine asking another without ssh: not in use yet, see [below](#the-link) | `worker` answers, `watchers` tells of changes, `view` names what is shown to who may not read, `client` asks, `calls` is what both know |
 | `src/host` | answering a request on the machine it is about | `index` takes it, `context` is this machine, `config`, `folders` (which folder, which account), `list`, `find`, `start`, `steer`, `read`, `reboot`, `autodone`, `check`, and `state`, which holds what Decurion itself remembers |
-| `src/harness` | all that is known of the harness | `claude/`: `program`, `accounts`, `sessions`, `control`, `transcripts`, `turns`, `supervisor` (its log), `inbox` (messages), `on-account` (Windows only) |
+| `src/harness` | all that is known of the harness | `contract` is what one has to answer, `types` and `can` its words, and in `claude/` are `index` (the answers), `program`, `accounts`, `sessions`, `list`, `act` (start, stop, wake, message), `control` (its commands), `transcripts`, `turns`, `supervisor` and `lifecycle` (its log, and what we keep of it), `revive` (after a reboot), `inbox`, `on-account` (Windows only) |
 | `src/gate` | who may ask this machine for what; knows nothing of sessions | `gate` decides, `envelope` signs, `keys`, `peers`, `calls` (which right each needs), `worker` (the way there), `lines`, `listen`, `log` |
 | `src/util` | files, programs, text, errors; knows nothing of all this | |
 
@@ -66,20 +66,26 @@ own state folder.
 
 ### A second harness
 
-There is no interface for one, on purpose, until there is one: it would be a guess. What the rest
-calls today is what `src/harness/claude/index.ts` gives, and this is what another would have to answer:
+Everything else knows a harness only through `src/harness/contract.ts`, which has two parts:
 
-| For | It has to know |
+| | What it is |
 |---|---|
-| `check`, and before anything else | its program, its version, whether an account is signed in, what signs in |
-| accounts | where an account keeps its files, how to run the program on it, which folders are trusted |
-| the list | its sessions, which have a process, where each was started, what each waits for |
-| why one sleeps | when and how each last ended |
-| `new`, `stop`, `wake`, `open`, `peek` | how to start a session that outlives the command, end it, start it again, and open it in a terminal |
-| `summary`, `search`, `read` | where a conversation is kept, and its turns |
-| `send` | how a session takes a message that is marked as another session's |
+| `Harness` | the program: its name, version, accounts, whether somebody is signed in, which folders are trusted, and the session that a command runs in |
+| `Sessions` | the sessions of one account, for as long as one command takes: list, read and start, and a call for each thing that can be done with one |
 
-What it cannot do, it says in `can`.
+- **An account belongs to one harness.** Its name is unique on a host, so `key` needs no other part.
+- **`can` is made by the harness,** beside the calls it promises. The commands look at `can` and at nothing
+  else. What a harness never can has no function, and there are no functions that only refuse.
+- **Every call may take its time.** Claude Code answers from files and commands at once; another harness
+  may have to be connected to, which is why sessions are opened and closed.
+- **A message is words and a sender,** and a session is opened with an argv that the machine it is on has
+  made. How either looks to the harness, nobody else knows.
+- **What only one harness has stays its own.** `class`, `job`, `sleep` and the short `id` are Claude Code's
+  background sessions, and empty for all others. `rest`, `since`, `origin` and `can` are for everybody.
+
+To add one: its id in `HARNESSES`, a folder that exports a `Harness`, and its line in
+`src/harness/index.ts`. `ci/contract.ts` then tries what it promises, with its real program and a stand-in for
+its API. The marks, the keys, the restart of the machine, the link and the output need no change.
 
 ## The link
 
@@ -103,8 +109,8 @@ to a group that both are in, and the worker is started with `--shared`. `ci/two-
 - **A call is good once:** for one minute by the gate's clock, and only for that run of the gate. A caller
   that does not know the time and the run is told them, signed, and asks again.
 - **Rights** are given for each peer: `list` (that a session is there, its name, state and folder), `read`
-  (whatever was said) and `message`. None holds another. What Claude or a person wrote is taken out of a
-  list for who may not read. A peer can be limited to accounts; it is not told of others.
+  (whatever was said) and `message`. None holds another. Who may not read gets only what `view` names, so
+  something new in a row reaches nobody by accident. A peer can be limited to accounts; it is not told of others.
 - **Nothing starts or steers,** and a call that is not known needs a right that nobody has. The worker has a
   list of its own and looks at the right again.
 - **What goes over it** is the call, the key of a session and what it can: nothing of how Claude Code does
@@ -150,7 +156,12 @@ session with no log line shows as asleep with `no record`, for example.
 A session has a `key`, an `origin` and `can` ([docs/json.md](docs/json.md#a-session)). What can be done
 with one is never worked out from its origin, which is there for a person to read.
 
-**Key.** The conversation's id is unique, but one conversation can be on two accounts or hosts, when
+**Key.** It names the conversation. A `/clear` in the terminal of a background session starts another one
+(seen), so the key changes, and `formerKey` names the one it began with. While such a session sleeps, Claude
+Code's list names the old conversation; the one it goes on with is `resumeSessionId` in its job, and that is
+what counts here. Waking, stopping and a restart keep the conversation (seen).
+
+The conversation's id is unique, but one conversation can be on two accounts or hosts, when
 its transcript was copied, and open twice, which Claude Code allows. The background session has the
 plain key, or else the process that came first; another process on the same conversation has its pid
 added. So a program can hold sessions by key without losing one, and a command reaches the one
