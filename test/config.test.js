@@ -19,7 +19,7 @@ test('no config file means the defaults: one account, this machine, nothing swit
 test('a full config is read, with ~ as the home folder', () => {
   assert.deepStrictEqual(check({
     remoteControl: true,
-    claude: '~/bin/claude-behind-a-proxy',
+    claude: '~/bin/my-claude',
     projectsRoot: '~/code',
     defaultFolder: '~/scratch',
     defaultAccount: 'mine',
@@ -28,7 +28,7 @@ test('a full config is read, with ~ as the home folder', () => {
     autoDoneAfterDays: 30,
   }), {
     remoteControl: true,
-    claude: path.resolve('/home/sam/bin/claude-behind-a-proxy'),
+    claude: path.resolve('/home/sam/bin/my-claude'),
     projectsRoot: path.resolve('/home/sam/code'),
     defaultFolder: path.resolve('/home/sam/scratch'),
     defaultAccount: 'mine',

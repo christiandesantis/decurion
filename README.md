@@ -1,8 +1,9 @@
 # session-herd
 
-`agents`, one command for your Claude Code background sessions: see what each one is doing or
-waiting for, start new ones, read and message them, put them aside and pick them up again. Every
-command also prints JSON, so other programs can build on it.
+`agents`, one command for your Claude Code sessions: see what each one is doing or waiting for,
+start new ones in the background, read and message them, put them aside and pick them up again. It
+lists those of a terminal, an editor or the Claude Desktop app too, and says what can be done with
+each. Every command also prints JSON, so other programs can build on it.
 
 ```
 $ agents ls
@@ -39,8 +40,8 @@ On Windows, in PowerShell (this one does not need git):
 irm https://raw.githubusercontent.com/christiandesantis/session-herd/main/install.ps1 | iex
 ```
 
-Run any of them again to update. `npm uninstall -g session-herd` removes it; if you installed the
-systemd units, run `agents service uninstall` first.
+Run any of them again to update. `npm uninstall -g session-herd` removes it; if you ran
+`agents service install`, run `agents service uninstall` first.
 
 To let Claude Code use the command itself, copy the skill:
 
@@ -77,14 +78,15 @@ there and answer Claude Code's question.
 ## Commands
 
 A session is named by its name, part of its name, or its id. A name that means two sessions is
-refused with both listed.
+refused with both listed. Programs use its `key`, which only ever means one: see
+[A session](#a-session).
 
 | Command | What it does |
 |---|---|
 | `agents` | Opens Claude Code's own agent view |
-| `agents ls` | Every session, on every account and host. Sleeping ones that may have work left come first; ones marked done show with `--all`. `--unfinished` lists only the first kind |
+| `agents ls` | Every session, on every account and host. Sleeping ones that may have work left come first; ones marked done show with `--all`. `--unfinished` lists only the first kind, `--origin desktop` only one [origin](#where-a-session-comes-from), `--ended` also sessions that [have ended](#where-a-session-comes-from) |
 | `agents watch` | One JSON line for each change, until you stop it. See [Following changes](#following-changes) |
-| `agents new [prompt]` | Starts a background session in this folder. `--path DIR` or `--project NAME` starts it elsewhere; also `--name`, `--worktree`, `--model`, `--effort`, `--remote-control`. A prompt that starts with a dash goes after `--` |
+| `agents new [prompt]` | Starts a background session in this folder, or in `defaultFolder` of the config when this is the home folder. `--path DIR` or `--project NAME` starts it elsewhere; also `--name`, `--worktree`, `--model`, `--effort`, `--remote-control`. A prompt that starts with a dash goes after `--` |
 | `agents new --from NAME [prompt]` | A fresh session in the folder of a parked one, told to read its handoff first |
 | `agents trust` | Opens Claude Code in a folder it does not trust yet, so you can answer its question. Takes `--path` or `--project`. It never answers for you |
 | `agents open [name]` | Attaches in this terminal, waking a sleeping session. Without a name you pick from a list. `--print` prints the command instead |
@@ -97,7 +99,7 @@ refused with both listed.
 | `agents park NAME` | Marks it as having work left for later, and stops it. `--note TEXT`, `--handoff FILE` |
 | `agents done NAME` | Marks it done and stops it |
 | `agents wake NAME` | Restarts a sleeping session without attaching |
-| `agents service install` | Brings sessions back after a reboot (Linux with systemd). Also `uninstall` and `status` |
+| `agents service install` | Brings sessions back after a reboot (Linux with systemd, macOS). Also `uninstall` and `status` |
 | `agents snapshot`, `agents boot` | What that service runs |
 | `agents version`, `agents help` | |
 
@@ -108,6 +110,26 @@ stops itself once its reply has finished.
 A **turn** is a message that came into the conversation from outside (your prompt, another
 session's message, a notification, a slash command) and everything up to the next one. Turns count
 from 1.
+
+### Where a session comes from
+
+| Origin | What it is | What `agents` can do with it |
+|---|---|---|
+| `background` | `agents new`, `claude --bg`, agent view | everything |
+| `terminal` | `claude` in a terminal | read, message |
+| `desktop` | the Code tab of the Claude Desktop app, also over SSH from another computer | read, message |
+| `editor` | the VS Code extension | read, message |
+| `script` | `claude -p`, or a program built on the Agent SDK | read, message |
+| `cloud` | Claude Code on the web, when `agents` runs in there | read, message |
+| `unknown` | Claude Code said nothing, or something new. Also what a session of the Desktop app runs in its shell | read, message |
+
+Only a background session can be answered, opened, stopped or woken from outside. The others belong
+to the program they run in: go there, or use their Remote Control link when they have one. Cloud
+sessions are not listed from your own machine, because Claude Code has no list of them for programs.
+
+Claude Code lists a session of these other kinds only while it runs. `agents ls --ended` also looks
+through the transcripts on the disk for conversations that no session has any more. Those are marked
+as found, and can be read by their key or whole id. A name does not find them.
 
 ### Why sessions sleep
 
@@ -128,12 +150,14 @@ runs with permission prompts bypassed. To speak as yourself, `agents open` the s
 agents service install
 ```
 
-writes three systemd user units: a timer that records every 5 minutes which sessions run, and a
-service that restarts, at the next boot, the ones the reboot stopped. Sessions you stopped, parked
+writes what records every 5 minutes which sessions run, and what restarts, after the next boot, the
+ones the reboot stopped. On Linux these are systemd user units. Sessions you stopped, parked
 or marked done stay as they are. Without `loginctl enable-linger` your user services start when you
-log in rather than at boot; the command tells you. Run it again after moving Node or this package.
+log in rather than at boot; the command tells you. On macOS they are two launch agents in
+`~/Library/LaunchAgents`, which start when you sign in on the Mac's own screen; signed in only over
+ssh, you get an error that says so. Run it again after moving Node or this package.
 
-On macOS and Windows `agents service install` is refused. Have your own scheduler run `agents boot`
+On Windows `agents service install` is refused. Have your own scheduler run `agents boot`
 at login and `agents snapshot` every 5 minutes.
 
 ## Configuration
@@ -146,12 +170,17 @@ Optional, and everything in it is off by default. The file is
 ```json
 {
   "remoteControl": true,
+  "claude": "~/bin/my-claude",
   "projectsRoot": "~/code",
+  "defaultFolder": "~/scratch",
+  "defaultAccount": "mine",
   "accounts": [
     { "name": "work", "configDir": "~/.claude-work", "folders": ["~/client"] }
   ],
   "hosts": [
-    { "name": "devbox", "ssh": "me@devbox.example", "flag": "d" }
+    { "name": "devbox", "ssh": "me@devbox.example", "flag": "d" },
+    { "name": "travelbook", "away": true },
+    { "name": "tablet", "reports": "~/reports/tablet.json" }
   ],
   "autoDoneAfterDays": 30
 }
@@ -160,15 +189,28 @@ Optional, and everything in it is off by default. The file is
 | Key | Default | What it does |
 |---|---|---|
 | `remoteControl` | `false` | Starts every session with Claude Code's Remote Control, so you can reach it from the Claude apps. It needs a claude.ai subscription login. `new --no-remote-control` leaves it out once |
+| `claude` | the first on `PATH` | The `claude` to run, such as a script of yours that starts it. `AGENTS_CLAUDE_BIN` goes before it, but no variable of yours reaches another host over ssh, and its config file does |
 | `projectsRoot` | your home folder | Where `--project NAME` looks: a git checkout `NAME` in it, or a folder `NAME` one level further down |
-| `accounts` | none | More Claude Code config folders, each signed in to its own account (`CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`). Sessions in an account's `folders` start on it; `--account` overrides that. Your usual one is `default` |
-| `hosts` | none | Other machines, over ssh. `ssh` is the destination (default: the name), `flag` a letter so `-d` means `--host devbox`, `hostnames` what the machine calls itself when that is not its name |
+| `defaultFolder` | none | Where `new` starts when you name no folder and are in your home folder, which can hold no session, or ask another host. A folder you are in is never exchanged for it. It has to be trusted like any other |
+| `defaultAccount` | `default` | What your usual account is called, in place of `default` |
+| `accounts` | none | More Claude Code config folders, each signed in to its own account (`CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`). Sessions in an account's `folders` start on it; `--account` overrides that. Your usual one is not listed here |
+| `hosts` | none | Other machines, over ssh. `ssh` is the destination (default: the name), `flag` a letter so `-d` means `--host devbox`, `hostnames` what the machine calls itself when that is not its name. `away` and `reports` are for [hosts you cannot always reach](#hosts-you-cannot-always-reach) |
 | `autoDoneAfterDays` | off | `agents snapshot` marks sessions done that have slept this many days, never a parked one |
 
 Another host needs Linux or macOS, Node, a signed-in Claude Code, and ssh that logs in without a
 password prompt. It does not need this package, and it reads its own config file for its accounts.
 Commands ask every host at once; one that does not answer is listed as unreachable and fails
 nothing. A Windows machine can ask other hosts, but cannot be one of them.
+
+### Hosts you cannot always reach
+
+`"away": true` is for a machine that is often switched off or on the road. It is asked like the
+others, but when it does not answer it is listed as `away` rather than as a fault, for programs too.
+
+`"reports"` is for a machine you cannot connect to, or not from here. It names a file with what
+`agents ls --all --json --host <its own name>` printed there; how the file gets here is up to you,
+such as `scp` from a timer. Its sessions are listed as they were then, with the time of the report.
+Nothing else works with them, but their Remote Control links do.
 
 Environment: `AGENTS_CONFIG`, `AGENTS_STATE_DIR` (default `~/.local/state/session-herd`, on Windows
 `%LOCALAPPDATA%\session-herd`), `AGENTS_CLAUDE_BIN` (the `claude` to run), `AGENTS_HOST` (this
@@ -200,23 +242,54 @@ removed, renamed or given another meaning raises the number.
 | Key | |
 |---|---|
 | `host`, `account` | where it is |
-| `id` | the short id commands take; null for a session open in a terminal |
+| `key` | what names this session and no other: host, account and conversation, as `devbox/work/1c9e04ab-...`. Every command takes it. When a conversation is open twice, the second has its pid at the end, after a `+`. Null for the moment a new session has no conversation yet. The host is the name this machine has for it |
+| `origin` | [where it comes from](#where-a-session-comes-from): `background`, `terminal`, `desktop`, `editor`, `script`, `cloud` or `unknown` |
+| `can` | what can be done with it from here: see [below](#what-can-be-done-with-it) |
+| `elsewhere` | where else it can be reached: a list of `where` (`remote-control`) and `link`, empty while there is none |
+| `found` | true for a conversation `--ended` found, which Claude Code does not list; it has no `id` |
+| `id` | the short id commands take; null for any but a background session. Two accounts or hosts can have the same |
 | `sessionId`, `name` | the conversation's id, and its name |
-| `kind` | `background` or `interactive` (open in a terminal) |
+| `kind` | `background`, or `interactive` for every other, as Claude Code reports it. `origin` tells more |
 | `activity` | `working`, `waiting` (it needs a person), `idle` or `asleep` (no process) |
 | `needs` | what it needs from a person, in words, or null |
 | `running`, `pid` | whether it has a process, and which |
 | `status`, `state`, `waitingFor` | as `claude agents --json` reports them |
 | `cwd`, `startedAt` | its folder, and when it started, in Unix milliseconds |
-| `rc`, `link` | whether Remote Control is connected, and its claude.ai address |
+| `rc`, `link` | whether Remote Control is connected, and its claude.ai address, also the one it had before it went to sleep |
 | `job` | null, or `state`, `tempo`, `detail` (its one-line status), `needs`, `suggestedReply`, `intent` (what it was asked), `updatedAt`, `result` |
 | `class` | `running`, `parked`, `done`, `asleep-says-finished`, `asleep-waiting-for-you`, `asleep-stuck`, `interrupted`, `stopped-by-hand` or `asleep-other`; null for an interactive one |
-| `sleep` | null unless asleep: `claim` (the class in words), `since`, `cause`, `state`, `needs`, and `mark`: null, or `mark` (`parked` or `done`), `at`, `handoff`, `note`, `wokenAt`, `auto` |
+| `sleep` | null unless asleep: `claim` (the class in words, or `ended`), `since`, `cause`, `state`, `needs`, and `mark`: null, or `mark` (`parked` or `done`), `at`, `handoff`, `note`, `wokenAt`, `auto` |
 | `heldElsewhere` | its background process has ended, but the conversation is open in a terminal |
 | `lastMessage` | null unless asked for: `at`, `text` (at most 1000 characters), `truncated` |
 | `subagents` | null unless asked for: a list of `id`, `parent`, `parentKind` (`session` or `subagent`), `type`, `description`, `model`, `state` (`running` or `finished`), `startedAt`, `updatedAt` |
 
 Times are ISO 8601 except `startedAt` of a session.
+
+### What can be done with it
+
+`can` is the part to build on. Show what is true in it, offer `elsewhere` for the rest, and do not
+decide by `origin` or `kind`. A command is never refused for what a session is when `can` says true.
+It can still fail for another reason: an account that is not signed in, a host that went away.
+
+| Key | True when | Command |
+|---|---|---|
+| `read` | its conversation is on that host's disk | `summary`, `search`, `read` |
+| `message` | it has an inbox that takes messages. They arrive as another session's words, and its own settings may hold them for a person or drop them | `send` |
+| `attach` | it can be opened in a terminal | `open` |
+| `prompt` | a person can speak in it. Only in the terminal that `open` gives: nothing sent through a pipe counts as theirs | typing there |
+| `answer` | a question or permission prompt can be answered, in that same terminal | typing there |
+| `stop` | it has a process that `agents` may end | `stop`, `park`, `done` |
+| `wake` | it sleeps and can be started again | `wake` |
+
+```json
+{"key":"devbox/default/1c9e04ab-7d2f-4b7e-9a55-0d3f6c1b2a48","origin":"desktop","activity":"waiting",
+ "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"wake":false},
+ "elsewhere":[{"where":"remote-control","link":"https://claude.ai/code/session_01example"}],"found":false}
+```
+
+Three kinds of background session cannot be opened or woken: one whose conversation is open in
+another process, which Claude Code refuses; a shell command (`claude --bg --exec`), which would run
+again; and one whose transcript is gone, which would get its first prompt again.
 
 ### What each command prints
 
@@ -225,7 +298,7 @@ host) and `session`.
 
 | Command | Keys |
 |---|---|
-| `ls` | `at`, `here`, `hosts` (`host`, `reachable`, `error`, `roots`, `errors`), `sessions`, `unfinished`, `hiddenDone`. `--last-message` and `--subagents` fill those keys of each session, subagents only for running ones |
+| `ls` | `at`, `here`, `hosts` (`host`, `reachable`, `error`, `roots`, `errors`, `away`, and `reportedAt`, the time of the report for a host that `reports` and is not `reachable`), `sessions`, `unfinished`, `hiddenDone`. `--last-message` and `--subagents` fill those keys of each session, subagents only for running ones |
 | `new` | about, `id`, `name`, `sessionId`, `dir`, `account`, `link`, `from` (null, or `id`, `name`, `handoff`), `notes` |
 | `summary` | about, `name`, `title`, `job`, `intent`, `intentFrom`, `turns`, `prompts` (`turn`, `at`, `text`), `lastMessage` (`turn`, `at`, `text`, whole), `subagents`, `transcript` |
 | `read` | about, `from`, `to`, `total`, `turns` (`turn`, `from`, `at`, `prompt`, `items`). An item has a `type`: `text` (with `at`), `output`, `meta` or `result` (with `error`), each with `text`; or `tool` with `name` and `input` |
@@ -290,7 +363,7 @@ There was no Windows computer to develop this on. What has been tried:
 
 | | |
 |---|---|
-| In CI, on Windows Server 2025, with the real Claude Code 2.1.358 from npm and from its installer, and a stand-in for its API | not signed in, `ls`, `new`, `summary`, `search`, `read`, `peek`, `send` from a terminal and from inside a session, `stop`, `park`, `done`, `done --self`, `wake`, `snapshot`, `boot` after every process was killed, a second account from the config file, and the `argv` of `open` and `trust` in a pseudo-terminal |
+| In CI, on Windows Server 2025, with the real Claude Code 2.1.358 from npm and from its installer, and a stand-in for its API | not signed in, `ls`, `new`, `summary`, `search`, `read`, `peek`, `send` from a terminal and from inside a session, `ls` and `can` for each origin, `stop`, `park`, `done`, `done --self`, `wake`, `snapshot`, `boot` after every process was killed, a second account from the config file, and the `argv` of `open` and `trust` in a pseudo-terminal |
 | In CI, with a fake Claude Code, on Node 20, 22 and 24 | the test suite, `watch`, `open --print` in PowerShell, state files another program holds open |
 | In CI | `install.ps1`, in Windows PowerShell 5.1 and in PowerShell 7 |
 | Never | a signed-in account, a real answer from Claude, Remote Control, `agents` and `agents open` typed at a keyboard, ssh from Windows to another host, a restart of Windows, Windows 10 and 11, Windows on Arm |
@@ -300,10 +373,15 @@ There was no Windows computer to develop this on. What has been tried:
 - It follows Claude Code, whose background sessions are a research preview. Some details come from
   files Claude Code does not document as an interface; [DESIGN.md](DESIGN.md) lists them. If one
   changes, that detail goes missing until this is updated.
-- It was developed and used on Linux. macOS is covered only by the test suite in GitHub Actions, and
-  Windows as [described above](#windows). WSL 2 should behave as Linux, but has not been tried.
+- It was developed and used on Linux. macOS is covered only in GitHub Actions, by the test suite and
+  by the real Claude Code with a stand-in for its API, launch agents included, and Windows as
+  [described above](#windows). WSL 2 should behave as Linux, but has not been tried.
 - It cannot answer a permission prompt, a trust question or a login for you. Attach for that.
-- A session open in a terminal can be listed, read and messaged, but not stopped or attached to.
+- A session that is not a background one can be listed, read and messaged, but not stopped, answered
+  or attached to.
+- Sessions of the Claude Desktop app were tried with the app connected over SSH to Linux: listed and
+  told apart. Not tried: sending one a message, and what the app runs on its own computer.
+- What a session of an editor runs in its shell inherits the editor's name, and is listed as `editor`.
 - `watch` compares lists; Claude Code offers no event stream to subscribe to.
 - Subagents are listed with their parent, type and state, but not what they need or last said. One
   started by an old Claude Code version that ended without a record can show as running until its

@@ -27,17 +27,21 @@ const NETWORK_WAIT_MS = 90000; // how long boot waits for the network before res
 const HELP = `agents: Claude Code background sessions from the command line
 
   agents [--account A] [--host H]   open Claude Code's agent view
-  agents ls [--all] [--unfinished] [--last-message] [--subagents]
+  agents ls [--all] [--unfinished] [--ended] [--origin O] [--last-message] [--subagents]
                                     every session. Sleeping ones that may have work left come
                                     first, with how long they have slept and why; ones marked done
                                     only with --all. --unfinished lists only the first kind.
+                                    --ended adds the conversations of sessions that ended and that
+                                    Claude Code no longer lists. --origin keeps one of background,
+                                    terminal, desktop, editor, script, cloud and unknown.
                                     --last-message and --subagents add those to --json
   agents watch [--interval SECONDS] [--last-message] [--subagents]
                                     one JSON line for each change to a session, until stopped
   agents new [prompt] [--project P | --path DIR] [--name N] [--worktree W] [--model M]
              [--effort E] [--remote-control | --no-remote-control]
                                     start a background session, in this folder unless told
-                                    otherwise. A prompt that starts with a dash goes after --
+                                    otherwise, or in the config's defaultFolder when this one is the
+                                    home folder. A prompt that starts with a dash goes after --
   agents new --from <name|id> [prompt]
                                     a fresh session in the folder and account of a parked one, its
                                     first prompt pointing at that session's handoff
@@ -64,12 +68,15 @@ const HELP = `agents: Claude Code background sessions from the command line
                                     mark a session done and stop it; ls hides it
   agents wake <name|id>             restart a sleeping session without attaching
   agents service install | uninstall | status [--dry-run]
-                                    the systemd user units that bring sessions back after a reboot
+                                    what brings sessions back after a reboot: systemd user units, or
+                                    launch agents on macOS
   agents snapshot | boot [--dry-run]
-                                    what those units run
+                                    what those run
   agents version
 
-  Every command takes --json (README, "JSON output"), --account NAME and --host NAME; accounts
+  In place of <name|id> every command takes a session's key, which --json gives: host, account
+  and conversation, never the same for two. All take --json (README, "JSON output"), --account
+  NAME and --host NAME; accounts
   and hosts beyond this machine's own come from the config file. park and done take --self
   inside a session. A turn is a message that came into the conversation from outside (a prompt,
   another session's message, a notification, a slash command) and everything up to the next one;
@@ -145,7 +152,7 @@ async function findTarget(query, opts, deps) {
   const down = found.filter((r) => !r.ok && r.code === 'unreachable').map((r) => r.host);
   const downNote = down.length ? ` (not reachable: ${down.join(', ')})` : '';
   if (hits.length > 1) {
-    const lines = hits.map((t) => `  ${t.host}  ${t.root.account}  ${t.session.name || '(unnamed)'}  ${sid(t.session)}  ${t.session.kind}${t.session.running ? '' : ', stopped'}`);
+    const lines = hits.map((t) => `  ${t.host}  ${t.root.account}  ${t.session.name || '(unnamed)'}  ${sid(t.session)}  ${host.originText(t.session)}${t.session.running ? '' : ', stopped'}`);
     throw new AgentsError(`"${query}" matches ${hits.length} sessions; pick one with --host or --account, or give the id${downNote}:\n${lines.join('\n')}`, 'ambiguous');
   }
   const failed = found.find((r) => !r.ok && r.code !== 'unreachable');
