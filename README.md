@@ -15,13 +15,13 @@ devbox  work     new-invoices    0b7714fe  busy                        desktop  
 ```
 
 Claude Code's own list covers one account on one machine, and the Claude apps show the sessions of one
-account that have Remote Control switched on. Decurion is for the whole of them:
+account that have Remote Control switched on. Decurion covers all of them:
 
 - **One list** over all machines and accounts. It also shows the sessions that are open in a terminal,
   in an editor or in the Claude Desktop app.
 - **Why a session sleeps:** it finished, it waits for you, or it was cut off in the middle of a step.
 - **Reading and messaging any session,** also on another machine: what it was asked, what it did, where
-  a word came up.
+  a word came up. One that sleeps is woken for a message when you say so.
 - **Starting, stopping and waking** sessions in the background, on this machine or another.
 - **Back after a reboot:** the background sessions it interrupted start again by themselves.
 - **JSON for everything,** so that other programs can build on it.
@@ -38,7 +38,7 @@ flowchart TB
     subgraph laptop["Your laptop"]
         here["Decurion"] --> lc["Claude Code<br/>default account"]
     end
-    here -->|"ssh: its own code and one request"| there
+    here -->|"ssh: the request, and the code that answers it"| there
     subgraph devbox["Another machine"]
         there["Decurion, while the request runs"] --> dc["Claude Code<br/>default account"]
         there --> dw["Claude Code<br/>work account"]
@@ -50,7 +50,7 @@ flowchart TB
 | thinks, runs tools, asks for permission | does none of that |
 | owns the sessions, conversations and sign-ins | reads them, and writes nothing into the harness's folder |
 | knows one account on one machine | finds, starts, reaches and brings back sessions on all of them |
-| decides what a message or a prompt may do | hands it a message, marked as sent by a program and not typed by you |
+| decides what a message may make it do | delivers the message, marked as sent by a program and not typed by you |
 
 **Today the harness is Claude Code.** Codex comes next and does not work yet. All that is known of
 Claude Code sits in one folder, [`lib/harness/claude`](lib/harness/claude), and Codex gets a folder
@@ -73,18 +73,18 @@ and for that Decurion has to be installed on it. What it remembers is a few file
 
 ### What can be done with a session
 
-Claude Code can hand over a session that it keeps in the background, but not one that is open in
-somebody's window. So Decurion works out for each session what is possible from here, and tells you
-and your programs:
+You can open a session that runs in the background in any terminal and take part in it. One that is
+open in somebody's window belongs to that window. So Decurion works out for each session what is
+possible from here, and tells you and your programs:
 
-| `can` | Background session | Open in a terminal, an editor or the app |
-|---|---|---|
-| `read` it | yes | yes |
-| `message` it, marked as sent by a program | while it runs | yes |
-| `attach` to it in your terminal | yes | no |
-| `prompt` it as yourself, by typing there | yes | no |
-| `answer` its questions and permission prompts there | yes | no |
-| `stop` it, `wake` it | yes | no |
+| `can` | In the background | In a terminal, an editor or the app | With |
+|---|---|---|---|
+| `read` it | yes | yes | `summary`, `search`, `read` |
+| `message` it: Claude sees that a program sent it | yes, `--wake` when it sleeps | yes | `send` |
+| `attach` to it in your terminal | yes | no | `open` |
+| `prompt` it: you type, and it counts as your word | yes | no | your keyboard, after `open` |
+| `answer` its questions and permission prompts | yes | no | your keyboard, after `open` |
+| `stop` it, `wake` it | yes | no | `stop`, `wake` |
 
 There are exceptions, so the answer comes with every session in the JSON, here for one of the app:
 
@@ -95,9 +95,10 @@ There are exceptions, so the answer comes with every session in the JSON, here f
 ```
 
 `key` names this session and no other. `elsewhere` is where else you can reach it: here you would
-answer it in the Claude apps. A test does to every kind of session each thing that `can` says is
-possible, and each that it says is not, with the real Claude Code too. (Shortened: see
-[all keys](docs/json.md#a-session).)
+answer it in the Claude apps. (Shortened: see [all keys](docs/json.md#a-session).)
+
+`can` is tested, not guessed: for each kind of session a test tries everything in the table and
+compares. It runs with the real Claude Code too, where the app and the editor are played by the test.
 
 ## Install
 
@@ -197,8 +198,9 @@ Nothing has to be configured for one machine and one account. For more, write
 ```
 
 An account is a config folder of Claude Code with a sign-in of its own; sessions in its `folders`
-start on it. A host is anything ssh reaches without asking for a password. Then `agents check`. All
-settings: [docs/configuration.md](docs/configuration.md).
+start on it. A host is anything ssh reaches without asking for a password; its accounts come from its
+own config file. Every command works on the sessions of another host as on those here, `agents open`
+too. Then `agents check`. All settings: [docs/configuration.md](docs/configuration.md).
 
 ## For programs
 
@@ -210,15 +212,15 @@ See [docs/json.md](docs/json.md).
 
 - Claude Code's background sessions are a research preview. Most of what Decurion does uses commands
   that are documented; some details come from files that are not. [DESIGN.md](DESIGN.md) lists each.
-  When one changes, that detail goes missing, not the command.
+  When such a file changes, that detail is missing until Decurion is updated, and the command still works.
 - It never answers a permission prompt, a trust question or a sign-in for you, and cannot pass a
   message off as typed by you.
 - Sessions that are not in the background can be read and messaged, but not opened, answered or
   stopped from outside. Claude Code has no way to do that.
 - It was developed on Linux. On macOS and Windows it is tested in CI, there also with the real Claude
   Code and a stand-in for its API, but nobody uses it there every day yet.
-- Not tried yet: a message to a session the Desktop app started, sessions the app runs on its own
-  computer, and a real VS Code session.
+- Not tried yet with the real app or editor: sending a message to a session of the Desktop app, sessions
+  that app runs on its own computer, and VS Code. Listing sessions of the app was tried.
 - Several accounts are for keeping things apart, such as work and private. Decurion does not move work
   to another account when one reaches its limit, and will not.
 

@@ -142,6 +142,16 @@ test('a refusal says where the session is, in words that are true of it', async 
   assert.match(await text('ls'), /\slaptop\s+default\s+desktop\s+00000002\s+idle\s+desktop\s/);
 });
 
+test('a session that is just ending is not held by itself: it can be opened again at once', async (t) => {
+  const { job, talk, runs, run } = await machine(t);
+  job(1, 'just stopped');
+  talk(1);
+  runs(101, { kind: 'bg', entrypoint: 'cli', jobId: uuid(1).slice(0, 8), sessionId: uuid(1) });
+  const s = byName(await run('ls'))['just stopped'];
+  assert.deepStrictEqual([s.heldElsewhere, s.can.attach, s.can.wake], [false, true, true]);
+  assert.strictEqual((await run('open', s.key)).ok, true);
+});
+
 test('inside a session, a message to that session is not on offer', async (t) => {
   const { process_, talk, d, socket, run } = await machine(t);
   process_(1, 'me', 'claude-desktop');
