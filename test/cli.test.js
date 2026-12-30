@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const { parse } = require('../lib/args');
 const { HELP } = require('../agents.js');
-const { sshProgram } = require('../lib/fleet');
+const { hostSource, sshProgram } = require('../lib/fleet');
 const { commandLine, quote, configPath } = require('../lib/host');
 const { WINDOWS, WORK, HOSTS, localArgv, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli, stubSsh } = require('./helpers');
 
@@ -95,7 +95,7 @@ test('ls: every host at the same time over ssh, this one in-process, an unreacha
   assert.strictEqual(r.code, 0, r.error && r.error.message);
   assert.strictEqual(most, 2, 'the two slow hosts ran at the same time');
   assert.deepStrictEqual(calls.map((c) => c.alias).sort(), ['devbox', 'devbox-two', 'hub']);
-  assert.ok(calls.every((c) => c.input.includes('module.exports.cli(process.argv.slice(2))')));
+  assert.ok(calls.every((c) => c.input === hostSource()));
   assert.match(r.stdout, /^HOST\s+ACCOUNT\s+NAME\s+ID\s+STATUS\s+KIND\s+FOLDER\n/);
   assert.match(r.stdout, /laptop\s+default\s+here-one\s+aaa00001\s+idle, done\s+background\s+~\/x/);
   assert.match(r.stdout, /devbox\s+work\s+dev-one\s+dev00001\s+busy, working\s+background\s+~\/client\/portal/);

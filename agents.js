@@ -22,7 +22,6 @@ const service = require('./lib/service');
 const watcher = require('./lib/watch');
 const { version } = require('./package.json');
 
-const RC_SETTINGS = '{"remoteControlAtStartup":true}';
 const NETWORK_WAIT_MS = 90000; // how long boot waits for the network before respawning anyway
 
 const HELP = `agents: Claude Code background sessions from the command line
@@ -175,7 +174,7 @@ async function cmdView(parsed, deps) {
   const res = await fleet.run(target, req, deps);
   if (!res.ok) throw fail(res, target === deps.here ? null : target);
   const { dir, root, claudeBin, remoteControl } = res.result;
-  const [bin, ...args] = claudeArgv(target, root, claudeBin, ['agents', ...(remoteControl ? ['--settings', RC_SETTINGS] : [])], deps, dir);
+  const [bin, ...args] = claudeArgv(target, root, claudeBin, host.agentViewArgs(remoteControl), deps, dir);
   return deps.spawn(bin, args, target === deps.here ? { cwd: dir } : {});
 }
 
@@ -360,7 +359,7 @@ async function cmdOpen(parsed, deps) {
   }
   const s = t.session;
   if (s.kind !== 'background') throw new AgentsError(`refused: ${s.name || s.sessionId} on ${t.host} is already open in a terminal; only background sessions can be attached to`, 'refused');
-  const argv = claudeArgv(t.host, t.root, t.claudeBin, ['attach', s.id], deps);
+  const argv = claudeArgv(t.host, t.root, t.claudeBin, host.attachArgs(s.id), deps);
   if (print) {
     emit(opts, host.commandLine(argv, deps.platform), json.answer({ host: t.host, session: json.sessionOf(t.host, s), argv }));
     return 0;
@@ -394,7 +393,7 @@ async function cmdMark(parsed, deps, mark) {
   const { opts } = parsed;
   const verb = mark === 'parked' ? 'park' : 'done';
   const env = deps.env || process.env;
-  const selfId = env.CLAUDE_CODE_SESSION_ID || null;
+  const selfId = host.selfSessionId(env);
   if (mark === 'done' && opts.handoff !== undefined) throw new UsageError('--handoff belongs to agents park');
   let t;
   if (opts.self) {

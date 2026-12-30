@@ -90,14 +90,13 @@ test('hosts: names, prefixes, letters, this machine by its hostname, and its ssh
   assert.deepStrictEqual(aliases, ['dev.lan']);
 });
 
-test('the remote command finds node without a login shell, and lib/host.js answers there from stdin alone', { skip: WINDOWS && 'another host answers with sh' }, (t) => {
+test('the remote command finds node without a login shell, and lib/host.js answers there from stdin with nothing installed', { skip: WINDOWS && 'another host answers with sh' }, (t) => {
   const cp = require('node:child_process');
   const home = tmpHome(t);
   const b64 = Buffer.from(JSON.stringify({ op: 'nope' })).toString('base64');
   const command = fleet.remoteCommand(b64);
   assert.match(command, /\/opt\/homebrew\/bin\/node/);
-  const input = `${fs.readFileSync(require.resolve('../lib/host.js'), 'utf8')}\nmodule.exports.cli(process.argv.slice(2));\n`;
-  const r = cp.spawnSync('/bin/sh', ['-c', command], { input, encoding: 'utf8', cwd: home, env: { HOME: home, PATH: path.dirname(process.execPath) } });
+  const r = cp.spawnSync('/bin/sh', ['-c', command], { input: fleet.hostSource(), encoding: 'utf8', cwd: home, env: { HOME: home, PATH: path.dirname(process.execPath) } });
   assert.deepStrictEqual(JSON.parse(r.stdout.trim()), { ok: false, error: 'unknown operation nope', code: 'usage' }, r.stderr);
 });
 
