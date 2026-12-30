@@ -84,6 +84,8 @@ jobs:
       - if: matrix.part == 'terminal'
         run: |
           npm install --prefix "$RUNNER_TEMP/pty" node-pty@1.1.0
+          # The package leaves out that this one is a program.
+          chmod +x "$RUNNER_TEMP"/pty/node_modules/node-pty/prebuilds/darwin-*/spawn-helper
           echo "PTY_DIR=$RUNNER_TEMP/pty" >> "$GITHUB_ENV"
       - run: node ci/real-claude.js ${{ matrix.part }}
 

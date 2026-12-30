@@ -25,7 +25,7 @@ const slashed = (p) => p.split(path.sep).join('/');
 for (const d of [path.join(project, '.git'), base, path.join(home, 'AppData', 'Roaming'), path.join(home, 'AppData', 'Local')]) fs.mkdirSync(d, { recursive: true });
 fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, theme: 'dark', projects: { [slashed(project)]: { hasTrustDialogAccepted: true } } }));
 
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(claude|anthropic|agents_|github_token|actions_|xdg_|https?_proxy|all_proxy)/i.test(k)));
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(claude|anthropic|agents_|github_token|actions_|invocation_id|xdg_|https?_proxy|all_proxy)/i.test(k)));
 Object.assign(env, { HOME: home, USERPROFILE: home, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', AGENTS_HOST: 'runner' });
 if (WINDOWS) Object.assign(env, { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') });
 
