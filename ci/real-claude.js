@@ -168,14 +168,16 @@ const PARTS = {
 
   /**
    * A session of each origin, and that `can` says what then happens. An app, an editor and a
-   * script start Claude Code the same way and differ in the name they give it, so here the name is given.
+   * script start Claude Code the same way and differ in what they say of themselves, which is said here.
    */
   async origins() {
     await signIn();
     const claude = context({ env, home, config: {} }).claudeBin;
-    const processes = [['script', null], ['desktop', 'claude-desktop'], ['editor', 'claude-vscode']].map(([origin, name]) => {
-      const p = cp.spawn(claude, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { cwd: project, env: { ...env, ...(name ? { CLAUDE_CODE_ENTRYPOINT: name } : {}) }, stdio: ['pipe', 'ignore', 'ignore'] });
-      p.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: `hello from the ${origin}` } })}\n`);
+    const app = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CLAUDE_CODE_HOST_SESSION_ID: 'local_00000000-1111-4222-8333-444444444444' };
+    const kinds = { script: {}, desktop: app, editor: { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' }, unknown: { ...app, CLAUDE_CODE_CHILD_SESSION: '1' } };
+    const processes = Object.entries(kinds).map(([origin, extra]) => {
+      const p = cp.spawn(claude, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { cwd: project, env: { ...env, ...extra }, stdio: ['pipe', 'ignore', 'ignore'] });
+      p.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: `hello from the ${origin}` }, ...(origin === 'desktop' ? { origin: { kind: 'human' } } : {}) })}\n`);
       return p;
     });
     for (const name of ['running', 'asleep', 'gone']) await json('new', '--name', name, `hello from ${name}`);
@@ -185,15 +187,15 @@ const PARTS = {
     for (const name of ['asleep', 'gone', 'silent']) await json('stop', name);
     fs.rmSync((await json('summary', 'gone')).transcript);
     const rows = async () => (await json('ls', '--all', '--last-message')).sessions;
-    await until('every answer', async () => (await rows()).filter((s) => s.kind === 'interactive' && s.lastMessage).length === 3);
+    await until('every answer', async () => (await rows()).filter((s) => s.kind === 'interactive' && s.lastMessage).length === 4);
     const sessions = await rows();
-    assert.strictEqual(new Set(sessions.map((s) => s.key)).size, 8);
+    assert.strictEqual(new Set(sessions.map((s) => s.key)).size, 9);
     const abilities = (s) => Object.keys(s.can).filter((k) => s.can[k]).join(' ');
     assert.deepStrictEqual(Object.fromEntries(sessions.map((s) => [s.origin === 'background' ? s.name : s.origin, abilities(s)])), {
-      script: 'read message', desktop: 'read message', editor: 'read message', running: 'read message prompt answer attach stop',
+      script: 'read message', desktop: 'read message', editor: 'read message', unknown: 'read message', running: 'read message prompt answer attach stop',
       asleep: 'read prompt answer attach wake', silent: 'prompt answer attach wake', gone: '', shell: '',
     });
-    step('origin and can: a script, an app, an editor, and five background sessions');
+    step('origin and can: a script, an app, an editor, a script that a session of the app runs, and five background sessions');
     for (const s of sessions) {
       const did = async (...argv) => JSON.parse((await run(argv[0], '--json', ...argv.slice(1))).stdout);
       const what = `${s.origin} ${s.name}`;
@@ -207,12 +209,12 @@ const PARTS = {
     }
     step('each ability did what it said, by key, and what was not on offer was refused');
 
-    const app = sessions.find((s) => s.origin === 'desktop');
+    const desktop = sessions.find((s) => s.origin === 'desktop');
     for (const p of processes) p.stdin.end();
     await until('them to end', async () => (await rows()).every((s) => s.kind === 'background'));
     const ended = (await json('ls', '--ended')).sessions.filter((s) => s.found);
-    assert.deepStrictEqual(ended.map((s) => s.origin).sort(), ['desktop', 'editor', 'script']);
-    assert.deepStrictEqual([ended.find((s) => s.origin === 'desktop').key, (await json('summary', app.key)).prompts[0].text], [app.key, 'hello from the desktop']);
+    assert.deepStrictEqual(ended.map((s) => s.origin).sort(), ['desktop', 'editor', 'script', 'unknown']);
+    assert.deepStrictEqual([ended.find((s) => s.origin === 'desktop').key, (await json('summary', desktop.key)).prompts[0].text], [desktop.key, 'hello from the desktop']);
     step('ls --ended: they are found again under the same key, and can be read');
   },
 

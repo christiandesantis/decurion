@@ -41,9 +41,9 @@ async function machine(t) {
     write(path.join(base, `sessions/${pid}.json`), { pid, cwd, startedAt: pid, ...(inbox ? { messagingSocketPath: socket, peerProtocol: 1 } : {}), ...entry });
     writeKey(base, pid, socket, 'key');
   };
-  const process_ = (n, name, entrypoint, opts) => {
+  const process_ = (n, name, entrypoint, { host = entrypoint === 'claude-desktop', ...opts } = {}) => {
     listed.push({ pid: 100 + n, kind: 'interactive', cwd, sessionId: uuid(n), name, status: 'idle', startedAt: 100 + n });
-    runs(100 + n, { kind: 'interactive', entrypoint, sessionId: uuid(n), name }, opts);
+    runs(100 + n, { kind: 'interactive', entrypoint, sessionId: uuid(n), name, ...(host ? { hostSessionId: 'local_made-up' } : {}) }, opts);
   };
   const job = (n, name, { running = false, state = {} } = {}) => {
     const id = uuid(n).slice(0, 8);
@@ -84,10 +84,12 @@ test('origin: a background session is that however it was started, any other is 
   const { process_, job, run } = await machine(t);
   STARTED.forEach(([origin, entrypoint], i) => process_(i + 1, origin, entrypoint));
   process_(9, 'silent', undefined);
+  process_(11, 'run by a session of the app', 'claude-desktop', { host: false });
   job(10, 'made', { running: true });
   const s = byName(await run('ls'));
   for (const [origin] of STARTED) assert.strictEqual(s[origin].origin, origin);
   assert.deepStrictEqual([s.silent.origin, s.made.origin], ['unknown', 'background']);
+  assert.strictEqual(s['run by a session of the app'].origin, 'unknown', 'what a session of the app runs inherits its name, and is none of its sessions');
   assert.deepStrictEqual([s.desktop.kind, s.desktop.found, s.desktop.activity], ['interactive', false, 'idle'], 'what was there before means what it did');
 });
 
@@ -198,7 +200,8 @@ test('ls --ended: conversations no process has any more, marked as found, and on
   talk(1, { entrypoint: 'claude-desktop' });
   job(2, 'asleep');
   talk(2);
-  talk(3, { entrypoint: 'claude-desktop', title: 'an older app session' });
+  talk(3, { entrypoint: 'claude-desktop', title: 'an older app session', extra: { origin: { kind: 'human' } } });
+  talk(7, { entrypoint: 'claude-desktop', title: 'run by an app session' });
   talk(4, { entrypoint: 'cli', extra: { sessionKind: 'bg' }, title: 'removed from the list' });
   talk(5, { entrypoint: 'sdk-ts', root: path.join(home, '.claude-work') });
   write(path.join(slug(base), 'agent-1234.jsonl'), '{"type":"user"}\n');
@@ -211,6 +214,7 @@ test('ls --ended: conversations no process has any more, marked as found, and on
     [uuid(3), 'desktop', 'interactive', 'an older app session', 'default'],
     [uuid(4), 'background', 'background', 'removed from the list', 'default'],
     [uuid(5), 'script', 'interactive', null, 'work'],
+    [uuid(7), 'unknown', 'interactive', 'run by an app session', 'default'],
   ]);
   const one = found.find((s) => s.origin === 'desktop');
   assert.deepStrictEqual([one.id, one.running, one.activity, one.class, one.startedAt, one.elsewhere], [null, false, 'asleep', null, Date.parse('2026-11-30T10:00:00.000Z'), []]);
