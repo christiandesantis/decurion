@@ -16,7 +16,7 @@ import crypto from 'node:crypto';
 import type { Duplex } from 'node:stream';
 
 import { errorText, text } from '../util/unknown.ts';
-import { callIn, outdated, rightFor, type Call, type Right } from './calls.ts';
+import { callIn, outdated, rightFor, type Call } from './calls.ts';
 import { openRequest, signAnswer, type SignedRequest } from './envelope.ts';
 import { loadKey } from './keys.ts';
 import { firstLine, writeLine } from './lines.ts';
@@ -44,7 +44,6 @@ type Say = (body: string) => Promise<void>;
 interface Admitted {
   peer: Peer;
   call: Call;
-  right: Right;
 }
 
 /** One that may not: why, in a word for the log, and what the other side is told. */
@@ -102,16 +101,18 @@ export function createGate({
     if (!peer.rights.includes(right))
       return no('no right', refusal(`that machine does not allow this one to ${right}`), call.op);
     if ((open.get(peer.key) ?? 0) >= MAX_OPEN_EACH) return no('busy', refusal('too many calls at once'), call.op);
-    return { peer, call, right };
+    return { peer, call };
   }
 
-  /** Pass on what the worker says for as long as the peer may hear it. Gives how it ended. */
-  async function relay({ peer, call, right }: Admitted, stream: Duplex, say: Say): Promise<string> {
+  /** Pass on what the worker says for as long as the peer may do what it might when it asked. Gives how it ended. */
+  async function relay({ peer, call }: Admitted, stream: Duplex, say: Say): Promise<string> {
     const over = new AbortController();
     stream.once('close', () => {
       over.abort();
     });
-    const allowed = () => peerWith(folder, peer.key, now())?.rights.includes(right) ?? false;
+    // Any change ends it, since the worker goes by what it was told at the start.
+    const may = (p: Peer | null) => JSON.stringify(p && [p.rights, p.accounts]);
+    const allowed = () => may(peerWith(folder, peer.key, now())) === may(peer);
     let outcome = 'done';
     const end = (why: string) => {
       outcome = why;
@@ -122,12 +123,12 @@ export function createGate({
         say('{"alive":true}').catch(() => {
           end('gone');
         });
-      else end('taken back');
+      else end('changed');
     }, ALIVE_MS);
     try {
       const { name, rights, accounts } = peer;
       for await (const line of askWorker(worker, { ...call, peer: { name, rights, accounts } }, over.signal)) {
-        if (!allowed()) end('taken back');
+        if (!allowed()) end('changed');
         if (over.signal.aborted) break;
         await say(line);
       }
@@ -139,7 +140,7 @@ export function createGate({
     } finally {
       clearInterval(alive);
     }
-    if (outcome === 'taken back') await say(refusal('that machine has taken the right to this back'));
+    if (outcome === 'changed') await say(refusal('that machine has changed what this one may ask for'));
     return stream.destroyed && outcome === 'done' ? 'gone' : outcome;
   }
 

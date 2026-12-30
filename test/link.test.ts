@@ -371,16 +371,21 @@ test('watch: the whole list, then what changes, and one look for everybody', asy
   assert.strictEqual(calls.length, after, 'nobody watches, so nobody looks');
 });
 
-test('taking a machine off the list, or a right from it, ends what it has open', async (t) => {
+test('whoever is taken off the list, or may do less, loses what it has open', async (t) => {
   const { machine, caller, folder, agents, usual } = await devbox(t);
   const { client, own, peer } = caller(RIGHTS);
-  const watching = client.watch(machine, { lastMessage: true });
-  assert.ok((await watching.next()).value?.ok);
-  savePeer(folder, { ...peer, rights: ['list'] });
-  agents[usual] = [];
-  const { value } = await watching.next();
-  assert.match(value && !value.ok ? value.error : '', /taken the right to this back/);
-  assert.strictEqual((await watching.next()).done, true);
+  // What the watch itself needs is a right to list, which stays: what was said must still stop at once.
+  const less: Partial<Peer>[] = [{ rights: ['list'] }, { accounts: ['work'] }, { rights: [] }];
+  for (const over of less) {
+    savePeer(folder, peer);
+    const watching = client.watch(machine, {});
+    assert.ok((await watching.next()).value?.ok);
+    savePeer(folder, { ...peer, ...over });
+    agents[usual] = [{ ...agents[usual][0], startedAt: Date.now() }];
+    const { value } = await watching.next();
+    assert.match(value && !value.ok ? value.error : 'more came', /has changed what this one may ask for/);
+    assert.strictEqual((await watching.next()).done, true);
+  }
   assert.ok(removePeer(folder, own.id));
   assert.match(JSON.stringify(await client.call(machine, 'list', {})), /not any more/);
 });
