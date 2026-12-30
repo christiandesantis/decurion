@@ -51,6 +51,23 @@ test('start: no project or path means the caller\'s folder, and there is none on
   assert.throws(() => host.start(h, { prompt: 'hello' }), (e) => e.code === 'usage' && /give --project or --path/.test(e.message));
 });
 
+test('start: the default folder is for a new session with no folder of its own: from the home folder, or on another host', (t) => {
+  const { home, h, calls } = setup(t, { config: { defaultFolder: '~/code' } });
+  const where = (req) => { calls.length = 0; return [host.start(h, { waitMs: 0, ...req }), calls.find((c) => c.args[0] === '--bg').cwd]; };
+  let [r, cwd] = where({});
+  assert.deepStrictEqual([r.dir, cwd], [path.join(home, 'code'), path.join(home, 'code')]);
+  assert.match(r.notes.join('\n'), /no folder was given, so it started in the default one/);
+  [r, cwd] = where({ cwd: home });
+  assert.strictEqual(cwd, path.join(home, 'code'));
+  [r, cwd] = where({ cwd: path.join(home, 'code/webapp') });
+  assert.strictEqual(cwd, path.join(home, 'code/webapp'), 'the folder you are in comes first');
+  assert.doesNotMatch(r.notes.join('\n'), /default/);
+  assert.throws(() => host.start(h, { cwd: path.dirname(home) }), (e) => e.code === 'untrusted', 'and is never exchanged for another because of its trust');
+  assert.throws(() => host.start(h, { path: home }), (e) => e.code === 'refused', 'nor is one that was asked for');
+  const gone = setup(t, { config: { defaultFolder: '~/none' } });
+  assert.throws(() => host.start(gone.h, {}), (e) => e.code === 'not-found' && /"defaultFolder"/.test(e.message));
+});
+
 test('start: Remote Control follows the config unless the command says otherwise', (t) => {
   const { h, calls } = setup(t, { config: { remoteControl: true } });
   const args = () => calls.filter((c) => c.args[0] === '--bg').pop().args;

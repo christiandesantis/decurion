@@ -81,7 +81,7 @@ test('ls: the envelope, the hosts and every key of a session', async (t) => {
   const { home, cwd, run } = machine(t);
   const j = await run('ls', '--all', '--last-message', '--subagents');
   keys(j, ['schema', 'ok', 'at', 'here', 'hosts', 'sessions', 'unfinished', 'hiddenDone']);
-  assert.deepStrictEqual(j.hosts, [{ host: 'laptop', reachable: true, error: null, roots: [{ account: 'default', dir: path.join(home, '.claude') }], errors: [] }]);
+  assert.deepStrictEqual(j.hosts, [{ host: 'laptop', reachable: true, error: null, roots: [{ account: 'default', dir: path.join(home, '.claude') }], errors: [], away: false, reportedAt: null }]);
   const [asleep, waiting] = j.sessions;
   assert.deepStrictEqual(waiting, {
     host: 'laptop', account: 'default', id: 'aaaa0001', sessionId: 'aaaa0001-full', name: 'payments', kind: 'background', activity: 'waiting', running: true, pid: 21,

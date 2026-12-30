@@ -140,6 +140,7 @@ async function findTarget(query, opts, deps) {
   const best = Math.min(...ok.map((r) => ranks.indexOf(r.result.by)));
   const hits = ok.filter((r) => ranks.indexOf(r.result.by) === best)
     .flatMap((r) => r.result.matches.map((m) => ({ host: r.host, session: m.session, root: m.root, claudeBin: r.result.claudeBin })));
+  if (hits.length === 1 && hits[0].session.reported) throw new AgentsError(`refused: ${fleet.onlyReports(hits[0].host, hits[0].session)}`, 'refused');
   if (hits.length === 1) return hits[0];
   const down = found.filter((r) => !r.ok && r.code === 'unreachable').map((r) => r.host);
   const downNote = down.length ? ` (not reachable: ${down.join(', ')})` : '';
@@ -345,7 +346,7 @@ async function pickSession(parsed, deps) {
   const chosen = fleet.pickHost(parsed.opts, deps);
   const hosts = (await fleet.fanOut(chosen ? [chosen] : fleet.hostOrder(deps), { op: 'list' }, deps)).map((h) => onAccount(h, parsed.opts.account));
   if (hosts.length === 1 && !hosts[0].ok) throw fail(hosts[0], hosts[0].host === deps.here ? null : hosts[0].host);
-  const rows = hosts.filter((h) => h.ok).flatMap((h) => h.result.sessions.filter((s) => s.kind === 'background' && !s.wontOpen)
+  const rows = hosts.filter((h) => h.ok).flatMap((h) => h.result.sessions.filter((s) => s.kind === 'background' && !s.wontOpen && !s.reported)
     .map((s) => ({ host: h.host, session: s, root: h.result.roots.find((r) => r.account === s.account), claudeBin: h.result.claudeBin, home: h.result.home })));
   const down = hosts.filter((h) => !h.ok).map((h) => `${h.host}: ${h.code === 'unreachable' ? 'unreachable' : 'failed'} (${h.error})`);
   out(`${[rows.length ? view.pickView(rows) : 'no background sessions', ...(down.length ? ['', ...down] : [])].join('\n')}\n`);

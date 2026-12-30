@@ -13,9 +13,9 @@ function machine(t, { platform = 'linux', env = {}, answers = {} } = {}) {
   const calls = [];
   const exec = (bin, args) => {
     calls.push([bin, ...args]);
-    return { code: 0, stdout: '', stderr: '', ...(answers[bin === 'loginctl' ? 'loginctl' : args[1]] || {}) };
+    return { code: 0, stdout: '', stderr: '', ...(answers[bin === 'loginctl' ? 'loginctl' : bin === 'launchctl' ? args[0] : args[1]] || {}) };
   };
-  const deps = { hostDeps: hostDeps(home, { exec, platform, env }) };
+  const deps = { hostDeps: { ...hostDeps(home, { exec, platform, env }), sleep: () => {} } };
   return { home, dir: path.join(home, '.config', 'systemd', 'user'), calls, deps };
 }
 
@@ -48,9 +48,9 @@ test('install --dry-run shows the units and writes nothing', async (t) => {
 });
 
 test('refused where there is no systemd: another system, or no user manager', async (t) => {
-  let r = await cli(['service', 'install'], machine(t, { platform: 'darwin' }).deps);
+  let r = await cli(['service', 'install'], machine(t, { platform: 'freebsd' }).deps);
   assert.deepStrictEqual([r.code, r.error.code], [4, 'refused']);
-  assert.match(r.error.message, /Linux only.*agents boot/);
+  assert.match(r.error.message, /Linux and macOS.*agents boot/);
   r = await cli(['service', 'install', '--dry-run'], machine(t, { platform: 'win32' }).deps);
   assert.deepStrictEqual([r.code, r.error.code], [4, 'refused'], 'units are no plan for Windows');
   const none = machine(t, { answers: { 'show-environment': { code: 1, stderr: 'Failed to connect to bus: No medium found\n' } } });
@@ -71,4 +71,50 @@ test('status and uninstall', { skip: WINDOWS && 'systemd is Linux only' }, async
   assert.deepStrictEqual(fs.readdirSync(dir), []);
   assert.deepStrictEqual(calls.map((c) => c.slice(2).join(' ')), ['show-environment', 'disable --now session-herd-boot.service', 'disable --now session-herd-snapshot.timer', 'daemon-reload']);
   assert.strictEqual((await cli(['service', 'bogus'], deps)).code, 2);
+});
+
+// --- macOS ------------------------------------------------------------------------------------
+
+const onMac = { skip: WINDOWS && 'launchd is macOS only' };
+const domain = () => `gui/${process.getuid()}`;
+
+test('on macOS install writes two launch agents: one for the next login, one that starts now', onMac, async (t) => {
+  const { home, calls, deps } = machine(t, { platform: 'darwin', env: { PATH: '/opt/my <tools>/bin:/usr/bin', SECRET: 'never' } });
+  const agents = path.join(home, 'Library', 'LaunchAgents');
+  const r = await cli(['service', 'install'], deps);
+  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.deepStrictEqual(fs.readdirSync(agents).sort(), ['session-herd-boot.plist', 'session-herd-snapshot.plist']);
+  assert.deepStrictEqual(calls.map((c) => c.join(' ')), [
+    `launchctl enable ${domain()}/session-herd-boot`,
+    `launchctl enable ${domain()}/session-herd-snapshot`,
+    `launchctl bootout ${domain()}/session-herd-snapshot`,
+    `launchctl bootstrap ${domain()} ${path.join(agents, 'session-herd-snapshot.plist')}`,
+  ], 'boot is left for the next login: loading it would run it now');
+  const [boot, snapshot] = ['boot', 'snapshot'].map((n) => fs.readFileSync(path.join(agents, `session-herd-${n}.plist`), 'utf8'));
+  assert.match(boot, /<key>RunAtLoad<\/key>\s*<true\/>/);
+  assert.match(boot, /<key>AbandonProcessGroup<\/key>\s*<true\/>/, 'else launchd ends the sessions boot brings back');
+  assert.match(snapshot, /<key>StartInterval<\/key>\s*<integer>300<\/integer>/);
+  assert.doesNotMatch(snapshot, /RunAtLoad/);
+  assert.ok(boot.includes(`<string>${require.resolve('../agents.js')}</string>\n    <string>boot</string>`), boot);
+  assert.ok(boot.includes('<key>PATH</key>\n    <string>/opt/my &lt;tools&gt;/bin:/usr/bin</string>'), boot);
+  assert.doesNotMatch(boot, /never/);
+  assert.match(r.stdout, /next login/);
+});
+
+test('on macOS: a dry run, status, uninstall, and a launchd that says no', onMac, async (t) => {
+  const { home, calls, deps } = machine(t, { platform: 'darwin', answers: { 'print-disabled': { stdout: '\t"session-herd-boot" => disabled\n' } } });
+  const agents = path.join(home, 'Library', 'LaunchAgents');
+  assert.match((await cli(['service', 'install', '--dry-run'], deps)).stdout, /# .*session-herd-boot\.plist\n<\?xml[^]*\(dry run: nothing written\)\n$/);
+  assert.ok(!fs.existsSync(agents));
+  assert.deepStrictEqual(calls, []);
+  await cli(['service', 'install'], deps);
+  assert.match((await cli(['service', 'status'], deps)).stdout, /boot\.plist\s+installed, but not enabled\n.*snapshot\.plist\s+on\nlast snapshot none yet\n$/);
+  calls.length = 0;
+  assert.match((await cli(['service', 'uninstall'], deps)).stdout, /^removed session-herd-boot\.plist, session-herd-snapshot\.plist/);
+  assert.deepStrictEqual(fs.readdirSync(agents), []);
+  assert.deepStrictEqual(calls.map((c) => c[1]), ['bootout', 'bootout']);
+  const no = machine(t, { platform: 'darwin', answers: { bootstrap: { code: 125, stderr: 'Bootstrap failed: 125: Domain does not support specified action\n' } } });
+  const r = await cli(['service', 'install'], no.deps);
+  assert.strictEqual(r.code, 1);
+  assert.match(r.error.message, /launchctl bootstrap.*Domain does not support specified action.*signed in on the Mac's own screen/);
 });

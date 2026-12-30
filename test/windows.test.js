@@ -81,6 +81,7 @@ test('claude is found on PATH, a .exe before a .cmd, or where an installer puts 
   write(path.join(both, 'claude.exe'), '');
   assert.strictEqual(bin([both]), path.join(both, 'claude.exe'));
   assert.strictEqual(bin([both], { AGENTS_CLAUDE_BIN: path.join(npm, 'claude.cmd') }), path.join(npm, 'bin', 'claude.exe'));
+  assert.strictEqual(host.context({ home, platform: 'win32', env: {}, config: { claude: path.join(npm, 'claude.cmd') } }).claudeBin, path.join(npm, 'bin', 'claude.exe'), 'so does the config');
 });
 
 test('a script whose program cannot be read is refused, not run through a shell', (t) => {
