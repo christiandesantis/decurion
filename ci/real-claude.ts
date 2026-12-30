@@ -379,18 +379,22 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
   /** What every harness is held to. */
   async contract() {
     await signIn([]);
-    const h = context({ env, home, config: {} });
-    const harness = harnessOf({ harness: 'claude' });
-    const root = harness.account(h, 'default', harness.usualDir(h));
-    const sessions = await harness.open(h, root, { mark: () => null, name: () => null });
+    const open = async () => {
+      const h = context({ env, home, config: {} });
+      const harness = harnessOf({ harness: 'claude' });
+      return harness.open(h, harness.account(h, 'default', harness.usualDir(h)), {
+        mark: () => null,
+        name: () => null,
+      });
+    };
     await contract({
-      sessions,
+      open,
       folder: project,
       answer: ANSWER,
       step: (file) => `DO Bash ${JSON.stringify({ command: `touch ${file}`, description: 'make a file' })}`,
       elsewhere: async () => {
         const p = cp.spawn(
-          h.programs.claude,
+          context({ env, home, config: {} }).programs.claude,
           ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
           { cwd: project, env, stdio: ['pipe', 'ignore', 'ignore'] },
         );
@@ -398,11 +402,11 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
           `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'hello from a script' } })}\n`,
         );
         const conversation = await until('its conversation', async () => {
-          const s = (await sessions.running()).find((x) => x.id === null);
+          const s = (await (await open()).running()).find((x) => x.id === null);
           return s?.sessionId ?? undefined;
         });
         await until('its answer', async () =>
-          (await sessions.list({ lastMessage: true })).some((s) => s.sessionId === conversation && s.lastMessage),
+          (await (await open()).list({ lastMessage: true })).some((s) => s.sessionId === conversation && s.lastMessage),
         );
         return {
           conversation,

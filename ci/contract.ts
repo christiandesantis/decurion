@@ -11,7 +11,7 @@ import type { Found, Message, Sessions, Turn } from '../src/harness/index.ts';
 
 /** A harness on a machine made up for it, and what differs from one to the other in how a test speaks to it. */
 export interface World {
-  sessions: Sessions;
+  open: () => Promise<Sessions>; // its account, opened anew as each command does
   folder: string; // where sessions are started
   answer: string; // what its stand-in says to everything
   step: (file: string) => string; // words that make it ask whether it may create a file
@@ -38,21 +38,34 @@ const message = (text: string): Message => ({
 
 const activity = (s: Found) => (s.running ? s.status : 'asleep');
 
-export async function contract({ sessions: all, folder, answer, step, elsewhere, say }: World): Promise<void> {
-  const row = async (conversation: string, ended = false) => {
-    const s = (await all.list({ ended })).find((x) => x.sessionId === conversation);
-    if (s) {
-      const { prompt: _prompt, answer: _answer, ...calls } = s.can;
-      for (const [ability, can] of Object.entries(calls))
-        assert.ok(!can || Object.hasOwn(all, ability), `${ability} is said of ${s.name}, and there is no call for it`);
-      assert.strictEqual(
-        s.rest === null,
-        s.running || s.heldElsewhere,
-        'rest is there when nothing runs, and only then',
-      );
+export async function contract({ open, folder, answer, step, elsewhere, say }: World): Promise<void> {
+  /** Sessions are open for as long as one command takes, so each thing done here has its own. */
+  const using = async <T>(use: (all: Sessions) => T | Promise<T>): Promise<T> => {
+    const all = await open();
+    try {
+      return await use(all);
+    } finally {
+      all.close();
     }
-    return s;
   };
+  const row = (conversation: string, ended = false) =>
+    using(async (all) => {
+      const s = (await all.list({ ended })).find((x) => x.sessionId === conversation);
+      if (s) {
+        const { prompt: _prompt, answer: _answer, ...calls } = s.can;
+        for (const [ability, can] of Object.entries(calls))
+          assert.ok(
+            !can || Object.hasOwn(all, ability),
+            `${ability} is said of ${s.name}, and there is no call for it`,
+          );
+        assert.strictEqual(
+          s.rest === null,
+          s.running || s.heldElsewhere,
+          'rest is there when nothing runs, and only then',
+        );
+      }
+      return s;
+    });
   const is = (conversation: string, what: string) =>
     until(`it to be ${what}`, async () => {
       const s = await row(conversation);
@@ -60,11 +73,11 @@ export async function contract({ sessions: all, folder, answer, step, elsewhere,
     });
   const turnsOf = async (s: Found) => {
     const turns: Turn[] = [];
-    await all.read(s, { tools: false }, (turn) => turns.push(turn));
+    await using((all) => all.read(s, { tools: false }, (turn) => turns.push(turn)));
     return turns;
   };
 
-  const started = await all.start(folder, { prompt: 'hello', name: 'one' });
+  const started = await using((all) => all.start(folder, { prompt: 'hello', name: 'one' }));
   assert.ok(!started.untrusted);
   const id = started.session.sessionId;
   assert.ok(id, 'a new session says which conversation it is');
@@ -74,42 +87,42 @@ export async function contract({ sessions: all, folder, answer, step, elsewhere,
     [one.can.read, one.can.message, one.can.attach, one.can.stop, one.can.wake].join(),
     'true,true,true,true,false',
   );
-  assert.ok((await all.running()).some((s) => s.sessionId === id));
+  assert.ok((await using((all) => all.running())).some((s) => s.sessionId === id));
   const [first] = await until('its answer', async () => {
     const turns = await turnsOf(one);
     return turns[0]?.items.some((i) => i.type === 'text' && i.text === answer) && turns;
   });
   assert.deepStrictEqual([first.from, first.prompt], ['user', 'hello']);
-  assert.strictEqual((await all.lastMessage(one))?.text, answer);
+  assert.strictEqual((await using((all) => all.lastMessage(one)))?.text, answer);
   say('start: it runs in its folder under its name, and what was said can be read');
 
-  assert.ok(all.message && all.attach && all.stop && all.wake);
-  const sent = await all.message(one, message('the key is in place'), { verify: true });
-  assert.strictEqual(sent.seen, true);
+  const sent = await using((all) => all.message?.(one, message('the key is in place'), { verify: true }));
+  assert.strictEqual(sent?.seen, true);
   const peer = await until('the message', async () => (await turnsOf(one))[1]);
   assert.strictEqual(peer.from, 'peer');
   assert.match(peer.prompt, /the key is in place/);
   say('message: it is there as the words of another session, not of the person');
 
-  const line = all.attach(await is(id, 'idle'));
-  assert.ok(line.length > 1 && line.every((word) => typeof word === 'string'));
+  const quiet = await is(id, 'idle');
+  const line = await using((all) => all.attach?.(quiet));
+  assert.ok(line && line.length > 1 && line.every((word) => typeof word === 'string'));
 
-  await all.message(one, message(`\n${step('asked.txt')}\n`), { verify: false });
+  await using((all) => all.message?.(one, message(`\n${step('asked.txt')}\n`), { verify: false }));
   const asks = await is(id, 'waiting');
   assert.ok(asks.needs, 'one that waits says for what');
   say('a step that needs a yes: it waits, and says for what');
 
-  assert.strictEqual(await all.stop(asks), null);
+  assert.strictEqual(await using((all) => all.stop?.(asks)), null);
   const asleep = await is(id, 'asleep');
   assert.deepStrictEqual([asleep.can.wake, asleep.can.message, asleep.rest?.state], [true, false, 'asleep']);
   say(`stop: asleep, ${asleep.rest?.why}`);
 
-  const woken = await all.wake(asleep, {});
-  assert.strictEqual(woken.session.sessionId, id);
+  const woken = await using((all) => all.wake?.(asleep, {}));
+  assert.strictEqual(woken?.session.sessionId, id);
   const back = await is(id, 'idle');
   assert.ok((await turnsOf(back)).length >= 2);
   say('wake: the same conversation, with all that was said');
-  assert.strictEqual(await all.stop(back), null);
+  assert.strictEqual(await using((all) => all.stop?.(back)), null);
 
   const other = await elsewhere();
   const theirs = await until('the session of somebody else', () => row(other.conversation));
