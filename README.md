@@ -43,6 +43,8 @@ flowchart LR
         there["Decurion, only while<br/>it answers"] --> dc["Claude Code<br/>default account"]
         there --> dw["Claude Code<br/>work account"]
     end
+    dc ~~~ room["#160;#160;#160;#160;#160;#160;#160;#160;#160;#160;"]:::none
+    classDef none fill:none,stroke:none
 ```
 
 | The harness | Decurion |
