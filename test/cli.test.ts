@@ -7,6 +7,7 @@ import { HELP } from '../src/cli/help.ts';
 import { bundle, sshProgram } from './parts.ts';
 import { commandLine, quote, configPath } from './parts.ts';
 import {
+  row,
   WINDOWS,
   WORK,
   HOSTS,
@@ -56,20 +57,6 @@ function localHost(t, { hosts = HOSTS, ...fake } = {}) {
   return { home, hostDeps: hostDeps(home, { exec: fx.exec, live: [11], config: { hosts } }), calls: fx.calls };
 }
 
-const row = (over) => ({
-  account: 'default',
-  id: 'dev00001',
-  sessionId: 'dev00001-full',
-  name: 'dev-one',
-  kind: 'background',
-  running: true,
-  status: 'idle',
-  state: 'done',
-  cwd: '/home/sam/x',
-  class: 'running',
-  sleep: null,
-  ...over,
-});
 const usual = { account: 'default', dir: '/home/sam/.claude', plain: true };
 const work = { account: 'work', dir: '/home/sam/.claude-work', plain: false };
 const listed =
@@ -97,7 +84,7 @@ function spawner() {
 
 test('args: flags anywhere, host letters from the config, and a prompt after --', () => {
   const p = parse(['open', 'webapp', '-r'], { hostFlags: ['r'] });
-  assert.deepStrictEqual([p.cmd, p.positional, p.opts.r], ['open', ['webapp'], true]);
+  assert.deepStrictEqual([p.cmd, p.positional, p.opts.letters], ['open', ['webapp'], ['r']]);
   const n = parse(['new', '--name', 'x', '--host=devbox', '--', '--weird', 'prompt']);
   assert.deepStrictEqual([n.positional, n.opts.name, n.opts.host, n.after], [[], 'x', 'devbox', ['--weird', 'prompt']]);
   assert.throws(() => parse(['ls', '--bogus']), /unknown flag/);
@@ -554,6 +541,7 @@ test("summary, search and read go to the session's host by its exact id and acco
     status: null,
     class: 'asleep-waiting-for-you',
   });
+  const about = { session: sess, root: work, program: REMOTE_CLAUDE, home: '/home/sam' };
   const { ssh, calls } = stubSsh({
     devbox: (req) => {
       if (req.op === 'find') return found('name', sess, work);
@@ -561,7 +549,7 @@ test("summary, search and read go to the session's host by its exact id and acco
         return {
           ok: true,
           result: {
-            session: sess,
+            ...about,
             name: 'dev-one',
             title: 'A title',
             job: {
@@ -572,13 +560,26 @@ test("summary, search and read go to the session's host by its exact id and acco
               suggestedReply: 'A',
               intent: 'build it',
               updatedAt: '2026-11-26T10:00:00.000Z',
+              result: null,
             },
+            cutOff: null,
             intent: 'build it',
             intentFrom: 'job',
             turns: 12,
             prompts: [{ turn: 11, at: '2026-11-26T09:00:00.000Z', text: 'and now?' }],
             lastMessage: { turn: 12, at: '2026-11-26T09:59:00.000Z', text: 'A or B?' },
-            subagents: [{ id: 'a1', parent: null, type: 'Explore', description: 'look around', running: true }],
+            subagents: [
+              {
+                id: 'a1',
+                parent: null,
+                type: 'Explore',
+                description: 'look around',
+                model: null,
+                running: true,
+                startedAt: null,
+                updatedAt: null,
+              },
+            ],
             transcript: '/w/dev00001-full.jsonl',
           },
         };
@@ -586,7 +587,7 @@ test("summary, search and read go to the session's host by its exact id and acco
         return {
           ok: true,
           result: {
-            session: sess,
+            ...about,
             words: req.words,
             total: 3,
             offset: 0,
@@ -602,7 +603,7 @@ test("summary, search and read go to the session's host by its exact id and acco
       return {
         ok: true,
         result: {
-          session: sess,
+          ...about,
           from: 4,
           to: 5,
           total: 12,
@@ -612,7 +613,7 @@ test("summary, search and read go to the session's host by its exact id and acco
               from: 'user',
               at: '2026-11-26T08:00:00.000Z',
               prompt: 'do it',
-              items: [{ type: 'text', text: 'done' }],
+              items: [{ type: 'text', at: null, text: 'done' }],
             },
             {
               turn: 5,

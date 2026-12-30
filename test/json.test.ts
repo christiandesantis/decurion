@@ -12,6 +12,7 @@ import cp from 'node:child_process';
 import * as json from '../src/output/json.ts';
 import {
   NODE,
+  row,
   localArgv,
   socketPath,
   writeKey,
@@ -420,10 +421,7 @@ test('activity: one word from what Claude Code reports', () => {
 });
 
 test('a last message in a list is cut and says so', () => {
-  const s = json.sessionOf('laptop', {
-    running: true,
-    lastMessage: { at: null, text: 'x'.repeat(json.PREVIEW_MAX + 1) },
-  });
+  const s = json.sessionOf('laptop', row({ lastMessage: { at: null, text: 'x'.repeat(json.PREVIEW_MAX + 1) } }));
   assert.deepStrictEqual([s.lastMessage.text.length, s.lastMessage.truncated], [json.PREVIEW_MAX, true]);
 });
 

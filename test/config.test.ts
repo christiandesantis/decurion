@@ -151,7 +151,7 @@ test('hosts: names, prefixes, letters, this machine by its hostname, and its ssh
   assert.deepStrictEqual(fleet.hostOrder(f), ['laptop', 'hub', 'devbox', 'devbox-two']);
   assert.deepStrictEqual(fleet.hostOrder({ hosts, here: 'devbox' }), ['devbox', 'hub', 'devbox-two']);
   assert.strictEqual(fleet.pickHost({}, f), null);
-  assert.strictEqual(fleet.pickHost({ r: true }, f), 'hub');
+  assert.strictEqual(fleet.pickHost({ letters: ['r'] }, f), 'hub');
   assert.strictEqual(fleet.pickHost({ host: 'devbox' }, f), 'devbox');
   assert.strictEqual(fleet.pickHost({ host: 'devbox-t' }, f), 'devbox-two');
   assert.strictEqual(fleet.pickHost({ host: 'laptop' }, f), 'laptop');
@@ -159,8 +159,8 @@ test('hosts: names, prefixes, letters, this machine by its hostname, and its ssh
     () => fleet.pickHost({ host: 'dev' }, f),
     /unknown host "dev"; hosts are laptop, hub, devbox, devbox-two/,
   );
-  assert.throws(() => fleet.pickHost({ r: true, d: true }, f), /use -r or -d, not both/);
-  assert.throws(() => fleet.pickHost({ r: true, host: 'hub' }, f), /use --host or -r, not both/);
+  assert.throws(() => fleet.pickHost({ letters: ['r', 'd'] }, f), /use -r or -d, not both/);
+  assert.throws(() => fleet.pickHost({ letters: ['r'], host: 'hub' }, f), /use --host or -r, not both/);
   assert.deepStrictEqual(
     ['laptop', 'hub', 'devbox-two'].map((n) => fleet.hostFlag(n, f)),
     ['', '-r', '--host devbox-two'],

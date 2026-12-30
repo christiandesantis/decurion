@@ -6,26 +6,27 @@ import { Failure } from '../util/errors.ts';
 import { realOrSelf } from '../util/files.ts';
 import { findBin } from '../util/programs.ts';
 import { APP } from '../host/config.ts';
-import { keptEnv } from './shared.ts';
+import type { Host } from '../host/context.ts';
+import type { Ran } from '../util/programs.ts';
+import { keptEnv, type Manager, type Runs } from './shared.ts';
 
 const EVERY_SECONDS = 300;
 const BOOTSTRAP_TRIES = 10; // launchd may still be ending the job that a new one replaces
 const BOOT_AGENT = `${APP}-boot`;
 const SNAPSHOT_AGENT = `${APP}-snapshot`;
 
-function xml(v) {
-  return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function xml(v: string): string {
+  return v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 /**
  * The launch agents by file name. launchd loads both at login: `boot` runs then, and the first
  * snapshot follows five minutes later. `log` takes what goes wrong.
  * @param {{ node: string, script: string, env: Record<string, string|undefined>, log: string }} m
- * @returns {Record<string, string>}
  */
-function launchAgents({ node, script, env, log }) {
-  const text = (v) => `<string>${xml(v)}</string>`;
-  const agent = (label, verb, keys) => `<?xml version="1.0" encoding="UTF-8"?>
+function launchAgents({ node, script, env, log }: Runs): Record<string, string> {
+  const text = (v: string) => `<string>${xml(v)}</string>`;
+  const agent = (label: string, verb: string, keys: string) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -38,7 +39,7 @@ function launchAgents({ node, script, env, log }) {
   <key>EnvironmentVariables</key>
   <dict>
 ${keptEnv(env)
-  .map((k) => `    <key>${k}</key>\n    ${text(env[k])}\n`)
+  .map(([name, value]) => `    <key>${name}</key>\n    ${text(value)}\n`)
   .join('')}  </dict>
   <key>StandardErrorPath</key>
   ${text(log)}
@@ -64,20 +65,22 @@ ${keys}</dict>
  * The Node to write into a launch agent. Homebrew's lies in a folder of its version and goes with
  * the next update, so the link to it on PATH is taken where there is one.
  */
-export function lastingNode(h, node) {
+export function lastingNode(h: Host, node: string): string {
   const link = findBin('node', h.env, []);
   return link !== 'node' && realOrSelf(link) === realOrSelf(node) ? link : node;
 }
 
-function launchctl(h, ...args) {
+function launchctl(h: Host, ...args: string[]): Ran {
   return h.exec('launchctl', args, { env: h.env, cwd: h.home });
 }
 
-function guiDomain(h) {
-  return `gui/${h.uid === undefined ? process.getuid() : h.uid}`;
+function guiDomain(h: Host): string {
+  return `gui/${h.uid}`;
 }
 
-export const launchd = {
+export const launchd: Manager = {
+  atLogin: true,
+  node: lastingNode,
   former: [], // the version of the former name had none
   dir: (h) => path.join(h.home, 'Library', 'LaunchAgents'),
   names: [`${BOOT_AGENT}.plist`, `${SNAPSHOT_AGENT}.plist`],

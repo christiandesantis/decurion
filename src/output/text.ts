@@ -1,18 +1,35 @@
 /** Plain-text output of `agents`: tables and short reports, no colour and no symbols. */
 
 import { originText } from '../host/find.ts';
-import { UNFINISHED } from '../host/state.ts';
+import type { Mark } from '../harness/index.ts';
+import type { Answers, Match, Row } from '../host/protocol.ts';
+import { unfinished as isUnfinished } from '../host/state.ts';
+import type { HostReply } from '../reach/index.ts';
+import type { Broken, Installed, Status, Uninstalled } from '../service/index.ts';
+import type { Begun, Checked, Marked, On, Sent } from './json.ts';
+import type { Activity } from './schema.ts';
+import { toMs } from '../util/text.ts';
 
 const LINGER_NOTE =
   'note: your user services start at login, not at boot; to start them at boot run: loginctl enable-linger';
 
-function short(p, home) {
+/** A session with the name of its host. */
+export type HostRow = Row & { host: string };
+
+/** The sessions as `ls` shows them, and what it leaves out. */
+export interface Arranged {
+  rows: HostRow[];
+  unfinished: number;
+  hiddenDone: number;
+}
+
+function short(p: string | null, home?: string | null): string {
   if (!p) return '';
   return home && (p === home || p.startsWith(`${home}/`) || p.startsWith(`${home}\\`)) ? `~${p.slice(home.length)}` : p;
 }
 
 /** A length of time in one unit: minutes under an hour, hours under two days, then days. */
-export function ago(ms) {
+export function ago(ms: number): string {
   const m = Math.max(0, Math.floor(ms / 60000));
   if (m < 60) return `${m}m`;
   if (m < 48 * 60) return `${Math.floor(m / 60)}h`;
@@ -20,8 +37,8 @@ export function ago(ms) {
 }
 
 /** How long a sleeping session has slept, or null when that is not known. */
-function slept(s, now) {
-  const since = s.sleep && s.sleep.since ? Date.parse(s.sleep.since) : NaN;
+function slept(s: Row, now: number): string | null {
+  const since = toMs(s.sleep?.since);
   return Number.isFinite(since) ? ago(now - since) : null;
 }
 
@@ -29,7 +46,7 @@ function slept(s, now) {
  * One status word: what a running session is doing, or, for a background one that is not
  * running, its class: how long it has slept and its own claim, or its mark.
  */
-export function statusText(s, now = Date.now()) {
+export function statusText(s: Row, now = Date.now()): string {
   if (s.found) return `ended${slept(s, now) ? ` ${slept(s, now)} ago` : ''}`;
   if (s.kind === 'background' && !s.running && s.heldElsewhere) return 'open elsewhere (same conversation)';
   if (s.kind === 'background' && !s.running && s.sleep) {
@@ -45,11 +62,11 @@ export function statusText(s, now = Date.now()) {
   return parts.join(', ') || '-';
 }
 
-function table(rows, headers) {
-  const widths = headers.map((h, i) => Math.max(h.length, ...rows.map((r) => String(r[i]).length)));
-  const fmt = (r) =>
+function table(rows: readonly string[][], headers: readonly string[]): string {
+  const widths = headers.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]?.length ?? 0)));
+  const fmt = (r: readonly string[]) =>
     r
-      .map((c, i) => (i === r.length - 1 ? String(c) : String(c).padEnd(widths[i])))
+      .map((c, i) => (i === r.length - 1 ? c : c.padEnd(widths[i] ?? 0)))
       .join('  ')
       .replace(/\s+$/, '');
   return [fmt(headers), ...rows.map(fmt)].join('\n');
@@ -59,14 +76,12 @@ function table(rows, headers) {
  * The order `ls` shows: the possibly unfinished sessions first (every class of a sleeping
  * background session but parked and done), the most recently asleep first, then the rest as
  * listed. Done sessions are left out unless `all`; with `unfinished` only the first part.
- * @param {object[]} sessions rows with their host
- * @returns {{ rows: object[], unfinished: number, hiddenDone: number }}
  */
-export function arrange(sessions, { all = false, unfinished = false } = {}) {
-  const since = (s) => (s.sleep && Date.parse(s.sleep.since)) || 0;
-  const open = sessions.filter((s) => UNFINISHED.has(s.class)).sort((a, b) => since(b) - since(a));
+export function arrange(sessions: readonly HostRow[], { all = false, unfinished = false } = {}): Arranged {
+  const since = (s: HostRow) => toMs(s.sleep?.since) || 0;
+  const open = sessions.filter(isUnfinished).sort((a, b) => since(b) - since(a));
   if (unfinished) return { rows: open, unfinished: open.length, hiddenDone: 0 };
-  const rest = sessions.filter((s) => !UNFINISHED.has(s.class) && (all || s.class !== 'done'));
+  const rest = sessions.filter((s) => !isUnfinished(s) && (all || s.class !== 'done'));
   return {
     rows: [...open, ...rest],
     unfinished: open.length,
@@ -75,8 +90,8 @@ export function arrange(sessions, { all = false, unfinished = false } = {}) {
 }
 
 /** A line per host that did not answer, that only reports, or that answered with an account that failed. */
-function hostNotes(hosts, now) {
-  const notes = [];
+function hostNotes(hosts: readonly HostReply<'list'>[], now: number): string[] {
+  const notes: string[] = [];
   for (const h of hosts) {
     if (h.ok && h.result.reportedAt)
       notes.push(`${h.host}: as it reported ${ago(now - Date.parse(h.result.reportedAt))} ago`);
@@ -88,21 +103,23 @@ function hostNotes(hosts, now) {
 }
 
 /** A table whose HOST and ACCOUNT columns, the first two, show only when there is more than one to tell apart. */
-function sessionTable(hosts, rows, headers) {
+function sessionTable(hosts: readonly HostReply<'list'>[], rows: readonly string[][], headers: string[]): string {
   const accounts = new Set(hosts.filter((h) => h.ok).flatMap((h) => h.result.roots.map((r) => r.account)));
   const keep = [hosts.length > 1, accounts.size > 1];
-  const shown = (r) => r.filter((_, i) => i > 1 || keep[i]);
+  const shown = (r: readonly string[]) => r.filter((_, i) => i > 1 || keep[i]);
   return table(rows.map(shown), shown(headers));
 }
 
 /**
  * The merged `ls` table: one row per session in the order arrange gives, then what is hidden
  * and a line per host that did not answer.
- * @param {{ host: string, ok: boolean, error?: string, result?: object }[]} hosts
- * @param {{ rows: object[], unfinished: number, hiddenDone: number }} arranged
- * @param {{ name: string, script: string }|null} [broken] what service.broken gives
  */
-export function listView(hosts, arranged, now = Date.now(), broken = null) {
+export function listView(
+  hosts: readonly HostReply<'list'>[],
+  arranged: Arranged,
+  now = Date.now(),
+  broken: Broken | null = null,
+): string {
   const home = Object.fromEntries(hosts.filter((h) => h.ok).map((h) => [h.host, h.result.home]));
   const rows = arranged.rows.map((s) => [
     s.host,
@@ -138,15 +155,15 @@ export function listView(hosts, arranged, now = Date.now(), broken = null) {
 }
 
 /** `ls --unfinished`: only the possibly unfinished sessions, with how long each has slept and its claim. */
-export function unfinishedView(hosts, arranged, now = Date.now()) {
+export function unfinishedView(hosts: readonly HostReply<'list'>[], arranged: Arranged, now = Date.now()): string {
   const home = Object.fromEntries(hosts.filter((h) => h.ok).map((h) => [h.host, h.result.home]));
   const rows = arranged.rows.map((s) => [
     s.host,
     s.account,
     s.name || '(unnamed)',
-    s.id,
-    slept(s, now) || '?',
-    s.sleep.claim,
+    s.id ?? '',
+    slept(s, now) ?? '?',
+    s.sleep?.claim ?? '',
     short(s.cwd, home[s.host]),
   ]);
   const lines = [
@@ -160,9 +177,9 @@ export function unfinishedView(hosts, arranged, now = Date.now()) {
 }
 
 /** `check`: a line for each host, and one for each of its accounts. */
-export function checkView(hosts, now = Date.now()) {
+export function checkView(hosts: readonly Checked[], now = Date.now()): string {
   const width = Math.max(...hosts.map((h) => h.host.length));
-  const line = (first, rest) => `${first.padEnd(width)}  ${rest}`;
+  const line = (first: string, rest: string) => `${first.padEnd(width)}  ${rest}`;
   return hosts
     .flatMap((h) => {
       if (!h.ok)
@@ -174,7 +191,7 @@ export function checkView(hosts, now = Date.now()) {
               : `${h.code === 'unreachable' ? 'unreachable' : 'failed'} (${h.error})`,
           ),
         ];
-      if (h.result.reportedAt)
+      if ('reportedAt' in h.result)
         return [line(h.host, `only reports, last ${ago(now - Date.parse(h.result.reportedAt))} ago`)];
       const { harness, accounts, config } = h.result;
       return [
@@ -194,18 +211,18 @@ export function checkView(hosts, now = Date.now()) {
 }
 
 /** What a session does once `agents wait` is over. */
-export function waitView(r) {
+export function waitView(r: { host: string; session: Row; activity: Activity }): string {
   const s = r.session;
   return `${s.name || '(unnamed)'} (${s.id || (s.sessionId || '').slice(0, 8)}) on ${r.host}: ${r.activity}${s.needs ? `, ${s.needs}` : ''}`;
 }
 
 /** What `agents park` or `agents done` did. */
-export function markView(r) {
+export function markView(r: Marked): string {
   const s = r.session;
   const m = r.mark;
   const flag = r.hostFlag ? `${r.hostFlag} ` : '';
   const lines = [
-    `${m.mark === 'parked' ? 'parked' : 'done'}    ${s.name || '(unnamed)'} (${s.id}) on ${r.host}, ${m.account} account`,
+    `${m.mark === 'parked' ? 'parked' : 'done'}    ${s.name || '(unnamed)'} (${s.id}) on ${r.host}, ${r.root.account} account`,
   ];
   if (m.handoff) lines.push(`handoff  ${m.handoff}`);
   if (m.note) lines.push(`note     ${m.note}`);
@@ -219,7 +236,14 @@ export function markView(r) {
 }
 
 /** What `agents park --dry-run` or `agents done --dry-run` would do, and where a handoff could go. */
-export function markPlanView(r) {
+export function markPlanView(r: {
+  host: string;
+  account: string;
+  session: Row;
+  self: boolean;
+  mark: Mark['mark'];
+  handoffPath: string | null;
+}): string {
   const s = r.session;
   return [
     `${s.name || '(unnamed)'} (${s.id}) on ${r.host}, ${r.account} account${r.self ? ', this session' : ''}`,
@@ -231,7 +255,7 @@ export function markPlanView(r) {
 }
 
 /** What `agents wake` did, and whether the link stayed the same. */
-export function wakeView(r) {
+export function wakeView(r: On<Answers['wake']>): string {
   const s = r.session;
   const lines = [
     `${r.woken ? 'woken' : 'running'}    ${s.name || '(unnamed)'} (${s.id}) on ${r.host}, ${r.root.account} account${r.woken ? '' : `: ${r.note}`}`,
@@ -245,7 +269,7 @@ export function wakeView(r) {
   return lines.join('\n');
 }
 
-export function startView(r) {
+export function startView(r: Begun): string {
   const s = r.session;
   const lines = [`started  ${s.name}  (id ${s.id}) on ${r.host}, ${s.account} account`, `folder   ${s.cwd}`];
   if (s.link || r.remoteControl) lines.push(`remote   ${s.link || 'not connected yet'}`);
@@ -254,7 +278,7 @@ export function startView(r) {
   return lines.join('\n');
 }
 
-export function peekView(r, { full = false } = {}) {
+export function peekView(r: On<Answers['peek']>, { full = false } = {}): string {
   const s = r.session;
   const msg = r.lastMessage && cut(r.lastMessage.text, 1500, full);
   const lines = [
@@ -272,7 +296,7 @@ export function peekView(r, { full = false } = {}) {
 }
 
 /** The numbered list `open` picks from: the `ls` columns with a number in front. */
-export function pickView(rows) {
+export function pickView(rows: readonly (Match & { host: string; home?: string | null | undefined })[]): string {
   const body = rows.map((t, i) => {
     const s = t.session;
     return [
@@ -289,12 +313,12 @@ export function pickView(rows) {
   return table(body, ['#', 'HOST', 'ACCOUNT', 'NAME', 'ID', 'STATUS', 'KIND', 'FOLDER']);
 }
 
-function cut(text, max, full) {
+function cut(text: string, max: number, full: boolean): string {
   if (!text) return text;
   return !full && text.length > max ? `${text.slice(0, max)} [cut at ${max} characters; --full for all]` : text;
 }
 
-function when(iso) {
+function when(iso: string | null): string {
   return iso
     ? String(iso)
         .replace('T', ' ')
@@ -302,14 +326,14 @@ function when(iso) {
     : '';
 }
 
-function indent(text, pad = '  ') {
+function indent(text: string, pad = '  '): string {
   return String(text)
     .split('\n')
     .map((l) => (l ? pad + l : l))
     .join('\n');
 }
 
-export function summaryView(r, { full = false } = {}) {
+export function summaryView(r: On<Answers['summary']>, { full = false } = {}): string {
   const s = r.session;
   const j = r.job;
   const flag = r.hostFlag ? `${r.hostFlag} ` : '';
@@ -359,23 +383,25 @@ export function summaryView(r, { full = false } = {}) {
   return lines.join('\n');
 }
 
-export function searchView(r) {
+export function searchView(r: On<Answers['search']>): string {
   const s = r.session;
   const ref = s.id || s.sessionId;
   const head = `${s.name || '(unnamed)'}  ${ref}  on ${r.host}: ${r.total} of ${r.turns} turns hold ${r.words.map((w) => `"${w}"`).join(' and ')}`;
   if (!r.total) return head;
+  const [first] = r.matches;
+  if (!first) return `${head}; none after the first ${r.offset}`;
   const lines = [`${head}; newest first, ${r.offset + 1}-${r.offset + r.matches.length} shown`];
   for (const m of r.matches)
     lines.push('', `turn ${m.turn} (${m.from}, ${when(m.at)}), in the ${m.part}:`, `  ${m.snippet}`);
   const flag = r.hostFlag ? `${r.hostFlag} ` : '';
   lines.push(
     '',
-    `read one: agents read ${flag}${ref} --turns ${r.matches[0].turn}${r.next !== null ? `; more: --offset ${r.next}` : ''}`,
+    `read one: agents read ${flag}${ref} --turns ${first.turn}${r.next !== null ? `; more: --offset ${r.next}` : ''}`,
   );
   return lines.join('\n');
 }
 
-export function readView(r) {
+export function readView(r: On<Answers['read']>): string {
   const s = r.session;
   const lines = [
     `${s.name || '(unnamed)'}  ${s.id || s.sessionId}  on ${r.host}: turns ${r.from}-${r.to} of ${r.total}`,
@@ -394,13 +420,13 @@ export function readView(r) {
   return lines.join('\n');
 }
 
-export function bootView(r) {
+export function bootView(r: Answers['boot']): string {
   if (!r.plan.length) return r.dryRun ? 'nothing to respawn' : 'nothing to respawn (logged)';
   return r.plan.map((p) => `${p.account}  ${p.id}  ${p.name || ''}  ${p.result}`).join('\n');
 }
 
 /** One line for a sent message, then its notes. */
-export function sendView(r) {
+export function sendView(r: Sent): string {
   const s = r.session;
   const seen =
     r.seen === true
@@ -416,7 +442,7 @@ export function sendView(r) {
 }
 
 /** What `agents service` did, would do, or found. */
-export function serviceView(r) {
+export function serviceView(r: Installed | Uninstalled | Status): string {
   if (r.action === 'status') {
     const lines = r.units.map(
       (u) =>

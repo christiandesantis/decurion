@@ -181,17 +181,17 @@ test('resolve: id prefix, exact name, part of a name; a running background copy 
 test('stop refuses an interactive session', (t) => {
   const { h, calls } = setup(t);
   assert.throws(
-    () => host.stop(h, 'in-terminal'),
+    () => host.stop(h, { query: 'in-terminal' }),
     (e) => e.code === 'refused' && /open in a terminal, not a background session/.test(e.message),
   );
   assert.ok(!calls.some((c) => c.args[0] === 'stop'));
-  const r = host.stop(h, 'bg-live');
+  const r = host.stop(h, { query: 'bg-live' });
   assert.strictEqual(r.stopped, true);
   assert.deepStrictEqual(
     calls.filter((c) => c.args[0] === 'stop').map((c) => c.args),
     [['stop', 'cccc3333']],
   );
-  assert.strictEqual(host.stop(h, 'bg-stopped').stopped, false);
+  assert.strictEqual(host.stop(h, { query: 'bg-stopped' }).stopped, false);
 });
 
 test('screen text: control sequences and spinner fragments go, the words stay', () => {

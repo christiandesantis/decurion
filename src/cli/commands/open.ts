@@ -4,19 +4,23 @@ import * as harness from '../../harness/index.ts';
 import { Failure, usage } from '../../util/errors.ts';
 import { commandLine, quote, shq } from '../../util/text.ts';
 import { notOurs } from '../../host/find.ts';
+import type { Request } from '../../host/protocol.ts';
 import { fanOut, hostFlag, hostOrder, pickHost, run } from '../../reach/index.ts';
 import { onAccount } from './overview.ts';
+import type { CommandLine, Options } from '../args.ts';
+import type { Deps } from '../deps.ts';
 import { emit, out } from '../output.ts';
-import { fail, findTarget, placeRequest } from '../target.ts';
+import { fail, findTarget, placeRequest, type Found } from '../target.ts';
 import { harnessArgv, defaultAsk, interactive } from '../terminal.ts';
 import * as json from '../../output/json.ts';
+import type { OpenAnswer, TrustAnswer } from '../../output/schema.ts';
 import * as view from '../../output/text.ts';
 
 /**
  * The first prompt of a session started `--from` another: it points at the earlier session's
  * handoff, with the caller's own words first when given. Refused when there is neither.
  */
-function fromPrompt(src, handoff, text) {
+function fromPrompt(src: Found, handoff: string | null, text: string): string {
   const who = `${src.session.name || 'the earlier session'} (${src.session.id})`;
   if (!handoff && !text)
     throw new Failure(
@@ -29,45 +33,38 @@ function fromPrompt(src, handoff, text) {
   return `${text}\n\nThe handoff from the earlier session ${who} is at ${handoff}; read it first.`;
 }
 
-export async function newSession(parsed, deps) {
+/** The session that a new one carries on from, and where that makes it start. */
+async function carryOn(name: string, text: string, opts: Options, deps: Deps) {
+  if (opts.project !== undefined || opts.path !== undefined)
+    throw usage("--from starts in the earlier session's folder; give no --project or --path");
+  const src = await findTarget(name, opts, deps);
+  const { session: s } = src;
+  if (s.kind !== 'background' || s.found)
+    throw new Failure(`${s.name ?? s.sessionId} is not a background session; --from takes a parked one`, 'refused');
+  if (!s.cwd) throw new Failure(`${s.name ?? s.id} has no folder on record`, 'refused');
+  const from = { id: s.id, name: s.name, handoff: s.sleep?.mark?.handoff ?? null };
+  const prompt = fromPrompt(src, from.handoff, text);
+  return { from, target: src.host, place: { account: src.root.account, path: s.cwd }, prompt };
+}
+
+export async function newSession(parsed: CommandLine, deps: Deps): Promise<number> {
   const { opts, positional, after } = parsed;
   if (positional.length && after.length)
     throw usage('give the prompt once: as the bare words, or after -- when it starts with a dash');
   if (opts.remoteControl && opts.noRemoteControl) throw usage('give --remote-control or --no-remote-control, not both');
-  const text = after.length ? after.join(' ') : positional.join(' ');
-  let place;
-  let from = null;
-  if (opts.from !== undefined) {
-    if (opts.project !== undefined || opts.path !== undefined)
-      throw usage("--from starts in the earlier session's folder; give no --project or --path");
-    const src = await findTarget(String(opts.from), opts, deps);
-    if (src.session.kind !== 'background' || src.session.found)
-      throw new Failure(
-        `${src.session.name || src.session.sessionId} is not a background session; --from takes a parked one`,
-        'refused',
-      );
-    if (!src.session.cwd) throw new Failure(`${src.session.name || src.session.id} has no folder on record`, 'refused');
-    const mark = src.session.sleep && src.session.sleep.mark;
-    from = { id: src.session.id, name: src.session.name, handoff: (mark && mark.handoff) || null };
-    place = {
-      target: src.host,
-      req: { account: src.root.account, path: src.session.cwd, prompt: fromPrompt(src, from.handoff, text) },
-    };
-  } else {
-    place = placeRequest(opts, deps);
-    place.req.prompt = text || undefined;
-  }
-  const { target, req } = place;
-  Object.assign(req, { op: 'start', name: opts.name, worktree: opts.worktree, model: opts.model, effort: opts.effort });
-  if (opts.remoteControl || opts.noRemoteControl) req.remoteControl = Boolean(opts.remoteControl);
+  const text = (after.length ? after : positional).join(' ');
+  const { from, target, place, prompt } =
+    opts.from === undefined
+      ? { from: null, ...placeRequest(opts, deps), prompt: text || undefined }
+      : await carryOn(opts.from, text, opts, deps);
+  const { name, worktree, model, effort } = opts;
+  const remoteControl = opts.remoteControl ?? (opts.noRemoteControl ? false : undefined);
+  const req: Request<'start'> = { ...place, op: 'start', prompt, name, worktree, model, effort, remoteControl };
   const res = await run(target, req, deps);
-  if (!res.ok) throw fail(res, target === deps.here ? null : target);
-  const r = { host: target, hostFlag: hostFlag(target, deps), from, ...res.result };
-  if (from)
-    r.notes = [
-      ...r.notes,
-      `from ${from.name || from.id} (${from.id})${from.handoff ? `, handoff ${from.handoff}` : ''}`,
-    ];
+  if (!res.ok) throw fail(res, target, deps);
+  const notes = [...res.result.notes];
+  if (from) notes.push(`from ${from.name ?? from.id} (${from.id})${from.handoff ? `, handoff ${from.handoff}` : ''}`);
+  const r: json.Begun = { ...res.result, host: target, hostFlag: hostFlag(target, deps), from, notes };
   emit(opts, view.startView(r), json.newJson(r));
   return 0;
 }
@@ -76,83 +73,79 @@ export async function newSession(parsed, deps) {
  * `trust`: open Claude Code in a folder it does not trust yet, so the person at this terminal
  * can answer its trust question. Never answers it, and never writes the trust itself.
  */
-export async function trust(parsed, deps) {
+export async function trust(parsed: CommandLine, deps: Deps): Promise<number> {
   const { opts } = parsed;
-  const { target, req } = placeRequest(opts, deps);
+  const { target, place } = placeRequest(opts, deps);
+  const here = target === deps.here;
   const ask = async () => {
-    const res = await run(target, { op: 'trustPlan', ...req }, deps);
-    if (!res.ok) throw fail(res, target === deps.here ? null : target);
+    const res = await run(target, { op: 'trustPlan', ...place }, deps);
+    if (!res.ok) throw fail(res, target, deps);
     return res.result;
   };
-  const plan = await ask();
-  const where = `${plan.dir} on the ${plan.account} account`;
-  const argv = plan.trusted ? null : harnessArgv(target, plan.root, plan.program, [], deps, plan.dir);
-  if (plan.trusted || opts.print || opts.json) {
-    const line = plan.trusted ? `${where} is already trusted` : commandLine(argv, deps.platform);
+  const { dir, account, trusted, root, program } = await ask();
+  const where = `${dir} on the ${account} account`;
+  const answered = (argv: string[] | null): TrustAnswer => json.answer({ host: target, dir, account, trusted, argv });
+  if (trusted) {
+    emit(opts, `${where} is already trusted`, answered(null));
+    return 0;
+  }
+  const argv = harnessArgv(target, root, program, [], deps, dir);
+  if (opts.print || opts.json) {
     // Windows PowerShell has no &&.
     const cd =
-      deps.platform === 'win32'
-        ? `Set-Location -LiteralPath ${quote(plan.dir, deps.platform)};`
-        : `cd ${shq(plan.dir)} &&`;
-    emit(
-      opts,
-      target === deps.here && !plan.trusted ? `${cd} ${line}` : line,
-      json.answer({ host: target, dir: plan.dir, account: plan.account, trusted: plan.trusted, argv }),
-    );
+      deps.platform === 'win32' ? `Set-Location -LiteralPath ${quote(dir, deps.platform)};` : `cd ${shq(dir)} &&`;
+    const line = commandLine(argv, deps.platform);
+    emit(opts, here ? `${cd} ${line}` : line, answered(argv));
     return 0;
   }
   if (!interactive(deps))
     throw new Failure('trust needs a person at a terminal; --print gives the command to run in one', 'refused');
   out(`Claude Code will ask whether you trust ${where}. Answer it, then leave with /exit.\n`);
-  await deps.spawn(argv[0], argv.slice(1), target === deps.here ? { cwd: plan.dir } : {});
+  const [bin, ...args] = argv;
+  await deps.spawn(bin, args, here ? { cwd: dir } : {});
   if (!(await ask()).trusted) throw new Failure(`${where} is still not trusted`, 'untrusted');
   out(`${where} is trusted now\n`);
   return 0;
 }
 
 /** Every background session on every host, numbered, and the one the person picks; null when they pick none. */
-async function pickSession(parsed, deps) {
-  const chosen = pickHost(parsed.opts, deps);
-  const hosts = (await fanOut(chosen ? [chosen] : hostOrder(deps), { op: 'list' }, deps)).map((h) =>
-    onAccount(h, parsed.opts.account),
+async function pickSession({ opts }: CommandLine, deps: Deps): Promise<Found | null> {
+  const chosen = pickHost(opts, deps);
+  const replies = await fanOut(chosen ? [chosen] : hostOrder(deps), { op: 'list' }, deps);
+  const hosts = replies.map((h) => onAccount(h, opts.account));
+  const [first, another] = hosts;
+  if (first && !another && !first.ok) throw fail(first, first.host, deps);
+  const rows = hosts.flatMap((h) => {
+    if (!h.ok) return [];
+    const { sessions, roots, program, home } = h.result;
+    return sessions.flatMap((session) => {
+      const root = roots.find((r) => r.account === session.account);
+      const can = session.kind === 'background' && !session.wontOpen && !session.reported;
+      return can && root && program !== undefined ? [{ host: h.host, session, root, program, home }] : [];
+    });
+  });
+  const down = hosts.flatMap((h) =>
+    h.ok ? [] : [`${h.host}: ${h.code === 'unreachable' ? 'unreachable' : 'failed'} (${h.error})`],
   );
-  if (hosts.length === 1 && !hosts[0].ok) throw fail(hosts[0], hosts[0].host === deps.here ? null : hosts[0].host);
-  const rows = hosts
-    .filter((h) => h.ok)
-    .flatMap((h) =>
-      h.result.sessions
-        .filter((s) => s.kind === 'background' && !s.wontOpen && !s.reported)
-        .map((s) => ({
-          host: h.host,
-          session: s,
-          root: h.result.roots.find((r) => r.account === s.account),
-          program: h.result.program,
-          home: h.result.home,
-        })),
-    );
-  const down = hosts
-    .filter((h) => !h.ok)
-    .map((h) => `${h.host}: ${h.code === 'unreachable' ? 'unreachable' : 'failed'} (${h.error})`);
   out(
     `${[rows.length ? view.pickView(rows) : 'no background sessions', ...(down.length ? ['', ...down] : [])].join('\n')}\n`,
   );
   if (!rows.length) return null;
-  const text = String(await (deps.ask || defaultAsk)(`open which (1-${rows.length}, Enter for none): `)).trim();
+  const text = (await (deps.ask ?? defaultAsk)(`open which (1-${rows.length}, Enter for none): `)).trim();
   if (!text) return null;
-  const n = Number(text);
-  if (!Number.isInteger(n) || n < 1 || n > rows.length)
-    throw usage(`"${text}" is not a number from 1 to ${rows.length}`);
-  return rows[n - 1];
+  const picked = /^\d+$/.test(text) ? rows[Number(text) - 1] : undefined;
+  if (!picked) throw usage(`"${text}" is not a number from 1 to ${rows.length}`);
+  return picked;
 }
 
 /**
  * `open`: attach to a background session in this terminal. `--print` (and `--json`) give the
  * program and arguments instead, for another program to run in a terminal of its own.
  */
-export async function open(parsed, deps) {
+export async function open(parsed: CommandLine, deps: Deps): Promise<number> {
   const { opts } = parsed;
-  const query = parsed.positional[0];
-  const print = Boolean(opts.print || opts.json);
+  const [query] = parsed.positional;
+  const print = opts.print ?? opts.json ?? false;
   if (!query && print) throw usage('agents open <name|id> --print');
   if (!print && !interactive(deps))
     throw new Failure(
@@ -165,19 +158,18 @@ export async function open(parsed, deps) {
     return 0;
   }
   const s = t.session;
-  const why = notOurs(s) || (s.wontOpen && `${s.name || s.id} ${s.wontOpen}`);
-  if (why) throw new Failure(`refused: ${why}, on ${t.host}; only background sessions can be attached to`, 'refused');
+  const why = notOurs(s) ?? (s.wontOpen && `${s.name ?? s.id} ${s.wontOpen}`);
+  if (why || s.id === null)
+    throw new Failure(`refused: ${why}, on ${t.host}; only background sessions can be attached to`, 'refused');
   const argv = harnessArgv(t.host, t.root, t.program, harness.attachArgs(s.id), deps);
   if (print) {
-    emit(
-      opts,
-      commandLine(argv, deps.platform),
-      json.answer({ host: t.host, session: json.sessionOf(t.host, s), argv }),
-    );
+    const answer: OpenAnswer = json.answer({ host: t.host, session: json.sessionOf(t.host, s), argv });
+    emit(opts, commandLine(argv, deps.platform), answer);
     return 0;
   }
   // Opening a parked or done session wakes it, so its mark stops counting.
-  if (!s.running && s.sleep && s.sleep.mark && !s.sleep.mark.wokenAt)
+  if (!s.running && s.sleep?.mark && !s.sleep.mark.wokenAt)
     await run(t.host, { op: 'markWoken', account: t.root.account, id: s.id }, deps);
-  return deps.spawn(argv[0], argv.slice(1));
+  const [bin, ...args] = argv;
+  return deps.spawn(bin, args);
 }

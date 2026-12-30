@@ -4,12 +4,12 @@ import fs from 'node:fs';
 
 import * as harness from '../harness/index.ts';
 import { configPath } from './config.ts';
+import type { Host } from './context.ts';
 import { roots } from './folders.ts';
+import type { Answers } from './protocol.ts';
 
-/**
- * @returns {{ harness: { name: string, program: string, version: string|null, minimum: string }, accounts: { account: string, dir: string, signedIn: boolean|null, login: string }[], config: string|null, state: string }} `signedIn` is null when the harness did not say, `config` when there is no config file
- */
-export function check(h) {
+/** `signedIn` is null when the harness did not say, `config` when there is no config file. */
+export function check(h: Host): Answers['check'] {
   const version = harness.programVersion(h);
   const config = configPath(h.home, h.env, h.platform);
   return {

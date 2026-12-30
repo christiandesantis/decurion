@@ -4,16 +4,34 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { isoOrNull, toMs } from '../../util/text.ts';
+import type {
+  Classified,
+  JobState,
+  Kind,
+  Lifecycle,
+  LogPosition,
+  Mark,
+  RootRef,
+  SessionClass,
+  SessionEvent,
+} from '../types.ts';
 
 const LOG_READ_MAX = 4 * 1024 * 1024; // the most of a supervisor log read at once; older lines are skipped
 const LOG_HEAD_BYTES = 64; // the log's first bytes, compared to tell a rotated or rewritten log from a grown one
 const SHUTDOWN_KILL_WINDOW_MS = 60000; // a supervisor kills its workers moments after it logs its shutdown
-const REAPED_KEYS = ['deadEpochReapedAt', 'reapedMidWorkAt', 'reapedUnsettledAt'];
 
 /** The supervisor's log of an account. */
-function logFile(root) {
+function logFile(root: RootRef): string {
   return path.join(root.dir, 'daemon.log');
 }
+
+/** What one line of the log says. */
+type LogEvent =
+  | { at: string; kind: 'shutdown'; cause: string }
+  | { at: string; kind: 'supervisor-start' }
+  | { at: string; kind: 'retire'; id: string; cause: string; idle: string }
+  | { at: string; kind: 'settled'; id: string; reason: string }
+  | { at: string; kind: 'started'; id: string };
 
 /**
  * One line of a root's `daemon.log` as a lifecycle event, or null for a line that is not one:
@@ -21,24 +39,22 @@ function logFile(root) {
  * `bg retire <id>: <cause>, idle <N>[, ...]`, `bg settled <id> (<reason>)` and
  * `bg claimed|claimed-spare|spawned <id>`. The format is Claude Code's own and may change.
  */
-export function parseLogLine(line) {
-  const m = /^\[([^\]]+)\] \[(\w+)\] (.*)$/.exec(line);
-  if (!m) return null;
-  const [, at, who, msg] = m;
+export function parseLogLine(line: string): LogEvent | null {
+  const [, at, who, msg] = /^\[([^\]]+)\] \[(\w+)\] (.*)$/.exec(line) ?? [];
+  if (at === undefined || msg === undefined) return null;
   if (who === 'supervisor') {
-    const sd = /^shutting down \(cause=([^,)\s]+)/.exec(msg);
-    if (sd) return { at, kind: 'shutdown', cause: sd[1] };
-    if (/daemon start|^workers=/.test(msg)) return { at, kind: 'supervisor-start' };
-    return null;
+    const [, cause] = /^shutting down \(cause=([^,)\s]+)/.exec(msg) ?? [];
+    if (cause !== undefined) return { at, kind: 'shutdown', cause };
+    return /daemon start|^workers=/.test(msg) ? { at, kind: 'supervisor-start' } : null;
   }
   if (who !== 'bg') return null;
-  let x = /^bg retire ([0-9a-f]{6,}): ([A-Za-z-]+), idle ([^,\s]+)/.exec(msg);
-  if (x) return { at, kind: 'retire', id: x[1], cause: x[2], idle: x[3] };
-  x = /^bg settled ([0-9a-f]{6,}) \(([^)]*)\)/.exec(msg);
-  if (x) return { at, kind: 'settled', id: x[1], reason: x[2] };
-  x = /^bg (?:claimed-spare|claimed|spawned) ([0-9a-f]{6,})/.exec(msg);
-  if (x) return { at, kind: 'started', id: x[1] };
-  return null;
+  const [, retired, why, idle] = /^bg retire ([0-9a-f]{6,}): ([A-Za-z-]+), idle ([^,\s]+)/.exec(msg) ?? [];
+  if (retired !== undefined && why !== undefined && idle !== undefined)
+    return { at, kind: 'retire', id: retired, cause: why, idle };
+  const [, settled, reason] = /^bg settled ([0-9a-f]{6,}) \(([^)]*)\)/.exec(msg) ?? [];
+  if (settled !== undefined && reason !== undefined) return { at, kind: 'settled', id: settled, reason };
+  const [, started] = /^bg (?:claimed-spare|claimed|spawned) ([0-9a-f]{6,})/.exec(msg) ?? [];
+  return started === undefined ? null : { at, kind: 'started', id: started };
 }
 
 /**
@@ -48,7 +64,7 @@ export function parseLogLine(line) {
  * or `ended` (it settled some other way). The settle that follows a retire stays part of the
  * retire. Folding the same lines twice gives the same record.
  */
-export function applyLogEvent(rec, e) {
+export function applyLogEvent(rec: Lifecycle, e: LogEvent): void {
   if (e.kind === 'shutdown') {
     rec.shutdown = { cause: e.cause, at: e.at };
     return;
@@ -71,13 +87,13 @@ export function applyLogEvent(rec, e) {
     const sd = rec.shutdown;
     const gap = sd ? Date.parse(e.at) - Date.parse(sd.at) : NaN;
     rec.sessions[e.id] =
-      gap >= 0 && gap <= SHUTDOWN_KILL_WINDOW_MS
+      sd && gap >= 0 && gap <= SHUTDOWN_KILL_WINDOW_MS
         ? { event: 'killed-by-shutdown', at: e.at, cause: sd.cause }
         : { event: 'killed', at: e.at };
     return;
   }
   const prev = rec.sessions[e.id];
-  if (prev && prev.event === 'retired') {
+  if (prev?.event === 'retired') {
     prev.settled = e.reason;
     return;
   }
@@ -91,8 +107,11 @@ export function applyLogEvent(rec, e) {
  * cut to its tail. A last line still being written is left for the next read. Null when the
  * log does not exist.
  */
-export function readLogSince(file, saved) {
-  let fd;
+export function readLogSince(
+  file: string,
+  saved: LogPosition | null,
+): { text: string; log: LogPosition; reset: boolean } | null {
+  let fd: number;
   try {
     fd = fs.openSync(file, 'r');
   } catch {
@@ -104,7 +123,7 @@ export function readLogSince(file, saved) {
     const headBuf = Buffer.alloc(headLen);
     fs.readSync(fd, headBuf, 0, headLen, 0);
     const head = headBuf.toString('base64');
-    const same = saved && saved.ino === st.ino && saved.head === head && saved.offset <= st.size;
+    const same = saved?.ino === st.ino && saved.head === head && saved.offset <= st.size;
     let start = same ? saved.offset : 0;
     let cut = false;
     if (st.size - start > LOG_READ_MAX) {
@@ -128,7 +147,7 @@ export function readLogSince(file, saved) {
     return {
       text: buf.subarray(from, end).toString('utf8'),
       log: next,
-      reset: Boolean(saved && saved.offset && !same),
+      reset: Boolean(saved?.offset && !same),
     };
   } finally {
     fs.closeSync(fd);
@@ -136,9 +155,20 @@ export function readLogSince(file, saved) {
 }
 
 /** Whether a mark still holds: not woken through `agents`, and the session has not started again since. */
-export function markHolds(mark, ev) {
-  if (!mark || mark.wokenAt || !['parked', 'done'].includes(mark.mark)) return false;
-  return !(ev && ev.event === 'started' && Date.parse(ev.at) > Date.parse(mark.at));
+export function markHolds(mark: Mark | null, ev: SessionEvent | null | undefined): mark is Mark {
+  if (!mark || mark.wokenAt) return false;
+  return !(ev?.event === 'started' && Date.parse(ev.at) > Date.parse(mark.at));
+}
+
+interface Asleep {
+  running: boolean;
+  state?: string | null;
+}
+
+interface Facts {
+  ev?: SessionEvent | null | undefined;
+  st?: Pick<JobState, 'state' | 'needs' | 'updatedAt' | 'reapedAt'> | null;
+  mark?: Mark | null;
 }
 
 /**
@@ -156,46 +186,50 @@ export function markHolds(mark, ev) {
  * | asleep-says-finished | retired with cause `settled` and state `done` |
  * | asleep-other | anything else: another retire cause, an end from outside, no record |
  *
- * @param {{ kind: string, running: boolean, state?: string }} s
- * @param {{ ev?: object|null, st?: object|null, mark?: object|null }} facts
- * @returns {{ class: string, claim: string, since: string|null, cause: string|null, state: string|null, needs: string|null, mark: object|null }|null}
+ * Null for any other session.
  */
-export function classify(s, { ev = null, st = null, mark = null } = {}) {
+export function classify(s: Asleep & { kind: 'background' }, facts?: Facts): Classified;
+export function classify(s: Asleep & { kind: Kind }, facts?: Facts): Classified | null;
+export function classify(s: Asleep & { kind: Kind }, { ev = null, st = null, mark = null }: Facts = {}) {
   if (s.kind !== 'background') return null;
-  const state = (st && st.state) || s.state || null;
-  const base = { state, needs: (st && st.needs) || null, mark: mark || null };
+  const state = st?.state ?? s.state ?? null;
+  const base = { state, needs: st?.needs ?? null, mark };
   if (s.running) return { class: 'running', claim: 'running', since: null, cause: null, ...base };
   const evAt = ev ? toMs(ev.at) : NaN;
   const updated = st ? toMs(st.updatedAt) : NaN;
   const sinceEv = isoOrNull(Number.isFinite(evAt) ? evAt : updated);
-  const out = (cls, claim, cause, since = sinceEv) => ({ class: cls, claim, since, cause, ...base });
+  const out = (cls: SessionClass, claim: string, cause: string | null, since = sinceEv): Classified => ({
+    class: cls,
+    claim,
+    since,
+    cause,
+    ...base,
+  });
   if (markHolds(mark, ev)) return out(mark.mark, mark.mark, null, mark.at);
-  const reaped = Math.max(...REAPED_KEYS.map((k) => toMs(st && st[k])).filter(Number.isFinite));
-  if (Number.isFinite(reaped) && !(evAt > reaped))
-    return out('interrupted', 'interrupted', 'reaped', isoOrNull(reaped));
-  if (ev && ev.event === 'killed-by-shutdown')
-    return out('interrupted', 'interrupted', `supervisor shutdown (${ev.cause})`);
-  if (ev && ev.event === 'started')
+  const reaped = st?.reapedAt ?? null;
+  if (reaped !== null && !(evAt > reaped)) return out('interrupted', 'interrupted', 'reaped', isoOrNull(reaped));
+  if (ev?.event === 'killed-by-shutdown') return out('interrupted', 'interrupted', `supervisor shutdown (${ev.cause})`);
+  if (ev?.event === 'started')
     return out(
       'interrupted',
       'interrupted',
       'its supervisor ended',
       isoOrNull(Math.max(evAt, Number.isFinite(updated) ? updated : -Infinity)),
     );
-  const retired = ev && ev.event === 'retired' ? ev.cause : null;
+  const retired = ev?.event === 'retired' ? ev.cause : null;
   if (state === 'blocked' || base.needs || retired === 'idle-prompt')
-    return out('asleep-waiting-for-you', 'waiting for you', retired || (ev && ev.event) || state);
+    return out('asleep-waiting-for-you', 'waiting for you', retired ?? ev?.event ?? state);
   if (retired === 'abandoned-stale') return out('asleep-stuck', 'stuck', retired);
-  if ((ev && ev.event === 'killed') || (!ev && state === 'stopped'))
+  if (ev?.event === 'killed' || (!ev && state === 'stopped'))
     return out('stopped-by-hand', 'stopped by hand', 'killed');
   if (retired === 'settled' && state === 'done') return out('asleep-says-finished', 'says finished', retired);
   if (retired) return out('asleep-other', `retired (${retired}${state ? `, ${state}` : ''})`, retired);
-  if (ev && ev.event === 'ended') return out('asleep-other', `ended (${ev.reason})`, ev.reason);
+  if (ev?.event === 'ended') return out('asleep-other', `ended (${ev.reason})`, ev.reason);
   return out('asleep-other', 'no record', null);
 }
 
 /** Bring a record of each session's last event up to date with what the log gained since. */
-export function updateEvents(root, rec) {
+export function updateEvents(root: RootRef, rec: Lifecycle): void {
   const read = readLogSince(logFile(root), rec.log);
   if (!read) return;
   for (const line of read.text.split(/\r?\n/)) {

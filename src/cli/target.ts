@@ -3,38 +3,62 @@
 import os from 'node:os';
 import path from 'node:path';
 
-import { Failure, usage } from '../util/errors.ts';
 import { originText } from '../host/find.ts';
-import { fanOut, hostFlag, hostOrder, pickHost, run } from '../reach/index.ts';
+import type { Answers, Asked, FarOp, Match, Request, Row } from '../host/protocol.ts';
+import { fanOut, hostFlag, hostOrder, pickHost, run, type HostReply, type Refused } from '../reach/index.ts';
 import { onlyReports } from '../reach/report.ts';
+import { Failure, usage } from '../util/errors.ts';
+import type { Options } from './args.ts';
+import type { Deps } from './deps.ts';
 
-export function fail(res, where) {
-  return new Failure(where ? `${where}: ${res.error}` : res.error, res.code);
+/** What a host answered instead of a result, as an error; it names the host unless that is this one. */
+export function fail(res: Refused, host: string, { here }: { here: string }): Failure {
+  return new Failure(host === here ? res.error : `${host}: ${res.error}`, res.code);
+}
+
+/** A session that a command line means, and where it is. */
+export interface Found extends Match {
+  host: string;
+  program: string;
 }
 
 /** A session's short id, for messages. */
-function sid(s) {
-  return s.id || (s.sessionId || '').slice(0, 8);
+function sid(s: Row): string {
+  return s.id ?? (s.sessionId ?? '').slice(0, 8);
 }
 
-const KEY = /^(.+)\/([A-Za-z0-9][\w-]*\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\+\w+)?)$/;
+const KEY = /^(.+)\/([A-Za-z0-9][\w-]*)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\+\w+)?)$/;
 
 /** A session's key (docs/json.md, "A session") as its host and the rest; null for a name or id. */
-function readKey(query, opts, deps) {
-  const [, name, rest] = KEY.exec(query) || [];
-  if (!name) return null;
-  if (!hostOrder(deps).includes(name))
+function readKey(query: string, opts: Options, deps: Deps): { host: string; query: string } | null {
+  const [, host, account, conversation] = KEY.exec(query) ?? [];
+  if (!host || !account) return null;
+  if (!hostOrder(deps).includes(host))
     throw new Failure(
-      `no host ${name} here, which the key ${query} names; hosts are ${hostOrder(deps).join(', ')}`,
+      `no host ${host} here, which the key ${query} names; hosts are ${hostOrder(deps).join(', ')}`,
       'not-found',
     );
-  const [account] = rest.split('/');
   const picked = pickHost(opts, deps);
-  if ((picked && picked !== name) || (opts.account && opts.account !== account))
+  if ((picked && picked !== host) || (opts.account && opts.account !== account))
     throw usage(
-      `the key names the ${account} account on ${name}; leave out --host and --account, or give the ones it names`,
+      `the key names the ${account} account on ${host}; leave out --host and --account, or give the ones it names`,
     );
-  return { host: name, query: rest };
+  return { host, query: `${account}/${conversation}` };
+}
+
+const RANKS = ['id', 'name', 'part'] as const;
+
+/** The best kind of match that any host has, and all of that kind: an id over an exact name over part of a name. */
+function bestOf(found: readonly HostReply<'find'>[]): { host: string; match: Match; program: string | undefined }[] {
+  for (const by of RANKS) {
+    const hits = found.flatMap((r) =>
+      r.ok && r.result.by === by
+        ? r.result.matches.map((match) => ({ host: r.host, match, program: r.result.program }))
+        : [],
+    );
+    if (hits.length) return hits;
+  }
+  return [];
 }
 
 /**
@@ -43,45 +67,39 @@ function readKey(query, opts, deps) {
  * best kind of match wins (an id over an exact name over part of a name). More than one is
  * refused with the matches, so the caller picks with --host, --account or the id.
  */
-export async function findTarget(query, opts, deps) {
+export async function findTarget(query: string | undefined, opts: Options, deps: Deps): Promise<Found> {
   if (!query) throw usage('a session name or id is needed');
-  const key = readKey(String(query), opts, deps);
-  const req = { op: 'find', query: key ? key.query : query, account: opts.account };
-  const chosen = key ? key.host : pickHost(opts, deps);
-  let found;
-  if (chosen) {
-    found = [{ host: chosen, ...(await run(chosen, req, deps)) }];
-  } else {
-    const local = { host: deps.here, ...(await run(deps.here, req, deps)) };
-    if (local.ok && local.result.by === 'id' && local.result.matches.length === 1) found = [local];
-    else found = [local, ...(await fanOut(hostOrder(deps).slice(1), req, deps))];
+  const key = readKey(query, opts, deps);
+  const req: Request<'find'> = { op: 'find', query: key?.query ?? query, account: opts.account };
+  const chosen = key?.host ?? pickHost(opts, deps);
+  let found = await fanOut([chosen ?? deps.here], req, deps);
+  const [first] = found;
+  const foundHere = first?.ok && first.result.by === 'id' && first.result.matches.length === 1;
+  if (!chosen && !foundHere) found = [...found, ...(await fanOut(hostOrder(deps).slice(1), req, deps))];
+
+  const hits = bestOf(found);
+  const [hit, another] = hits;
+  if (hit && !another) {
+    const { host, match, program } = hit;
+    if (match.session.reported || program === undefined)
+      throw new Failure(`refused: ${onlyReports(host, match.session)}`, 'refused');
+    return { host, ...match, program };
   }
-  const ranks = ['id', 'name', 'part'];
-  const ok = found.filter((r) => r.ok && r.result.matches.length);
-  const best = Math.min(...ok.map((r) => ranks.indexOf(r.result.by)));
-  const hits = ok
-    .filter((r) => ranks.indexOf(r.result.by) === best)
-    .flatMap((r) =>
-      r.result.matches.map((m) => ({ host: r.host, session: m.session, root: m.root, program: r.result.program })),
-    );
-  if (hits.length === 1 && hits[0].session.reported)
-    throw new Failure(`refused: ${onlyReports(hits[0].host, hits[0].session)}`, 'refused');
-  if (hits.length === 1) return hits[0];
-  const down = found.filter((r) => !r.ok && r.code === 'unreachable').map((r) => r.host);
-  const downNote = down.length ? ` (not reachable: ${down.join(', ')})` : '';
-  if (hits.length > 1) {
+  const refused = found.filter((r) => !r.ok);
+  const down = refused.filter((r) => r.code === 'unreachable');
+  const downNote = down.length ? ` (not reachable: ${down.map((r) => r.host).join(', ')})` : '';
+  if (hit) {
     const lines = hits.map(
-      (t) =>
-        `  ${t.host}  ${t.root.account}  ${t.session.name || '(unnamed)'}  ${sid(t.session)}  ${originText(t.session)}${t.session.running ? '' : ', stopped'}`,
+      ({ host, match: { root, session: s } }) =>
+        `  ${host}  ${root.account}  ${s.name ?? '(unnamed)'}  ${sid(s)}  ${originText(s)}${s.running ? '' : ', stopped'}`,
     );
     throw new Failure(
       `"${query}" matches ${hits.length} sessions; pick one with --host or --account, or give the id${downNote}:\n${lines.join('\n')}`,
       'ambiguous',
     );
   }
-  const failed = found.find((r) => !r.ok && r.code !== 'unreachable');
-  if (failed) throw fail(failed, failed.host === deps.here ? null : failed.host);
-  if (chosen && down.length) throw fail(found[0], chosen);
+  const failed = refused.find((r) => r.code !== 'unreachable') ?? (chosen ? down[0] : undefined);
+  if (failed) throw fail(failed, failed.host, deps);
   const looked = found.filter((r) => r.ok).map((r) => r.host);
   throw new Failure(
     `no session "${query}"${opts.account ? ` on the ${opts.account} account` : ''} on ${looked.join(', ') || 'any host'}${downNote}`,
@@ -89,35 +107,36 @@ export async function findTarget(query, opts, deps) {
   );
 }
 
+/** The operations that are about one session. */
+type OnSession = { [O in FarOp]: Asked[O] extends { query: string } ? O : never }[FarOp];
+
 /** Run an operation on the host a session is on, naming the session exactly; throws what it answers with when it fails. */
-export async function onTarget(t, req, deps) {
-  const res = await run(
-    t.host,
-    { query: t.session.key || t.session.id || t.session.sessionId, account: t.root.account, ...req },
-    deps,
-  );
-  if (!res.ok) throw fail(res, t.host === deps.here ? null : t.host);
-  return { host: t.host, hostFlag: hostFlag(t.host, deps), ...res.result };
+export async function onTarget<O extends OnSession>(
+  t: Found,
+  ask: (which: { query: string; account: string }) => Request<O>,
+  deps: Deps,
+): Promise<Answers[O] & { host: string; hostFlag: string }> {
+  const query = t.session.key ?? t.session.id ?? t.session.sessionId;
+  if (!query) throw new Failure(`${t.session.name ?? 'the session'} on ${t.host} has no id yet`);
+  const res = await run(t.host, ask({ query, account: t.root.account }), deps);
+  if (!res.ok) throw fail(res, t.host, deps);
+  return { ...res.result, host: t.host, hostFlag: hostFlag(t.host, deps) };
 }
 
 /** Where a new session or a trust question goes: the host, and the folder as that host should read it. */
-export function placeRequest(opts, deps) {
+export function placeRequest(opts: Options, deps: Deps): { target: string; place: Asked['trustPlan'] } {
   if (opts.project !== undefined && opts.path !== undefined) throw usage('give --project or --path, not both');
-  const target = pickHost(opts, deps) || deps.here;
-  const req = { account: opts.account };
-  if (opts.project !== undefined) req.project = String(opts.project);
-  if (opts.path !== undefined) {
-    req.path = String(opts.path);
-    // The caller's shell turned ~ into this machine's home; on another host it means that host's.
-    const home = (deps.hostDeps && deps.hostDeps.home) || os.homedir();
-    if (target !== deps.here && (req.path === home || req.path.startsWith(`${home}${path.sep}`)))
-      req.path = `~${req.path.slice(home.length).split(path.sep).join('/')}`;
-  }
-  if (target === deps.here) req.cwd = deps.cwd;
-  return { target, req };
+  const target = pickHost(opts, deps) ?? deps.here;
+  const { account, project } = opts;
+  if (target === deps.here) return { target, place: { account, project, path: opts.path, cwd: deps.cwd } };
+  // The caller's shell turned ~ into this machine's home; on another host it means that host's.
+  const home = deps.hostDeps?.home ?? os.homedir();
+  const inHome = opts.path === home || opts.path?.startsWith(`${home}${path.sep}`);
+  const there = inHome ? `~${opts.path?.slice(home.length).split(path.sep).join('/')}` : opts.path;
+  return { target, place: { account, project, path: there } };
 }
 
-export function wholeNumber(v, flag) {
+export function wholeNumber(v: string | undefined, flag: string): number | undefined {
   if (v === undefined) return undefined;
   const n = Number(v);
   if (!Number.isInteger(n) || n < 0) throw usage(`${flag} takes a whole number`);

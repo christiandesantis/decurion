@@ -6,35 +6,57 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import * as harness from '../harness/index.ts';
+import type { JobState, Mark, SessionEvent } from '../harness/index.ts';
 import { readJson, writeJsonAtomic } from '../util/files.ts';
+import { count, fields } from '../util/unknown.ts';
 import { autoMarkDone } from './autodone.ts';
-import { roots } from './folders.ts';
-import { readMark, recordLifecycle, renameHint, safeLifecycle, snapshotName } from './state.ts';
+import type { Host } from './context.ts';
+import { accountOf, roots } from './folders.ts';
+import type { Answers, Asked, BootStep } from './protocol.ts';
+import {
+  liveIds,
+  readMark,
+  readSnapshot,
+  recordLifecycle,
+  renameHint,
+  safeLifecycle,
+  snapshotFile,
+  snapshotName,
+  type Snapshot,
+} from './state.ts';
 
-function bootTime(h) {
+function bootTime(h: Host): number {
   return h.now() - h.uptime() * 1000;
 }
+
+type Saved = { saved: false; file: string; reason: string } | { saved: true; file: string; count: number };
 
 /**
  * Record which background sessions run right now, per root, for `boot` to bring back after a
  * reboot. Read from the registry (no supervisor is started). Skipped until `boot` has run since
  * this machine started, so an early run cannot overwrite the list a reboot left behind.
  */
-export function snapshot(h) {
-  const file = path.join(h.stateDir, 'running.json');
-  const prev = readJson(file);
-  const booted = readJson(path.join(h.stateDir, 'boot.json'));
+export function snapshot(h: Host): Saved {
+  const file = snapshotFile(h);
+  const prev = readSnapshot(h);
+  const booted = count(fields(readJson(path.join(h.stateDir, 'boot.json')))['at']);
   const since = bootTime(h);
-  if (prev && prev.savedAt < since && !(booted && booted.at >= since)) {
+  if (prev && prev.savedAt < since && !(booted !== null && booted >= since)) {
     return { saved: false, file, reason: 'the list predates this boot and boot has not run yet' };
   }
-  const out = { savedAt: h.now(), roots: {} };
+  const out: Snapshot = { savedAt: h.now(), roots: {} };
+  let running = 0;
   for (const root of roots(h)) {
-    const live = harness.registry(root).filter((e) => e.background && e.id && h.isLive(e.pid));
-    out.roots[root.dir] = live.map((e) => ({ id: e.id, sessionId: e.sessionId, name: e.name }));
+    const live = harness
+      .registry(root)
+      .flatMap((e) =>
+        e.background && e.id && h.isLive(e.pid) ? [{ id: e.id, sessionId: e.sessionId, name: e.name }] : [],
+      );
+    out.roots[root.dir] = live;
+    running += live.length;
   }
   writeJsonAtomic(file, out);
-  return { saved: true, file, count: Object.values(out.roots).reduce((n, l) => n + l.length, 0) };
+  return { saved: true, file, count: running };
 }
 
 /**
@@ -42,7 +64,7 @@ export function snapshot(h) {
  * (see lifecycle), then sessions asleep past the auto-done limit marked done. No later step can
  * undo or fail the snapshot; their errors are reported in the result.
  */
-export function snapshotAll(h) {
+export function snapshotAll(h: Host): Answers['snapshot'] {
   return { ...snapshot(h), lifecycle: recordLifecycle(h), autoDone: autoMarkDone(h) };
 }
 
@@ -63,47 +85,41 @@ export function snapshotAll(h) {
  * its own. Decided for every session before any respawn, since a respawn starts the
  * supervisor, which may rewrite the others' state.
  */
-export function bootPlan(h) {
-  const snap = readJson(path.join(h.stateDir, 'running.json')) || { roots: {} };
-  const plan = [];
-  for (const root of roots(h)) {
+export function bootPlan(h: Host): BootStep[] {
+  const snap = readSnapshot(h);
+  return roots(h).flatMap((root) => {
     const events = safeLifecycle(h, root).sessions;
-    const ids = new Map();
-    for (const e of snap.roots[root.dir] || []) ids.set(e.id, 'snapshot');
+    const ids = new Map<string, BootStep['from']>();
+    for (const e of snap?.roots[root.dir] ?? []) ids.set(e.id, 'snapshot');
     for (const id of harness.strandedIds(h, root)) if (!ids.has(id)) ids.set(id, 'roster');
-    const liveIds = new Set();
-    for (const e of harness.registry(root)) {
-      if (h.isLive(e.pid)) {
-        if (e.sessionId) liveIds.add(e.sessionId);
-        if (e.id) liveIds.add(e.id);
-      }
-    }
-    for (const [id, from] of ids) {
+    const live = liveIds(h, root);
+    return [...ids].map(([id, from]): BootStep => {
       const st = harness.jobState(root, id);
-      const ev = events[id] || null;
-      const mark = readMark(h, root.account, id);
-      let skip = null;
-      if (!st) skip = 'removed';
-      else if (harness.isShellCommand(st)) skip = 'a shell command, which would run again';
-      else if (harness.markHolds(mark, ev)) skip = mark.mark === 'parked' ? 'parked' : 'marked done';
-      else if (ev && ev.event === 'killed-by-shutdown') skip = null;
-      else if (st.state === 'stopped' || (ev && ev.event === 'killed')) skip = 'stopped on purpose';
-      else if (ev && ev.event === 'retired') skip = `asleep (retired by its supervisor: ${ev.cause})`;
-      if (!skip && st && (liveIds.has(id) || (st.sessionId && liveIds.has(st.sessionId)))) skip = 'already running';
+      const runs = live.has(id) || (st?.sessionId ? live.has(st.sessionId) : false);
+      const skip = whyLeft(st, readMark(h, root.account, id), events[id]) ?? (runs ? 'already running' : null);
       // A job that keeps no name comes back as its id; the snapshot still has the name it ran under.
       const lost = st && !st.name ? snapshotName(snap, root, id) : null;
-      plan.push({
+      return {
         account: root.account,
         rootDir: root.dir,
         id,
-        name: (st && st.name) || lost,
+        name: st?.name ?? lost,
         from,
         skip,
         ...(lost ? { nameLost: true } : {}),
-      });
-    }
-  }
-  return plan;
+      };
+    });
+  });
+}
+
+/** Why a session that ran before the reboot is not brought back, or null when the reboot is all that ended it. */
+function whyLeft(st: JobState | null, mark: Mark | null, ev: SessionEvent | undefined): string | null {
+  if (!st) return 'removed';
+  if (st.shell) return 'a shell command, which would run again';
+  if (harness.markHolds(mark, ev)) return mark.mark === 'parked' ? 'parked' : 'marked done';
+  if (ev?.event === 'killed-by-shutdown') return null;
+  if (st.state === 'stopped' || ev?.event === 'killed') return 'stopped on purpose';
+  return ev?.event === 'retired' ? `asleep (retired by its supervisor: ${ev.cause})` : null;
 }
 
 /**
@@ -112,54 +128,38 @@ export function bootPlan(h) {
  * unit's cgroup once boot exits, the supervisor and the sessions it just restarted included.
  * Under systemd (INVOCATION_ID is set for every unit) the respawn therefore runs in its own
  * transient scope, which outlives the unit.
- * @returns {[string, string[]]}
  */
-export function respawnCommand(h, id) {
+export function respawnCommand(h: Host, id: string): [bin: string, args: string[]] {
   const [bin, ...args] = harness.respawnArgv(h, id);
-  const direct = [bin, args];
-  if (h.platform !== 'linux' || !h.env.INVOCATION_ID) return direct;
-  return [
-    'systemd-run',
-    [
-      '--user',
-      '--scope',
-      '--collect',
-      '--quiet',
-      '--description=Claude Code background supervisor (agents boot)',
-      direct[0],
-      ...direct[1],
-    ],
-  ];
+  if (h.platform !== 'linux' || !h.env.INVOCATION_ID) return [bin, args];
+  const description = '--description=Claude Code background supervisor (agents boot)';
+  return ['systemd-run', ['--user', '--scope', '--collect', '--quiet', description, bin, ...args]];
 }
 
 /** Respawn what `bootPlan` picks, log it, and mark that boot ran. */
-export function boot(h, { dryRun = false } = {}) {
+export function boot(h: Host, { dryRun = false }: Asked['boot'] = {}): Answers['boot'] {
   const plan = bootPlan(h);
   if (!dryRun && plan.some((p) => !p.skip)) harness.requireProgram(h);
-  const log = [];
-  const rs = roots(h);
   for (const p of plan) {
-    if (p.skip || dryRun) {
-      p.result = p.skip ? `skipped: ${p.skip}` : 'would respawn';
-      continue;
-    }
-    const root = rs.find((r) => r.dir === p.rootDir);
-    const [bin, args] = respawnCommand(h, p.id);
-    const r = h.exec(bin, args, { env: harness.rootEnv(h, root), cwd: h.home, timeout: 90000 });
-    p.result =
-      r.code === 0 ? 'respawned' : `failed: ${(r.stderr || r.stdout).trim().split('\n').pop() || `exit ${r.code}`}`;
-    if (r.code === 0 && p.nameLost) p.result += ` (${renameHint(p.id, null, p.name)})`;
+    if (p.skip) p.result = `skipped: ${p.skip}`;
+    else p.result = dryRun ? 'would respawn' : respawn(h, p);
   }
   if (!dryRun) {
     const at = h.now();
-    for (const p of plan)
-      log.push(`${new Date(at).toISOString()} ${p.account} ${p.id} ${p.name || ''} (${p.from}): ${p.result}`);
+    const time = new Date(at).toISOString();
+    const log = plan.map((p) => `${time} ${p.account} ${p.id} ${p.name ?? ''} (${p.from}): ${p.result}\n`);
     fs.mkdirSync(h.stateDir, { recursive: true });
-    fs.appendFileSync(
-      path.join(h.stateDir, 'boot.log'),
-      log.length ? log.join('\n') + '\n' : `${new Date(at).toISOString()} nothing to respawn\n`,
-    );
+    fs.appendFileSync(path.join(h.stateDir, 'boot.log'), log.join('') || `${time} nothing to respawn\n`);
     writeJsonAtomic(path.join(h.stateDir, 'boot.json'), { at, plan });
   }
   return { dryRun, plan };
+}
+
+/** Bring one session back; gives how that went, for the log. */
+function respawn(h: Host, p: BootStep): string {
+  const root = accountOf(h, { root: { account: p.account } });
+  const [bin, args] = respawnCommand(h, p.id);
+  const r = h.exec(bin, args, { env: harness.rootEnv(h, root), cwd: h.home, timeout: 90000 });
+  if (r.code !== 0) return `failed: ${(r.stderr || r.stdout).trim().split('\n').pop() || `exit ${r.code}`}`;
+  return p.nameLost && p.name ? `respawned (${renameHint(p.id, null, p.name)})` : 'respawned';
 }

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as host from './parts.ts';
 import * as view from '../src/output/text.ts';
-import { localArgv, WORK, HOSTS, tmpHome, write, dirs, fakeExec, hostDeps, cli, stubSsh } from './helpers.ts';
+import { row, localArgv, WORK, HOSTS, tmpHome, write, dirs, fakeExec, hostDeps, cli, stubSsh } from './helpers.ts';
 
 const NOW = Date.parse('2026-11-30T20:00:00.000Z');
 const day = (hhmm, rest = ':00.000Z') => `2026-11-30T${hhmm}${rest}`;
@@ -262,11 +262,12 @@ test('classes: every way a background session can be', () => {
   const bg = { kind: 'background', running: false };
   const c = (facts, s = bg) => host.classify(s, facts);
   const ev = (event, extra = {}) => ({ event, at: day('12:00'), ...extra });
-  const st = (state, extra = {}) => ({ state, updatedAt: day('11:00'), ...extra });
+  const st = (state, extra = {}) => host.jobIn({ state, updatedAt: day('11:00'), ...extra });
+  const mark = (name) => host.markIn({ mark: name, at: day('11:59') }, 'default', 'aaaa0001');
   const rows = [
     [c({}, { kind: 'background', running: true }), 'running', 'running'],
-    [c({ ev: ev('killed'), st: st('done'), mark: { mark: 'parked', at: day('11:59') } }), 'parked', 'parked'],
-    [c({ ev: ev('killed'), st: st('done'), mark: { mark: 'done', at: day('11:59') } }), 'done', 'done'],
+    [c({ ev: ev('killed'), st: st('done'), mark: mark('parked') }), 'parked', 'parked'],
+    [c({ ev: ev('killed'), st: st('done'), mark: mark('done') }), 'done', 'done'],
     [c({ ev: ev('retired', { cause: 'settled' }), st: st('done') }), 'asleep-says-finished', 'says finished'],
     [c({ ev: ev('retired', { cause: 'idle-prompt' }), st: st('done') }), 'asleep-waiting-for-you', 'waiting for you'],
     [c({ ev: ev('ended', { reason: 'blocked' }), st: st('blocked') }), 'asleep-waiting-for-you', 'waiting for you'],
@@ -297,30 +298,35 @@ test('classes: every way a background session can be', () => {
 test('classes: a mark holds until the session is woken or starts again, and an old reap gives way to newer events', () => {
   const bg = { kind: 'background', running: false };
   const retired = { event: 'retired', cause: 'settled', at: day('12:00') };
-  const st = { state: 'done' };
+  const st = host.jobIn({ state: 'done' });
+  const marked = (m) => host.markIn(m, 'default', 'aaaa0001');
   assert.strictEqual(
-    host.classify(bg, { ev: retired, st, mark: { mark: 'parked', at: day('11:00'), wokenAt: day('11:30') } }).class,
+    host.classify(bg, { ev: retired, st, mark: marked({ mark: 'parked', at: day('11:00'), wokenAt: day('11:30') }) })
+      .class,
     'asleep-says-finished',
   );
   assert.strictEqual(
     host.classify(bg, {
       ev: { event: 'started', at: day('12:00') },
-      st: { state: 'working' },
-      mark: { mark: 'done', at: day('11:00') },
+      st: host.jobIn({ state: 'working' }),
+      mark: marked({ mark: 'done', at: day('11:00') }),
     }).class,
     'interrupted',
   );
   assert.strictEqual(
-    host.classify(bg, { ev: { event: 'killed', at: day('12:00') }, st, mark: { mark: 'done', at: day('11:59') } })
-      .class,
+    host.classify(bg, {
+      ev: { event: 'killed', at: day('12:00') },
+      st,
+      mark: marked({ mark: 'done', at: day('11:59') }),
+    }).class,
     'done',
   );
   assert.strictEqual(
-    host.classify(bg, { ev: retired, st: { state: 'done', reapedUnsettledAt: day('09:00') } }).class,
+    host.classify(bg, { ev: retired, st: host.jobIn({ state: 'done', reapedUnsettledAt: day('09:00') }) }).class,
     'asleep-says-finished',
   );
   assert.strictEqual(
-    host.classify(bg, { ev: retired, st, mark: { mark: 'snoozed', at: day('11:00') } }).class,
+    host.classify(bg, { ev: retired, st, mark: marked({ mark: 'snoozed', at: day('11:00') }) }).class,
     'asleep-says-finished',
   );
 });
@@ -495,10 +501,10 @@ test('ls --unfinished: only those, across hosts; an unreachable host is noted an
       ok: true,
       result: {
         home: '/home/sam',
-        roots: [{ account: 'work' }],
+        roots: [{ account: 'work', dir: '/home/sam/.claude-work', plain: false }],
         errors: [],
         sessions: [
-          {
+          row({
             account: 'work',
             id: 'dev00001',
             sessionId: 'dev00001-full',
@@ -516,8 +522,8 @@ test('ls --unfinished: only those, across hosts; an unreachable host is noted an
               needs: null,
               mark: null,
             },
-          },
-          {
+          }),
+          row({
             account: 'work',
             id: 'dev00002',
             name: 'live',
@@ -525,7 +531,7 @@ test('ls --unfinished: only those, across hosts; an unreachable host is noted an
             running: true,
             class: 'running',
             sleep: null,
-          },
+          }),
         ],
       },
     }),

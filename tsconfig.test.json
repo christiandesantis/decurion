@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // A test that reads past what is there fails by itself.
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["src", "test", "ci"]
+}

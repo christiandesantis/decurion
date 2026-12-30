@@ -4,28 +4,42 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import * as harness from '../harness/index.ts';
+import type { Root, RootRef } from '../harness/index.ts';
 import { Failure } from '../util/errors.ts';
-import { isDir, realOrSelf, samePath } from '../util/files.ts';
+import { isDir, namesIn, realOrSelf, samePath } from '../util/files.ts';
 import { quote } from '../util/text.ts';
 import { underHome } from './config.ts';
+import type { Host } from './context.ts';
+import type { Answers, Asked } from './protocol.ts';
 
 /**
  * The accounts on this host whose config folder exists: the default one and the configured
  * ones. Each has its own background supervisor and its own sessions.
- * @returns {{ account: string, dir: string, plain: boolean, configFile: string }[]}
  */
-export function roots(h) {
+export function roots(h: Host): Root[] {
   return [
     harness.makeRoot(h, h.config.defaultAccount, harness.defaultDir(h)),
     ...h.config.accounts.map((a) => harness.makeRoot(h, a.name, a.configDir)),
   ].filter((r) => isDir(r.dir));
 }
 
-export function expandHome(h, p) {
+/** An account as it is told to another machine, without what only this one needs. */
+export function rootRef({ account, dir, plain }: RootRef): RootRef {
+  return { account, dir, plain };
+}
+
+/** The account on this host that a session was found on. */
+export function accountOf(h: Host, { root }: { root: Pick<RootRef, 'account'> }): Root {
+  const account = roots(h).find((r) => r.account === root.account);
+  if (!account) throw new Failure(`no account ${root.account} on this host`, 'refused');
+  return account;
+}
+
+export function expandHome(h: Host, p: string): string {
   return underHome(p) ? path.join(h.home, p.slice(2)) : p;
 }
 
-function looksLikePath(q) {
+function looksLikePath(q: string): boolean {
   return (
     q.startsWith('/') ||
     q.startsWith('~') ||
@@ -41,10 +55,10 @@ function looksLikePath(q) {
  * The folder a project name means on this host: `<projects root>/<name>` when that is a git
  * checkout, or a folder of that name one level further down. `group/name` is taken as it is.
  * The projects root is the config's `projectsRoot`, by default the home folder.
- * @returns {string} an existing folder
+ * @returns an existing folder
  */
-export function resolveProject(h, query) {
-  const q = String(query).split(path.sep).join('/').replace(/\/+$/, '');
+export function resolveProject(h: Host, query: string): string {
+  const q = query.split(path.sep).join('/').replace(/\/+$/, '');
   const base = h.config.projectsRoot;
   if (looksLikePath(q)) throw new Failure(`--project takes a project name; for a folder use --path ${query}`, 'usage');
   if (!q || q.split('/').includes('..')) throw new Failure('--project takes a project name', 'usage');
@@ -53,21 +67,14 @@ export function resolveProject(h, query) {
     if (!isDir(dir)) throw new Failure(`no project ${q} under ${base}`, 'not-found');
     return dir;
   }
-  const hits = [];
-  let groups = [];
-  try {
-    groups = fs
-      .readdirSync(base)
-      .filter((a) => !a.startsWith('.'))
-      .sort();
-  } catch {}
-  for (const group of groups) {
-    const p = path.join(base, group, q);
-    if (isDir(p)) hits.push(p);
-  }
+  const groups = namesIn(base)
+    .filter((a) => !a.startsWith('.'))
+    .sort();
+  const hits = groups.map((group) => path.join(base, group, q)).filter(isDir);
   const flat = path.join(base, q);
   if (fs.existsSync(path.join(flat, '.git'))) hits.push(flat);
-  if (!hits.length)
+  const [hit] = hits;
+  if (!hit)
     throw new Failure(
       `no project "${q}" under ${base} (looked for ${q} and <folder>/${q}); set "projectsRoot" in the config file, or give --path`,
       'not-found',
@@ -77,17 +84,17 @@ export function resolveProject(h, query) {
       `"${q}" matches ${hits.length} folders: ${hits.join(', ')}. Give <folder>/${q} or a --path.`,
       'ambiguous',
     );
-  return hits[0];
+  return hit;
 }
 
 /** A folder given as a path (`~`, absolute, or relative to the caller's folder); it must exist. */
-export function resolvePath(h, p, cwd) {
-  const dir = path.resolve(cwd || h.home, expandHome(h, String(p)));
+export function resolvePath(h: Host, p: string, cwd?: string): string {
+  const dir = path.resolve(cwd || h.home, expandHome(h, p));
   if (!isDir(dir)) throw new Failure(`no folder ${dir}`, 'not-found');
   return dir;
 }
 
-export function isHome(h, dir) {
+export function isHome(h: Host, dir: string): boolean {
   return samePath(dir, h.home) || (process.platform === 'win32' && samePath(realOrSelf(dir), realOrSelf(h.home)));
 }
 
@@ -95,9 +102,8 @@ export function isHome(h, dir) {
  * The folder `agents new` starts in: `--project` (a name), `--path` (any folder), else the
  * caller's own folder. A request from another host has none, and the home folder can hold no
  * session, so there it is the config's `defaultFolder`.
- * @param {{ project?: string, path?: string, cwd?: string }} req
  */
-export function startFolder(h, req) {
+export function startFolder(h: Host, req: Asked['trustPlan']): string {
   if (req.project && req.path) throw new Failure('give --project or --path, not both', 'usage');
   if (req.project) return resolveProject(h, req.project);
   if (req.path) return resolvePath(h, req.path, req.cwd);
@@ -114,7 +120,7 @@ export function startFolder(h, req) {
   return path.resolve(req.cwd);
 }
 
-function within(dir, p) {
+function within(dir: string, p: string): boolean {
   const rel = path.relative(dir, p);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
@@ -124,7 +130,7 @@ function within(dir, p) {
  * `folders` hold it (the deepest one wins), else the default account. An account whose config
  * folder is missing is refused, so its work never lands on another account.
  */
-export function rootFor(h, dir, wanted) {
+export function rootFor(h: Host, dir: string, wanted?: string): Root {
   const rs = roots(h);
   let name = wanted;
   if (!name) {
@@ -151,7 +157,7 @@ export function rootFor(h, dir, wanted) {
   );
 }
 
-export function untrusted(h, root, dir) {
+export function untrusted(h: Host, root: RootRef, dir: string): Failure {
   return new Failure(
     `refused: ${dir} is not trusted on the ${root.account} account yet. Only a person can trust it: run agents trust --path ${quote(dir, h.platform)}${root.account === h.config.defaultAccount ? '' : ` --account ${root.account}`} in a terminal, answer Claude Code's question, then try again.`,
     'untrusted',
@@ -161,9 +167,8 @@ export function untrusted(h, root, dir) {
 /**
  * What `agents trust` needs: the folder, its account, and whether Claude Code trusts it there.
  * Read only. Trust is a person's answer to Claude Code's own question, never written here.
- * @param {{ project?: string, path?: string, cwd?: string, account?: string }} req
  */
-export function trustPlan(h, req) {
+export function trustPlan(h: Host, req: Asked['trustPlan']): Answers['trustPlan'] {
   harness.requireProgram(h);
   const dir = startFolder(h, req);
   if (isHome(h, dir)) throw new Failure('refused: Claude Code never keeps trust for the home folder', 'refused');
@@ -172,7 +177,7 @@ export function trustPlan(h, req) {
     dir,
     account: root.account,
     trusted: harness.trusted(root, dir) === true,
-    root: { account: root.account, dir: root.dir, plain: root.plain },
+    root: rootRef(root),
     program: h.program,
   };
 }
@@ -181,21 +186,20 @@ export function trustPlan(h, req) {
  * Where agent view opens on an account: the caller's folder when that account trusts it, else
  * a folder the config gives the account, or the default folder, when it trusts that, so it does not stop at a trust prompt;
  * else the caller's folder, or the home folder for a caller on another host.
- * @param {{ account?: string, cwd?: string }} req
  */
-export function viewPlan(h, req) {
+export function viewPlan(h: Host, req: Asked['viewPlan']): Answers['viewPlan'] {
   harness.requireProgram(h);
   const root = rootFor(h, req.cwd || h.home, req.account);
   const account = h.config.accounts.find((a) => a.name === root.account);
   const dir =
     [req.cwd, ...(account ? account.folders : []), h.config.defaultFolder]
-      .filter(Boolean)
+      .filter((d) => typeof d === 'string')
       .find((d) => isDir(d) && harness.trusted(root, d) === true) ||
     req.cwd ||
     h.home;
   return {
     dir,
-    root: { account: root.account, dir: root.dir, plain: root.plain },
+    root: rootRef(root),
     program: h.program,
     remoteControl: h.config.remoteControl,
   };

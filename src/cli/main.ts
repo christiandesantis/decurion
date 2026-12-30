@@ -1,6 +1,6 @@
 /** One command line from start to exit status. */
 
-import { usage } from '../util/errors.ts';
+import { Failure, usage } from '../util/errors.ts';
 import { context } from '../host/context.ts';
 import { thisHost } from '../reach/index.ts';
 import { newSession, open, trust } from './commands/open.ts';
@@ -8,66 +8,57 @@ import { ls, agentView, check, watchSessions } from './commands/overview.ts';
 import { peek, read, search, summary, wait } from './commands/read.ts';
 import { mark, send, stop, wake } from './commands/steer.ts';
 import { boot, service, snapshot, showVersion } from './commands/upkeep.ts';
-import { parse } from './args.ts';
+import { parse, type CommandLine } from './args.ts';
+import type { Deps } from './deps.ts';
 import { HELP } from './help.ts';
 import { out } from './output.ts';
 import { defaultSpawn } from './terminal.ts';
 
-const EXIT = {
-  usage: 2,
-  ambiguous: 2,
-  config: 2,
-  unreachable: 3,
-  refused: 4,
-  untrusted: 4,
-  'not-found': 5,
-  'claude-missing': 6,
-  'claude-old': 6,
-  'claude-login': 6,
-};
+type Command = (parsed: CommandLine, deps: Deps) => number | Promise<number>;
 
-const COMMANDS = {
-  ls,
-  list: ls,
-  check,
-  watch: watchSessions,
-  new: newSession,
-  trust,
-  open,
-  attach: open,
-  stop,
-  peek,
-  summary,
-  search,
-  read,
-  wait,
-  send,
-  wake,
-  park: (parsed, deps) => mark(parsed, deps, 'parked'),
-  done: (parsed, deps) => mark(parsed, deps, 'done'),
-  service,
-  snapshot,
-  boot,
-  version: showVersion,
-};
+const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
+  ['ls', ls],
+  ['list', ls],
+  ['check', check],
+  ['watch', watchSessions],
+  ['new', newSession],
+  ['trust', trust],
+  ['open', open],
+  ['attach', open],
+  ['stop', stop],
+  ['peek', peek],
+  ['summary', summary],
+  ['search', search],
+  ['read', read],
+  ['wait', wait],
+  ['send', send],
+  ['wake', wake],
+  ['park', (parsed, deps) => mark(parsed, deps, 'parked')],
+  ['done', (parsed, deps) => mark(parsed, deps, 'done')],
+  ['service', service],
+  ['snapshot', snapshot],
+  ['boot', boot],
+  ['version', showVersion],
+]);
 
 /**
  * Run one command line.
- * @param {string[]} argv
- * @param {{ here?: string, ssh?: Function, hostDeps?: object, spawn?: Function, cwd?: string, tty?: boolean, ask?: Function, env?: object, now?: Function, stdin?: string, wait?: Function, lookup?: Function }} [deps] what tests replace; `hostDeps` goes to lib/host
- * @returns {Promise<number>} the exit status
- * @throws {Error} with the `exit` status and `code` of what went wrong
+ * @param deps what tests replace; `hostDeps` goes to src/host
+ * @returns the exit status
+ * @throws {Failure} with the `code` and `exit` status of what went wrong
  */
-export async function main(argv, deps = {}) {
+export async function main(
+  argv: readonly string[],
+  deps: Partial<Omit<Deps, 'hosts' | 'platform'>> = {},
+): Promise<number> {
   try {
     return await dispatch(argv, deps);
   } catch (e) {
-    if (!e.exit) e.exit = EXIT[e.code] || 1;
-    throw e;
+    throw Failure.from(e);
   }
 }
 
-async function dispatch(argv, deps) {
+async function dispatch(argv: readonly string[], deps: Partial<Omit<Deps, 'hosts' | 'platform'>>): Promise<number> {
   // Help and the version answer whatever the config file holds.
   const end = argv.indexOf('--');
   const flags = end < 0 ? argv : argv.slice(0, end);
@@ -76,18 +67,20 @@ async function dispatch(argv, deps) {
     return 0;
   }
   if (argv[0] === 'version' || flags.includes('--version') || flags.includes('-v'))
-    return showVersion({ opts: { json: flags.includes('--json') } });
+    return showVersion({ opts: flags.includes('--json') ? { json: true } : {} });
   const { config, platform } = context(deps.hostDeps);
-  const parsed = parse(argv, { hostFlags: config.hosts.map((h) => h.flag).filter(Boolean) });
-  const d = {
-    spawn: defaultSpawn,
-    cwd: process.cwd(),
+  const { hosts } = config;
+  const parsed = parse(argv, { hostFlags: hosts.flatMap((h) => h.flag ?? []) });
+  const d: Deps = {
     ...deps,
+    spawn: deps.spawn ?? defaultSpawn,
+    cwd: deps.cwd ?? process.cwd(),
     platform,
-    hosts: config.hosts,
-    here: deps.here || thisHost(config.hosts),
+    hosts,
+    here: deps.here ?? thisHost(hosts),
   };
-  if (!parsed.cmd) return agentView(parsed, d);
-  if (!Object.hasOwn(COMMANDS, parsed.cmd)) throw usage(`unknown command "${parsed.cmd}"; run agents help`);
-  return COMMANDS[parsed.cmd](parsed, d);
+  if (parsed.cmd === null) return agentView(parsed, d);
+  const command = COMMANDS.get(parsed.cmd);
+  if (!command) throw usage(`unknown command "${parsed.cmd}"; run agents help`);
+  return command(parsed, d);
 }

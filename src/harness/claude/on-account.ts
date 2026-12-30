@@ -7,9 +7,10 @@
 import cp from 'node:child_process';
 
 const [dir, bin, ...args] = process.argv.slice(2);
+if (!dir || !bin) throw new Error('run by agents, with an account and a program');
 if (dir === '-') delete process.env.CLAUDE_CONFIG_DIR;
 else process.env.CLAUDE_CONFIG_DIR = dir;
 process.on('SIGINT', () => {}); // Ctrl+C is for Claude Code, and this has to outlive it
 const r = cp.spawnSync(bin, args, { stdio: 'inherit' });
 if (r.error) process.stderr.write(`agents: could not run ${bin}: ${r.error.message}\n`);
-process.exitCode = r.status === null ? 1 : r.status;
+process.exitCode = r.status ?? 1;

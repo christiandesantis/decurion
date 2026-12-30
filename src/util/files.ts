@@ -7,7 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
-export function sleep(ms) {
+import { errorCode, parseJson } from './unknown.ts';
+
+export function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
@@ -15,26 +17,28 @@ export function sleep(ms) {
  * Do something to a file that Windows refuses for a moment while another process (Claude Code, a
  * virus scanner) has it open. Elsewhere it is tried once.
  */
-function whenFree(fn, tries) {
+function whenFree<T>(fn: () => T, tries: number): T {
   for (let n = 1; ; n++) {
     try {
       return fn();
     } catch (e) {
-      if (process.platform !== 'win32' || n >= tries || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
+      if (process.platform !== 'win32' || n >= tries || !['EPERM', 'EACCES', 'EBUSY'].includes(errorCode(e) ?? ''))
+        throw e;
       sleep(Math.min(10 * n, 100));
     }
   }
 }
 
-export function readJson(file) {
+/** What a JSON file holds, which nobody has looked at yet; null when there is none that can be read. */
+export function readJson(file: string): unknown {
   try {
-    return JSON.parse(whenFree(() => fs.readFileSync(file, 'utf8'), 4));
+    return parseJson(whenFree(() => fs.readFileSync(file, 'utf8'), 4));
   } catch {
     return null;
   }
 }
 
-export function isDir(p) {
+export function isDir(p: string): boolean {
   try {
     return fs.statSync(p).isDirectory();
   } catch {
@@ -42,7 +46,16 @@ export function isDir(p) {
   }
 }
 
-export function writeJsonAtomic(file, data) {
+/** The names in a folder; none when it is not there. */
+export function namesIn(dir: string): string[] {
+  try {
+    return fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+export function writeJsonAtomic(file: string, data: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
@@ -55,12 +68,13 @@ export function writeJsonAtomic(file, data) {
 }
 
 /** Whether two paths name the same folder; on Windows without regard to case. */
-export function samePath(a, b) {
-  const [x, y] = [a, b].map((p) => path.resolve(p));
+export function samePath(a: string, b: string): boolean {
+  const x = path.resolve(a);
+  const y = path.resolve(b);
   return x === y || (process.platform === 'win32' && x.toLowerCase() === y.toLowerCase());
 }
 
-export function realOrSelf(p) {
+export function realOrSelf(p: string): string {
   try {
     // Only the native one spells out a short Windows name such as RUNNER~1.
     return process.platform === 'win32' ? fs.realpathSync.native(p) : fs.realpathSync(p);
@@ -70,7 +84,7 @@ export function realOrSelf(p) {
 }
 
 /** Call fn with each line of a file, read in chunks so a transcript of hundreds of MB never sits in memory. */
-export function eachLine(file, fn) {
+export function eachLine(file: string, fn: (line: string) => void): void {
   const fd = fs.openSync(file, 'r');
   const buf = Buffer.alloc(4 * 1024 * 1024);
   const utf8 = new StringDecoder('utf8'); // a character can straddle two chunks
@@ -80,7 +94,7 @@ export function eachLine(file, fn) {
       const n = fs.readSync(fd, buf, 0, buf.length, null);
       if (!n) break;
       const lines = (rest + utf8.write(buf.subarray(0, n))).split('\n');
-      rest = lines.pop();
+      rest = lines.pop() ?? '';
       for (const l of lines) fn(l);
     }
     if (rest) fn(rest);

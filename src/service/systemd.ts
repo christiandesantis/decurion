@@ -4,37 +4,37 @@ import path from 'node:path';
 
 import { Failure } from '../util/errors.ts';
 import { APP, FORMER } from '../host/config.ts';
-import { keptEnv } from './shared.ts';
+import type { Host } from '../host/context.ts';
+import type { Ran } from '../util/programs.ts';
+import { keptEnv, type Manager, type Runs } from './shared.ts';
 
 export const BOOT = `${APP}-boot.service`;
 const SNAPSHOT = `${APP}-snapshot.service`;
 const TIMER = `${APP}-snapshot.timer`;
 
 /** What a unit was called up to 0.2.0. */
-export function formerName(unit) {
+export function formerName(unit: string): string {
   return `${FORMER}${unit.slice(APP.length)}`;
 }
 
 /** A value inside double quotes in a unit file: systemd expands `%` and reads backslashes. */
-function quoted(v) {
-  return `"${String(v).replace(/[\\"]/g, '\\$&').replace(/%/g, '%%')}"`;
+function quoted(v: string): string {
+  return `"${v.replace(/[\\"]/g, '\\$&').replace(/%/g, '%%')}"`;
 }
 
 /** An argument of ExecStart, where `$` is expanded too. */
-function argument(v) {
+function argument(v: string): string {
   return quoted(v).replace(/\$/g, '$$$$');
 }
 
 /**
  * The unit files by name.
- * @param {{ node: string, script: string, env: Record<string, string|undefined> }} m the node binary, agents.js and the environment to keep
- * @returns {Record<string, string>}
  */
-export function unitFiles({ node, script, env }) {
+export function unitFiles({ node, script, env }: Omit<Runs, 'log'>): Record<string, string> {
   const kept = keptEnv(env)
-    .map((k) => `Environment=${quoted(`${k}=${env[k]}`)}`)
+    .map(([name, value]) => `Environment=${quoted(`${name}=${value}`)}`)
     .join('\n');
-  const run = (verb) =>
+  const run = (verb: string) =>
     `[Service]\nType=oneshot\n${kept ? `${kept}\n` : ''}ExecStart=${argument(node)} ${argument(script)} ${verb}\n`;
   return {
     [BOOT]: `[Unit]\nDescription=Respawn the Claude Code background sessions a reboot stopped (agents boot)\n\n${run('boot')}TimeoutStartSec=300\n\n[Install]\nWantedBy=default.target\n`,
@@ -45,15 +45,15 @@ export function unitFiles({ node, script, env }) {
   };
 }
 
-export function unitDir(h) {
+export function unitDir(h: Host): string {
   return path.join(h.env.XDG_CONFIG_HOME || path.join(h.home, '.config'), 'systemd/user');
 }
 
-function systemctl(h, ...args) {
+function systemctl(h: Host, ...args: string[]): Ran {
   return h.exec('systemctl', ['--user', ...args], { env: h.env, cwd: h.home });
 }
 
-function requireSystemd(h) {
+function requireSystemd(h: Host): void {
   const r = systemctl(h, 'show-environment');
   if (r.code !== 0)
     throw new Failure(
@@ -62,7 +62,7 @@ function requireSystemd(h) {
     );
 }
 
-function must(h, ...args) {
+function must(h: Host, ...args: string[]): void {
   const r = systemctl(h, ...args);
   if (r.code !== 0)
     throw new Failure(
@@ -71,17 +71,15 @@ function must(h, ...args) {
 }
 
 /** Whether user units start at boot without a login; null when loginctl cannot say. */
-function lingering(h) {
-  const r = h.exec(
-    'loginctl',
-    ['show-user', String(h.uid === undefined ? process.getuid() : h.uid), '--property=Linger', '--value'],
-    { env: h.env },
-  );
+function lingering(h: Host): boolean | null {
+  const r = h.exec('loginctl', ['show-user', String(h.uid), '--property=Linger', '--value'], { env: h.env });
   const v = r.stdout.trim();
   return r.code === 0 && v ? v === 'yes' : null;
 }
 
-export const systemd = {
+export const systemd: Manager = {
+  atLogin: false,
+  node: (_, node) => node,
   former: [BOOT, SNAPSHOT, TIMER].map(formerName),
   dir: unitDir,
   names: [BOOT, SNAPSHOT, TIMER],

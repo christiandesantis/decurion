@@ -2,96 +2,121 @@
 
 import { usage } from '../util/errors.ts';
 
-const VALUE_FLAGS = new Set([
-  'host',
-  'name',
-  'worktree',
-  'model',
-  'effort',
-  'account',
-  'project',
-  'path',
-  'lines',
-  'turns',
-  'limit',
-  'offset',
-  'prompts',
-  'note',
-  'handoff',
-  'from',
-  'interval',
-  'origin',
-  'timeout',
+// By the name on the command line, what the commands call it.
+const VALUE_FLAGS = {
+  host: 'host',
+  name: 'name',
+  worktree: 'worktree',
+  model: 'model',
+  effort: 'effort',
+  account: 'account',
+  project: 'project',
+  path: 'path',
+  lines: 'lines',
+  turns: 'turns',
+  limit: 'limit',
+  offset: 'offset',
+  prompts: 'prompts',
+  note: 'note',
+  handoff: 'handoff',
+  from: 'from',
+  interval: 'interval',
+  origin: 'origin',
+  timeout: 'timeout',
+} as const;
+const BOOL_FLAGS = {
+  json: 'json',
+  all: 'all',
+  full: 'full',
+  'dry-run': 'dryRun',
+  help: 'help',
+  version: 'version',
+  tools: 'tools',
+  yes: 'yes',
+  unfinished: 'unfinished',
+  self: 'self',
+  verify: 'verify',
+  print: 'print',
+  'last-message': 'lastMessage',
+  subagents: 'subagents',
+  ended: 'ended',
+  wake: 'wake',
+  'remote-control': 'remoteControl',
+  'no-remote-control': 'noRemoteControl',
+} as const;
+const SHORT: ReadonlyMap<string, string> = new Map([
+  ['h', 'help'],
+  ['n', 'name'],
+  ['v', 'version'],
+  ['w', 'worktree'],
 ]);
-const BOOL_FLAGS = new Set([
-  'json',
-  'all',
-  'full',
-  'dry-run',
-  'help',
-  'version',
-  'tools',
-  'yes',
-  'unfinished',
-  'self',
-  'verify',
-  'print',
-  'last-message',
-  'subagents',
-  'ended',
-  'wake',
-  'remote-control',
-  'no-remote-control',
-]);
-const SHORT = { h: 'help', n: 'name', v: 'version', w: 'worktree' };
 
-const CAMEL = (s) => s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+type ValueFlag = keyof typeof VALUE_FLAGS;
+type BoolFlag = keyof typeof BOOL_FLAGS;
+
+/** The flags of a command line. `letters` are the one-letter flags of hosts. */
+export type Options = { [K in (typeof VALUE_FLAGS)[ValueFlag]]?: string | undefined } & {
+  [K in (typeof BOOL_FLAGS)[BoolFlag]]?: true | undefined;
+} & { letters?: string[] };
+
+/** A command line, taken apart. Everything after `--` is in `after`, as it was. */
+export interface CommandLine {
+  cmd: string | null;
+  positional: string[];
+  opts: Options;
+  after: string[];
+}
+
+function isValueFlag(name: string): name is ValueFlag {
+  return Object.hasOwn(VALUE_FLAGS, name);
+}
+
+function isBoolFlag(name: string): name is BoolFlag {
+  return Object.hasOwn(BOOL_FLAGS, name);
+}
 
 /**
  * `[command] [positionals] [--flag value | --flag=value | --bool | -r] [-- text...]`.
- * Flags go anywhere. Everything after `--` is kept verbatim as `after`, for a prompt that
- * starts with a dash. `hostFlags` are the one-letter flags the config gives its hosts.
- * @param {string[]} argv
- * @param {{ hostFlags?: string[] }} [options]
- * @returns {{ cmd: string|null, positional: string[], opts: Record<string, string|boolean>, after: string[] }}
+ * Flags go anywhere. Everything after `--` is kept verbatim, for a prompt that starts with a dash.
+ * `hostFlags` are the one-letter flags the config gives its hosts.
  */
-export function parse(argv, { hostFlags = [] } = {}) {
-  const letters = new Set(hostFlags);
-  const opts = {};
-  const positional = [];
-  const after = [];
-  let seenSep = false;
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (seenSep) {
-      after.push(a);
+export function parse(
+  argv: readonly string[],
+  { hostFlags = [] }: { hostFlags?: readonly string[] } = {},
+): CommandLine {
+  const words = [...argv];
+  const opts: Options = {};
+  const positional: string[] = [];
+  let after: string[] = [];
+  for (let word = words.shift(); word !== undefined; word = words.shift()) {
+    if (word === '--') {
+      after = words.splice(0);
+      break;
+    }
+    const [, long, value] = /^--([a-z][a-z-]+)(?:=([\s\S]*))?$/.exec(word) ?? [];
+    const [, letter] = /^-([A-Za-z])$/.exec(word) ?? [];
+    if (letter !== undefined && hostFlags.includes(letter)) {
+      (opts.letters ??= []).push(letter);
       continue;
     }
-    if (a === '--') {
-      seenSep = true;
+    if (long === undefined && letter === undefined) {
+      if (/^--[a-z](=|$)/.test(word)) throw usage(`unknown flag ${word}`);
+      positional.push(word);
       continue;
     }
-    const long = /^--([a-z][a-z-]*)(?:=([\s\S]*))?$/.exec(a);
-    const short = /^-([A-Za-z])$/.exec(a);
-    if (long || short) {
-      const name = long ? long[1] : letters.has(short[1]) ? short[1] : SHORT[short[1]];
-      if (!name || (long && name.length === 1)) throw usage(`unknown flag ${a}`);
-      if (letters.has(name) || BOOL_FLAGS.has(name)) {
-        if (long && long[2] !== undefined) throw usage(`--${name} takes no value`);
-        opts[CAMEL(name)] = true;
-        continue;
-      }
-      if (!VALUE_FLAGS.has(name)) throw usage(`unknown flag --${name}`);
-      let value = long ? long[2] : undefined;
-      if (value === undefined) {
-        if (i + 1 >= argv.length) throw usage(`--${name} needs a value`);
-        value = argv[++i];
-      }
-      opts[CAMEL(name)] = value;
-      continue;
+    const name = long ?? SHORT.get(letter ?? '');
+    if (name === undefined) throw usage(`unknown flag ${word}`);
+    if (isBoolFlag(name)) {
+      if (value !== undefined) throw usage(`--${name} takes no value`);
+      opts[BOOL_FLAGS[name]] = true;
+    } else if (isValueFlag(name)) {
+      const given = value ?? words.shift();
+      if (given === undefined) throw usage(`--${name} needs a value`);
+      opts[VALUE_FLAGS[name]] = given;
+    } else {
+      throw usage(`unknown flag --${name}`);
     }
-    positional.push(a);
   }
-  const cmd = positional.length ? positional.shift() : null;
-  return { cmd, positional, opts, after };
+  const [cmd = null, ...rest] = positional;
+  return { cmd, positional: rest, opts, after };
 }

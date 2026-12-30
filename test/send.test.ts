@@ -6,6 +6,7 @@ import path from 'node:path';
 import * as host from './parts.ts';
 import * as send from '../src/cli/message.ts';
 import {
+  row,
   WINDOWS,
   WORK,
   HOSTS,
@@ -393,8 +394,8 @@ test('send to another host runs the write there, with no reply address and the c
   h.deps.env = { ...h.deps.env, CLAUDE_PID: '55', CLAUDE_CODE_MESSAGING_SOCKET: '/run/s/55.sock' };
   const reqs = [];
   const remote = {
-    session: { account: 'default', name: 'far', id: 'far00001', running: true, kind: 'background' },
-    root: { account: 'default', dir: '/home/sam/.claude' },
+    session: row({ name: 'far', id: 'far00001', sessionId: null }),
+    root: { account: 'default', dir: '/home/sam/.claude', plain: true },
   };
   const ssh = async (alias, command) => {
     const req = JSON.parse(Buffer.from(/ - ([A-Za-z0-9+/=]+);/.exec(command)[1], 'base64').toString('utf8'));
@@ -407,7 +408,7 @@ test('send to another host runs the write there, with no reply address and the c
       };
     return {
       code: 0,
-      stdout: `${JSON.stringify({ ok: true, result: { ...remote, msgId: req.frame.msg_id, seen: true, receiverMode: 'auto' } })}\n`,
+      stdout: `${JSON.stringify({ ok: true, result: { ...remote, socket: '/run/s/1.sock', msgId: req.frame.msg_id, seen: true, receiverMode: 'auto' } })}\n`,
       stderr: '',
     };
   };

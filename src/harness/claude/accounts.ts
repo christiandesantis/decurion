@@ -4,12 +4,15 @@ import path from 'node:path';
 
 import { readJson, realOrSelf, samePath } from '../../util/files.ts';
 import { partOf } from '../../util/programs.ts';
+import type { Env } from '../../util/programs.ts';
 import { shq } from '../../util/text.ts';
+import { fields, isFields } from '../../util/unknown.ts';
+import type { Machine, Root, RootRef } from '../types.ts';
 
 export const FOLDER_VAR = 'CLAUDE_CONFIG_DIR'; // names the config folder, and with it the account
 
 /** The default account's config folder: the caller's CLAUDE_CONFIG_DIR when no configured account has it, else `~/.claude`. */
-export function defaultDir(h) {
+export function defaultDir(h: Machine): string {
   const usual = path.join(h.home, '.claude');
   if (!h.env.CLAUDE_CONFIG_DIR) return usual;
   const dir = path.resolve(h.env.CLAUDE_CONFIG_DIR);
@@ -17,7 +20,7 @@ export function defaultDir(h) {
 }
 
 /** A config folder as an account root. Claude Code keeps `.claude.json` inside it, except for `~/.claude`, whose file is next to it. */
-export function makeRoot(h, account, dir) {
+export function makeRoot(h: Machine, account: string, dir: string): Root {
   const plain = samePath(dir, path.join(h.home, '.claude'));
   return {
     account,
@@ -28,8 +31,8 @@ export function makeRoot(h, account, dir) {
 }
 
 /** The environment that puts `claude` on an account; for `~/.claude` that is no CLAUDE_CONFIG_DIR at all. */
-export function rootEnv(h, root) {
-  const env = { ...h.env };
+export function rootEnv(h: Machine, root: RootRef): Env {
+  const env: NodeJS.Dict<string> = { ...h.env };
   // Windows takes any case of the name for the same variable, a copy of the environment does not.
   for (const k of Object.keys(env))
     if (k === 'CLAUDE_CONFIG_DIR' || (h.platform === 'win32' && k.toUpperCase() === 'CLAUDE_CONFIG_DIR')) delete env[k];
@@ -38,7 +41,7 @@ export function rootEnv(h, root) {
 }
 
 /** The same as a shell prefix for a command a person runs: empty for `~/.claude`. */
-export function rootPrefix(root, platform) {
+export function rootPrefix(root: RootRef, platform: NodeJS.Platform): string {
   if (root.plain) return '';
   return platform === 'win32'
     ? `$env:CLAUDE_CONFIG_DIR = '${root.dir.replace(/'/g, "''")}'; `
@@ -49,14 +52,14 @@ export function rootPrefix(root, platform) {
  * Whether Claude Code has the folder trusted on that account. Trust is kept per folder in
  * `.claude.json` and covers the folders below it. Null when that file cannot be read.
  */
-export function trusted(root, dir) {
+export function trusted(root: Root, dir: string): boolean | null {
   const cfg = readJson(root.configFile);
-  if (!cfg) return null;
+  if (!isFields(cfg)) return null;
   // On Windows it writes them with /, and the case of a path means nothing.
-  const key = (p) => (process.platform === 'win32' ? p.replace(/\\/g, '/').toLowerCase() : p);
+  const key = (p: string) => (process.platform === 'win32' ? p.replace(/\\/g, '/').toLowerCase() : p);
   const accepted = new Set(
-    Object.entries(cfg.projects || {})
-      .filter(([, v]) => v && v.hasTrustDialogAccepted)
+    Object.entries(fields(cfg['projects']))
+      .filter(([, v]) => Boolean(fields(v)['hasTrustDialogAccepted']))
       .map(([p]) => key(p)),
   );
   // Claude Code records the real path, which differs under a linked folder.
@@ -69,11 +72,15 @@ export function trusted(root, dir) {
 }
 
 /**
- * What goes before `claude` on a command line of its own to run it on an account, so that whoever
- * runs that line has nothing to set. Windows has no `env`, so there it is a small program.
+ * A command line of its own that runs `claude`, which `line` is, on an account, so that whoever
+ * runs it has nothing to set. Windows has no `env`, so there it is a small program.
  */
-export function accountArgv(root, platform) {
+export function accountArgv(
+  root: RootRef,
+  platform: NodeJS.Platform,
+  line: readonly [string, ...string[]],
+): [string, ...string[]] {
   if (platform === 'win32')
-    return [process.execPath, partOf(import.meta.url, './on-account'), root.plain ? '-' : root.dir];
-  return root.plain ? ['env', '-u', FOLDER_VAR] : ['env', `${FOLDER_VAR}=${root.dir}`];
+    return [process.execPath, partOf(import.meta.url, './on-account'), root.plain ? '-' : root.dir, ...line];
+  return ['env', ...(root.plain ? ['-u', FOLDER_VAR] : [`${FOLDER_VAR}=${root.dir}`]), ...line];
 }

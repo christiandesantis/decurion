@@ -8,63 +8,86 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { Failure } from '../util/errors.ts';
-import { lastingNode, launchd } from './launchd.ts';
+import type { Host } from '../host/context.ts';
+import { readSnapshot } from '../host/state.ts';
+import { launchd } from './launchd.ts';
+import type { Manager } from './shared.ts';
 import { BOOT, formerName, systemd, unitDir } from './systemd.ts';
 
 // On another system nothing can be installed, so there is nothing to find either.
-const none = { ...systemd, enabled: () => false, linger: () => null };
+const none: Manager = { ...systemd, enabled: () => false, linger: () => null };
 
-function managerOf(h) {
-  return { linux: systemd, darwin: launchd }[h.platform] || none;
+function managerOf(h: Host): Manager {
+  if (h.platform === 'linux') return systemd;
+  return h.platform === 'darwin' ? launchd : none;
 }
 
-function requireManager(h) {
-  if (managerOf(h) !== none) return;
-  throw new Failure(
-    'refused: agents service works with systemd and launchd, so on Linux and macOS only. Elsewhere, have your own scheduler run "agents boot" at login and "agents snapshot" every 5 minutes.',
-    'refused',
-  );
-}
-
-function presentIn(dir, names) {
+function presentIn(dir: string, names: readonly string[]): string[] {
   return names.filter((n) => fs.existsSync(path.join(dir, n)));
+}
+
+export type Installed =
+  | { action: 'install'; dryRun: true; dir: string; files: Record<string, string> }
+  | {
+      action: 'install';
+      dryRun: false;
+      dir: string;
+      files: Record<string, string>;
+      replaced: string[];
+      linger: boolean | null;
+      atLogin: boolean;
+    };
+
+export interface Uninstalled {
+  action: 'uninstall';
+  dryRun: boolean;
+  dir: string;
+  removed: string[];
+}
+
+export interface Status {
+  action: 'status';
+  dir: string;
+  units: { name: string; installed: boolean; enabled: boolean }[];
+  linger: boolean | null;
+  lastSnapshot: string | null;
+}
+
+/** A unit whose program is gone. */
+export interface Broken {
+  name: string;
+  script: string;
 }
 
 /**
  * Write the files and turn them on, in place of any of the former name. Running it again updates
  * them.
- * @param {object} h a context (lib/host/context.js)
- * @param {{ node?: string, script: string, dryRun?: boolean }} opts
  */
-export function install(h, { node = process.execPath, script, dryRun = false }) {
-  requireManager(h);
+export function install(
+  h: Host,
+  { node = process.execPath, script, dryRun = false }: { node?: string; script: string; dryRun?: boolean },
+): Installed {
   const manager = managerOf(h);
+  if (manager === none)
+    throw new Failure(
+      'refused: agents service works with systemd and launchd, so on Linux and macOS only. Elsewhere, have your own scheduler run "agents boot" at login and "agents snapshot" every 5 minutes.',
+      'refused',
+    );
   const dir = manager.dir(h);
-  const files = manager.files({
-    node: manager === launchd ? lastingNode(h, node) : node,
-    script,
-    env: h.env,
-    log: path.join(h.stateDir, 'service.log'),
-  });
-  if (dryRun) return { action: 'install', dryRun: true, dir, files };
+  const log = path.join(h.stateDir, 'service.log');
+  const files = manager.files({ node: manager.node(h, node), script, env: h.env, log });
+  if (dryRun) return { action: 'install', dryRun, dir, files };
   manager.ready(h);
   for (const d of [dir, h.stateDir]) fs.mkdirSync(d, { recursive: true });
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
   manager.on(h, dir);
   // Two that run boot would both bring the same sessions back.
   const replaced = remove(h, manager, dir, presentIn(dir, manager.former));
-  return {
-    action: 'install',
-    dryRun: false,
-    dir,
-    files,
-    replaced,
-    linger: manager.linger(h),
-    atLogin: manager === launchd,
-  };
+  const { atLogin } = manager;
+  return { action: 'install', dryRun, dir, files, replaced, linger: manager.linger(h), atLogin };
 }
 
-function remove(h, manager, dir, present) {
+function remove(h: Host, manager: Manager, dir: string, present: string[]): string[] {
   if (!present.length) return present;
   manager.off(h, present);
   for (const n of present) fs.unlinkSync(path.join(dir, n));
@@ -73,7 +96,7 @@ function remove(h, manager, dir, present) {
 }
 
 /** Turn them off and remove them. The saved state is kept. */
-export function uninstall(h, { dryRun = false } = {}) {
+export function uninstall(h: Host, { dryRun = false } = {}): Uninstalled {
   const manager = managerOf(h);
   const dir = manager.dir(h);
   const present = presentIn(dir, [...manager.names, ...manager.former]);
@@ -83,7 +106,7 @@ export function uninstall(h, { dryRun = false } = {}) {
 }
 
 /** What is installed, whether it is on, and when the last snapshot was saved. */
-export function status(h) {
+export function status(h: Host): Status {
   const manager = managerOf(h);
   const dir = manager.dir(h);
   // Those of the former name do the same work until `agents service install` replaces them.
@@ -94,29 +117,24 @@ export function status(h) {
       const installed = fs.existsSync(path.join(dir, name));
       return { name, installed, enabled: installed && manager.enabled(h, name) };
     });
-  let savedAt = null;
-  try {
-    savedAt = new Date(
-      JSON.parse(fs.readFileSync(path.join(h.stateDir, 'running.json'), 'utf8')).savedAt,
-    ).toISOString();
-  } catch {}
+  const snapshot = readSnapshot(h);
+  const savedAt = snapshot?.savedAt ? new Date(snapshot.savedAt).toISOString() : null;
   return { action: 'status', dir, units, linger: manager.linger(h), lastSnapshot: savedAt };
 }
 
 /**
  * A unit of the former name whose program is gone, which happens when the package of that name was
  * removed: nothing would bring sessions back then. Null when there is none.
- * @returns {{ name: string, script: string }|null}
  */
-export function broken(h) {
+export function broken(h: Host): Broken | null {
   if (h.platform !== 'linux') return null;
   const name = formerName(BOOT);
-  let text;
+  let text: string;
   try {
     text = fs.readFileSync(path.join(unitDir(h), name), 'utf8');
   } catch {
     return null;
   }
-  const [, script] = /^ExecStart="[^"]*" "([^"\\$%]+)" boot$/m.exec(text) || [];
+  const [, script] = /^ExecStart="[^"]*" "([^"\\$%]+)" boot$/m.exec(text) ?? [];
   return script && !fs.existsSync(script) ? { name, script } : null;
 }

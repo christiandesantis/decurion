@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { main } from '../src/cli/main.ts';
+import { abilities } from '../src/host/list.ts';
+import type { Row } from '../src/host/protocol.ts';
 import { setOutput } from '../src/cli/output.ts';
 import { partOf } from '../src/util/programs.ts';
 
@@ -145,6 +147,38 @@ export async function cli(argv, deps) {
   } finally {
     setOutput(null);
   }
+}
+
+/** A session's row as another host answers with it: one that runs there in the background, but for what `over` says. */
+export function row(over: Partial<Row> = {}): Row {
+  return {
+    account: 'default',
+    id: 'dev00001',
+    sessionId: 'dev00001-full',
+    name: 'dev-one',
+    key: null,
+    kind: 'background',
+    origin: over.kind === 'interactive' ? 'unknown' : 'background',
+    running: true,
+    pid: null,
+    status: 'idle',
+    state: 'done',
+    waitingFor: null,
+    needs: null,
+    cwd: '/home/sam/x',
+    startedAt: null,
+    rc: false,
+    link: null,
+    job: null,
+    class: 'running',
+    heldElsewhere: false,
+    sleep: null,
+    found: false,
+    wontOpen: null,
+    elsewhere: [],
+    can: abilities(),
+    ...over,
+  };
 }
 
 /** A stub ssh: each destination answers a request with `answers[destination](request)`, or is unreachable. */

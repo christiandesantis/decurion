@@ -2,16 +2,29 @@
 
 import { Failure } from '../../util/errors.ts';
 import { stripAnsi } from '../../util/text.ts';
+import { text } from '../../util/unknown.ts';
+import type { Machine, RootRef } from '../types.ts';
 import { lastLine, onRoot } from './program.ts';
 
 export const RC_LINK_WAIT_MS = 12000; // a new session registers its Remote Control id a few seconds after it starts
 export const SESSION_ID_WAIT_MS = 5000; // how long a new session has to write down its session id
 
-/**
- * Start a background session in a folder.
- * @returns {{ untrusted: true } | { id: string, name: string|null, idle: boolean }} `untrusted` when Claude Code does not trust the folder
- */
-export function startBackground(h, root, dir, { name, worktree, model, effort, prompt, remoteControl }) {
+/** How a new session is wanted. */
+export interface Start {
+  name?: string | undefined;
+  worktree?: string | undefined;
+  model?: string | undefined;
+  effort?: string | undefined;
+  prompt?: string | undefined;
+  remoteControl?: boolean | undefined;
+}
+
+/** The session, or that Claude Code does not trust the folder. `idle` is one without a first prompt. */
+export type Started = { untrusted: true } | { untrusted?: never; id: string; name: string | null; idle: boolean };
+
+/** Start a background session in a folder. */
+export function startBackground(h: Machine, root: RootRef, dir: string, asked: Start): Started {
+  const { name, worktree, model, effort, prompt, remoteControl } = asked;
   // --remote-control takes an optional name, so it must not sit right before the prompt.
   const args = ['--bg'];
   if (remoteControl) args.push('--remote-control');
@@ -24,24 +37,22 @@ export function startBackground(h, root, dir, { name, worktree, model, effort, p
   const out = stripAnsi(`${r.stdout}\n${r.stderr}`);
   if (/Workspace not trusted/.test(out)) return { untrusted: true };
   const m =
-    /backgrounded · ([0-9a-f]{6,}) · ([^\n]+)/.exec(out) || /backgrounded · ([0-9a-f]{6,})( \([^\n]*)?/.exec(out);
-  if (r.code !== 0 || !m)
+    /backgrounded · ([0-9a-f]{6,}) · ([^\n]+)/.exec(out) ?? /backgrounded · ([0-9a-f]{6,})( \([^\n]*)?/.exec(out);
+  const [, id, rest = ''] = m ?? [];
+  if (r.code !== 0 || !id)
     throw new Failure(`claude --bg failed in ${dir}: ${out.trim().split('\n').pop() || `exit ${r.code}`}`);
-  return {
-    id: m[1],
-    name: (m[2] || '').replace(/ \(idle[^)]*\)\s*$/, '').trim() || null,
-    idle: / \(idle[^)]*\)\s*$/.test(m[2] || ''),
-  };
+  const idle = / \(idle[^)]*\)\s*$/;
+  return { id, name: text(rest.replace(idle, '').trim()), idle: idle.test(rest) };
 }
 
 /** End a background session's process; its conversation is kept. Gives why it failed, or null. */
-export function stopBackground(h, root, id) {
+export function stopBackground(h: Machine, root: RootRef, id: string): string | null {
   const r = onRoot(h, root, ['stop', id]);
   return r.code === 0 ? null : `claude stop ${id} failed: ${lastLine(r)}`;
 }
 
 /** The program and arguments that start a sleeping background session again, with its conversation. */
-export function respawnArgv(h, id) {
+export function respawnArgv(h: Machine, id: string): [string, ...string[]] {
   return [h.program, 'respawn', id];
 }
 
@@ -49,12 +60,10 @@ export function respawnArgv(h, id) {
  * A readable tail of a background session's terminal output (`claude logs`), which is a raw
  * screen stream: cursor moves become line breaks, every other control sequence goes.
  */
-export function screenText(raw, lines = 15) {
-  const text = String(raw)
-    .replace(/\x1b\[\d*(?:;\d*)?[HfBE]/g, '\n')
-    .replace(/\r/g, '\n');
-  const out = [];
-  for (const line of stripAnsi(text).split('\n')) {
+export function screenText(raw: string, lines = 15): string {
+  const plain = raw.replace(/\x1b\[\d*(?:;\d*)?[HfBE]/g, '\n').replace(/\r/g, '\n');
+  const out: string[] = [];
+  for (const line of stripAnsi(plain).split('\n')) {
     const t = line.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').replace(/\s+$/, '');
     // Spinner frames and redrawn counters are fragments of a few characters.
     if ((t.match(/[A-Za-z0-9]/g) || []).length < 4) continue;
@@ -65,17 +74,17 @@ export function screenText(raw, lines = 15) {
 }
 
 /** What a background session's terminal shows, as text; null when Claude Code cannot say. */
-export function screen(h, root, id, lines) {
+export function screen(h: Machine, root: RootRef, id: string, lines?: number): string | null {
   const r = onRoot(h, root, ['logs', id]);
   return r.code === 0 ? screenText(r.stdout, lines) : null;
 }
 
 /** The arguments that open a background session in the terminal they run in. */
-export function attachArgs(id) {
+export function attachArgs(id: string): string[] {
   return ['attach', id];
 }
 
 /** The arguments that open Claude Code's own list of sessions; those started from it then have Remote Control. */
-export function agentViewArgs(remoteControl) {
+export function agentViewArgs(remoteControl: boolean): string[] {
   return ['agents', ...(remoteControl ? ['--settings', '{"remoteControlAtStartup":true}'] : [])];
 }

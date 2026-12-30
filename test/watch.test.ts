@@ -2,21 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert';
 import path from 'node:path';
 import { watch } from '../src/output/watch.ts';
-import { tmpHome, dirs, fakeExec, hostDeps, cli } from './helpers.ts';
+import { row, tmpHome, dirs, fakeExec, hostDeps, cli } from './helpers.ts';
 
-const s = (id, over = {}) => ({
-  account: 'default',
-  id,
-  sessionId: `${id}-full`,
-  name: id,
-  kind: 'background',
-  running: true,
-  status: 'idle',
-  state: 'done',
-  class: 'running',
-  ...over,
-});
-const ok = (sessions, errors = []) => ({ ok: true, result: { sessions, errors } });
+const s = (id: string, over = {}) => row({ id, sessionId: `${id}-full`, name: id, ...over });
+const ok = (sessions, errors = []) => ({ ok: true, result: { home: null, roots: [], sessions, errors } });
 const down = { ok: false, error: 'timed out', code: 'unreachable' };
 
 /** Run the watcher over a list of answers per host, one per round, and give the events it printed. */

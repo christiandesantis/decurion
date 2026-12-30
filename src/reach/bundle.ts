@@ -10,10 +10,10 @@ import fs from 'node:fs';
 
 const FILE = new URL('../../dist/remote.cjs', import.meta.url);
 
-let script = null;
+let script: string | null = null;
 
 /** The script. `node - <request>` runs it from its stdin and prints the answer. */
-export function bundle() {
+export function bundle(): string {
   script ??= fs.readFileSync(FILE, 'utf8');
   return script;
 }

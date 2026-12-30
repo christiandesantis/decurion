@@ -4,15 +4,16 @@ import * as harness from '../harness/index.ts';
 import { Failure } from '../util/errors.ts';
 import { samePath } from '../util/files.ts';
 import { isHome, rootFor, startFolder, untrusted } from './folders.ts';
+import type { Host } from './context.ts';
 import { newRow, safeRows } from './list.ts';
+import type { Answers, Asked } from './protocol.ts';
 
 /**
  * Start a background session in a folder, on the folder's account, with Remote Control when
  * asked for or set in the config. Refuses a folder that is not trusted with the command that
  * trusts it.
- * @param {{ project?: string, path?: string, cwd?: string, name?: string, worktree?: string, model?: string, effort?: string, prompt?: string, account?: string, remoteControl?: boolean, waitMs?: number }} req
  */
-export function start(h, req) {
+export function start(h: Host, req: Asked['start']): Answers['start'] {
   harness.requireProgram(h);
   const dir = startFolder(h, req);
   if (isHome(h, dir)) {
@@ -24,25 +25,23 @@ export function start(h, req) {
   const root = rootFor(h, dir, req.account);
   harness.requireLogin(h, root);
   if (harness.trusted(root, dir) === false) throw untrusted(h, root, dir);
-  const remote = req.remoteControl === undefined ? h.config.remoteControl : req.remoteControl;
+  const remote = req.remoteControl ?? h.config.remoteControl;
   const made = harness.startBackground(h, root, dir, { ...req, remoteControl: remote });
   if (made.untrusted) throw untrusted(h, root, dir);
   const { id, idle } = made;
   const name = made.name || req.name || id;
-  const notes = [];
+  const notes: string[] = [];
   if (!req.project && !req.path && !(req.cwd && samePath(req.cwd, dir)))
     notes.push(`no folder was given, so it started in the default one, ${dir}`);
   if (idle) notes.push('no first prompt, so it waits idle; open it to give it one');
-  let sessionId = null;
-  let link = null;
-  const until =
-    h.now() + (req.waitMs === undefined ? (remote ? harness.RC_LINK_WAIT_MS : harness.SESSION_ID_WAIT_MS) : req.waitMs);
+  let sessionId: string | null = null;
+  let link: string | null = null;
+  const until = h.now() + (req.waitMs ?? (remote ? harness.RC_LINK_WAIT_MS : harness.SESSION_ID_WAIT_MS));
   for (;;) {
-    const st = harness.jobState(root, id);
-    if (st && st.sessionId) sessionId = st.sessionId;
+    sessionId = harness.jobState(root, id)?.sessionId ?? sessionId;
     const reg = harness.registry(root).find((e) => e.id === id || (sessionId && e.sessionId === sessionId));
-    if (reg && reg.sessionId) sessionId = reg.sessionId;
-    if (reg && reg.link) link = reg.link;
+    sessionId = reg?.sessionId ?? sessionId;
+    link = reg?.link ?? link;
     if ((remote ? link : sessionId) || h.now() >= until) break;
     h.sleep(300);
   }
@@ -54,7 +53,7 @@ export function start(h, req) {
   const session = { ...(listed || newRow(root, id, dir)), ...(link ? { link } : {}) };
   // The list can lag a moment behind the start.
   if (!session.name || session.name === id) session.name = name;
-  if (!session.sessionId) session.sessionId = sessionId;
+  session.sessionId ??= sessionId;
   if (!session.key && session.sessionId) session.key = `${root.account}/${session.sessionId}`;
   return {
     id,

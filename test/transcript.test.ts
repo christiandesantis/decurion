@@ -324,7 +324,7 @@ test("the transcript is found by the job's record, by its folder, or under any p
   writeTranscript(byCwd, []);
   assert.strictEqual(host.transcriptFile(root, { sessionId: 'sid-2', cwd: '/a/b' }, null), byCwd);
   assert.strictEqual(
-    host.transcriptFile(root, { sessionId: 'sid-2', cwd: '/a/b' }, { linkScanPath: elsewhere }),
+    host.transcriptFile(root, { sessionId: 'sid-2', cwd: '/a/b' }, host.jobIn({ linkScanPath: elsewhere })),
     elsewhere,
   );
   assert.strictEqual(host.transcriptFile(root, { sessionId: 'nope', cwd: '/a/b' }, null), null);

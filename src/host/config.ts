@@ -5,6 +5,8 @@ import path from 'node:path';
 
 import { Failure } from '../util/errors.ts';
 import { isDir } from '../util/files.ts';
+import type { Env } from '../util/programs.ts';
+import { errorCode, errorText, isFields, parseJson, type Fields } from '../util/unknown.ts';
 
 export const APP = 'decurion'; // names the config and state folders and what `agents service` installs
 export const FORMER = 'session-herd'; // the same up to 0.2.0, whose folders go on being used where they are
@@ -28,11 +30,13 @@ const RESERVED_FLAGS = ['h', 'n', 'v', 'w']; // one-letter flags the command use
  * Where the config file is: AGENTS_CONFIG, else `decurion/config.json` in the XDG config folder, on
  * Windows in %APPDATA%. One under the former name is read where it lies while there is none here.
  */
-export function configPath(home, env, platform = process.platform) {
+export function configPath(home: string, env: Env, platform: NodeJS.Platform = process.platform): string {
   const usual =
     platform === 'win32' ? env.APPDATA || path.join(home, 'AppData', 'Roaming') : path.join(home, '.config');
   if (env.AGENTS_CONFIG) return env.AGENTS_CONFIG;
-  const [now, former] = [APP, FORMER].map((name) => path.join(env.XDG_CONFIG_HOME || usual, name, 'config.json'));
+  const fileOf = (name: string) => path.join(env.XDG_CONFIG_HOME || usual, name, 'config.json');
+  const now = fileOf(APP);
+  const former = fileOf(FORMER);
   return !fs.existsSync(now) && fs.existsSync(former) ? former : now;
 }
 
@@ -42,33 +46,32 @@ export function configPath(home, env, platform = process.platform) {
  * keeps its data. A folder under the former name stays in use: marks hold paths into it, and an
  * older `agents` may still write there.
  */
-export function statePath(home, env, platform = process.platform) {
+export function statePath(home: string, env: Env, platform: NodeJS.Platform = process.platform): string {
   const usual =
     platform === 'win32' ? env.LOCALAPPDATA || path.join(home, 'AppData', 'Local') : path.join(home, '.local/state');
   if (env.AGENTS_STATE_DIR) return env.AGENTS_STATE_DIR;
   const base = env.XDG_STATE_HOME || usual;
-  const [now, former] = [
-    path.join(base, platform === 'win32' && !env.XDG_STATE_HOME ? `${APP}-agents` : APP),
-    path.join(base, FORMER),
-  ];
+  const now = path.join(base, platform === 'win32' && !env.XDG_STATE_HOME ? `${APP}-agents` : APP);
+  const former = path.join(base, FORMER);
   return !isDir(now) && isDir(former) ? former : now;
 }
 
-function onlyKeys(v, allowed, at) {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`${at} must be an object`);
+function objectOf(v: unknown, allowed: readonly string[], at: string): Fields {
+  if (!isFields(v)) throw new Error(`${at} must be an object`);
   const extra = Object.keys(v).filter((k) => !allowed.includes(k));
   if (extra.length)
     throw new Error(
       `${at} has unknown ${extra.length === 1 ? 'key' : 'keys'} ${extra.map((k) => `"${k}"`).join(', ')}; it takes ${allowed.join(', ')}`,
     );
+  return v;
 }
 
 /** Whether a path starts at the home folder: `~`, `~/x`, or on Windows `~\x`. */
-export function underHome(p) {
+export function underHome(p: string): boolean {
   return p === '~' || p.startsWith('~/') || p.startsWith(`~${path.sep}`);
 }
 
-function pathIn(home, v, at, what = 'folder path') {
+function pathIn(home: string, v: unknown, at: string, what = 'folder path'): string {
   if (typeof v !== 'string' || !(underHome(v) || path.isAbsolute(v)))
     throw new Error(
       `${at} must be a ${what} that starts with ${path.sep === '/' ? '/' : 'a drive, such as C:/,'} or ~/`,
@@ -76,79 +79,118 @@ function pathIn(home, v, at, what = 'folder path') {
   return path.resolve(underHome(v) ? path.join(home, v.slice(2)) : v);
 }
 
-function listOf(v, at) {
+function listOf(v: unknown, at: string): readonly unknown[] {
   if (v === undefined) return [];
   if (!Array.isArray(v)) throw new Error(`${at} must be a list`);
   return v;
 }
 
-/**
- * Check a parsed config file and fill in the defaults. Every key is optional.
- * @param {object} raw
- * @param {string} home what `~` means
- * @returns {{ remoteControl: boolean, claude: string|null, projectsRoot: string, defaultFolder: string|null, defaultAccount: string, accounts: { name: string, configDir: string, folders: string[] }[], hosts: { name: string, ssh: string, flag: string|null, hostnames: string[], away: boolean, reports: string|null }[], autoDoneAfterDays: number|null }}
- * @throws {Error} naming the key that is wrong
- */
-export function checkConfig(raw, home) {
-  onlyKeys(raw, CONFIG_KEYS, 'the config');
-  if (raw.remoteControl !== undefined && typeof raw.remoteControl !== 'boolean')
-    throw new Error('"remoteControl" must be true or false');
-  const days = raw.autoDoneAfterDays === undefined ? null : raw.autoDoneAfterDays;
-  if (days !== null && !(Number.isInteger(days) && days >= 1))
-    throw new Error('"autoDoneAfterDays" must be a whole number of days, 1 or more, or null for off');
-  const defaultAccount = raw.defaultAccount === undefined ? DEFAULT_ACCOUNT : raw.defaultAccount;
-  if (typeof defaultAccount !== 'string' || !ACCOUNT_NAME.test(defaultAccount))
-    throw new Error('"defaultAccount" must be a name of letters, digits, - and _');
-  const kept = [DEFAULT_ACCOUNT, defaultAccount]; // the state of the default account stays under the first (see stateName)
+/** Another account, beside the default one. */
+export interface AccountConfig {
+  name: string;
+  configDir: string;
+  folders: readonly string[];
+}
+
+/** Another machine. */
+export interface HostConfig {
+  name: string;
+  ssh: string; // the destination
+  flag: string | null; // its one-letter flag
+  hostnames: readonly string[];
+  away: boolean; // often not reachable, which is then no fault
+  reports: string | null; // the file its report is in, for one that is never connected to
+}
+
+export interface Config {
+  remoteControl: boolean;
+  claude: string | null;
+  projectsRoot: string;
+  defaultFolder: string | null;
+  defaultAccount: string;
+  accounts: readonly AccountConfig[];
+  hosts: readonly HostConfig[];
+  autoDoneAfterDays: number | null;
+}
+
+/** The accounts of the config; the names in `kept` are those of the default account, whose state stays under the first (see stateName). */
+function accountsIn(raw: unknown, home: string, kept: readonly string[]): AccountConfig[] {
   const names = new Set(kept);
-  const accounts = listOf(raw.accounts, '"accounts"').map((a, i) => {
+  return listOf(raw, '"accounts"').map((entry, i) => {
     const at = `accounts[${i}]`;
-    onlyKeys(a, ACCOUNT_KEYS, at);
-    if (typeof a.name !== 'string' || !ACCOUNT_NAME.test(a.name))
+    const a = objectOf(entry, ACCOUNT_KEYS, at);
+    const name = a['name'];
+    if (typeof name !== 'string' || !ACCOUNT_NAME.test(name))
       throw new Error(`${at} needs a "name" of letters, digits, - and _`);
-    if (names.has(a.name))
+    if (names.has(name))
       throw new Error(
-        `${at}: the name ${a.name} is ${kept.includes(a.name) ? 'kept for the default account' : 'used twice'}`,
+        `${at}: the name ${name} is ${kept.includes(name) ? 'kept for the default account' : 'used twice'}`,
       );
-    names.add(a.name);
+    names.add(name);
     return {
-      name: a.name,
-      configDir: pathIn(home, a.configDir, `${at}.configDir`),
-      folders: listOf(a.folders, `${at}.folders`).map((f) => pathIn(home, f, `${at}.folders`)),
+      name,
+      configDir: pathIn(home, a['configDir'], `${at}.configDir`),
+      folders: listOf(a['folders'], `${at}.folders`).map((f) => pathIn(home, f, `${at}.folders`)),
     };
   });
-  const seen = new Set();
-  const flags = new Set();
-  const hosts = listOf(raw.hosts, '"hosts"').map((h, i) => {
+}
+
+function hostsIn(raw: unknown, home: string): HostConfig[] {
+  const seen = new Set<string>();
+  const flags = new Set<string>(RESERVED_FLAGS);
+  return listOf(raw, '"hosts"').map((entry, i) => {
     const at = `hosts[${i}]`;
-    onlyKeys(h, HOST_KEYS, at);
-    if (typeof h.name !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(h.name))
+    const { name, ssh, flag, hostnames, away, reports } = objectOf(entry, HOST_KEYS, at);
+    if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(name))
       throw new Error(`${at} needs a "name" of lower-case letters, digits and -`);
-    if (seen.has(h.name)) throw new Error(`${at}: ${h.name} is listed twice`);
-    seen.add(h.name);
-    if (h.ssh !== undefined && (typeof h.ssh !== 'string' || !h.ssh || h.ssh.startsWith('-') || /\s/.test(h.ssh)))
+    if (seen.has(name)) throw new Error(`${at}: ${name} is listed twice`);
+    seen.add(name);
+    if (ssh !== undefined && (typeof ssh !== 'string' || !ssh || ssh.startsWith('-') || /\s/.test(ssh)))
       throw new Error(`${at}.ssh must be an ssh destination, such as an alias from ~/.ssh/config`);
-    if (
-      h.flag !== undefined &&
-      (typeof h.flag !== 'string' || !/^[a-z]$/.test(h.flag) || RESERVED_FLAGS.includes(h.flag) || flags.has(h.flag))
-    )
+    if (flag !== undefined && (typeof flag !== 'string' || !/^[a-z]$/.test(flag) || flags.has(flag)))
       throw new Error(`${at}.flag must be a free single letter (${RESERVED_FLAGS.join(', ')} are taken)`);
-    if (h.flag) flags.add(h.flag);
-    const hostnames = listOf(h.hostnames, `${at}.hostnames`);
-    if (hostnames.some((n) => typeof n !== 'string')) throw new Error(`${at}.hostnames must be a list of names`);
-    if (h.away !== undefined && typeof h.away !== 'boolean') throw new Error(`${at}.away must be true or false`);
-    const reports = h.reports === undefined ? null : pathIn(home, h.reports, `${at}.reports`, 'path');
-    if (reports && h.ssh) throw new Error(`${at} only reports, so it takes no ssh`);
-    return { name: h.name, ssh: h.ssh || h.name, flag: h.flag || null, hostnames, away: h.away === true, reports };
+    if (flag) flags.add(flag);
+    const names = listOf(hostnames, `${at}.hostnames`);
+    if (!names.every((n) => typeof n === 'string')) throw new Error(`${at}.hostnames must be a list of names`);
+    if (away !== undefined && typeof away !== 'boolean') throw new Error(`${at}.away must be true or false`);
+    if (reports !== undefined && ssh) throw new Error(`${at} only reports, so it takes no ssh`);
+    return {
+      name,
+      ssh: ssh ?? name,
+      flag: flag ?? null,
+      hostnames: names,
+      away: away === true,
+      reports: reports === undefined ? null : pathIn(home, reports, `${at}.reports`, 'path'),
+    };
   });
+}
+
+/**
+ * Check a parsed config file and fill in the defaults. Every key is optional.
+ * @param home what `~` means
+ * @throws {Error} naming the key that is wrong
+ */
+export function checkConfig(file: unknown, home: string): Config {
+  const raw = objectOf(file, CONFIG_KEYS, 'the config');
+  const remoteControl = raw['remoteControl'];
+  if (remoteControl !== undefined && typeof remoteControl !== 'boolean')
+    throw new Error('"remoteControl" must be true or false');
+  const days = raw['autoDoneAfterDays'] ?? null;
+  if (days !== null && !(typeof days === 'number' && Number.isInteger(days) && days >= 1))
+    throw new Error('"autoDoneAfterDays" must be a whole number of days, 1 or more, or null for off');
+  const defaultAccount = raw['defaultAccount'] === undefined ? DEFAULT_ACCOUNT : raw['defaultAccount'];
+  if (typeof defaultAccount !== 'string' || !ACCOUNT_NAME.test(defaultAccount))
+    throw new Error('"defaultAccount" must be a name of letters, digits, - and _');
+  const pathOr = <T>(key: string, otherwise: T, what?: string) =>
+    raw[key] === undefined ? otherwise : pathIn(home, raw[key], `"${key}"`, what);
   return {
-    remoteControl: raw.remoteControl === true,
-    claude: raw.claude === undefined ? null : pathIn(home, raw.claude, '"claude"', 'path'),
-    projectsRoot: raw.projectsRoot === undefined ? home : pathIn(home, raw.projectsRoot, '"projectsRoot"'),
-    defaultFolder: raw.defaultFolder === undefined ? null : pathIn(home, raw.defaultFolder, '"defaultFolder"'),
+    remoteControl: remoteControl === true,
+    claude: pathOr('claude', null, 'path'),
+    projectsRoot: pathOr('projectsRoot', home),
+    defaultFolder: pathOr('defaultFolder', null),
     defaultAccount,
-    accounts,
-    hosts,
+    accounts: accountsIn(raw['accounts'], home, [DEFAULT_ACCOUNT, defaultAccount]),
+    hosts: hostsIn(raw['hosts'], home),
     autoDoneAfterDays: days,
   };
 }
@@ -157,24 +199,24 @@ export function checkConfig(raw, home) {
  * This host's checked config; the defaults when there is no config file.
  * @throws {Failure} code `config`, naming the file and what is wrong with it
  */
-export function loadConfig(home, env, platform = process.platform) {
+export function loadConfig(home: string, env: Env, platform: NodeJS.Platform = process.platform): Config {
   const file = configPath(home, env, platform);
   let text = '{}';
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (e) {
-    if (e.code !== 'ENOENT' || env.AGENTS_CONFIG)
-      throw new Failure(`${file} cannot be read (${e.code || e.message})`, 'config');
+    if (errorCode(e) !== 'ENOENT' || env.AGENTS_CONFIG)
+      throw new Failure(`${file} cannot be read (${errorCode(e) ?? errorText(e)})`, 'config');
   }
-  let raw;
+  let raw: unknown;
   try {
-    raw = JSON.parse(text);
+    raw = parseJson(text);
   } catch (e) {
-    throw new Failure(`${file} is not valid JSON: ${e.message}`, 'config');
+    throw new Failure(`${file} is not valid JSON: ${errorText(e)}`, 'config');
   }
   try {
     return checkConfig(raw, home);
   } catch (e) {
-    throw new Failure(`${file}: ${e.message}`, 'config');
+    throw new Failure(`${file}: ${errorText(e)}`, 'config');
   }
 }
