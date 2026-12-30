@@ -6,8 +6,8 @@ import { AGENTS, machine } from './program.ts';
 
 test('watch says what changes, and ends when its reader goes away', async (t) => {
   // Before the home folder is removed, which Windows does not do while a program runs in it.
-  let child: cp.ChildProcess | undefined;
-  t.after(() => child?.kill());
+  const running: { child?: cp.ChildProcess } = {};
+  t.after(() => running.child?.kill());
   const { project, env, json } = machine(t);
   json('new', '--name', 'shop', 'go');
   const watching = cp.spawn(NODE, [AGENTS, 'watch', '--interval', '1'], {
@@ -15,7 +15,7 @@ test('watch says what changes, and ends when its reader goes away', async (t) =>
     env,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-  child = watching;
+  running.child = watching;
   const ended = new Promise((r) => {
     watching.on('exit', r);
   });
