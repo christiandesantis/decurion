@@ -4,8 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const host = require('../lib/host');
-const fleet = require('../lib/fleet');
+const host = require('./parts');
+const fleet = require('./parts');
 const { WINDOWS, tmpHome, write, hostDeps } = require('./helpers');
 
 const HOME = path.resolve('/home/sam');
@@ -44,8 +44,8 @@ test('a full config is read, with ~ as the home folder', () => {
 });
 
 test('the file is AGENTS_CONFIG, else in XDG_CONFIG_HOME, else in ~/.config', (t) => {
-  assert.strictEqual(host.configPath(HOME, {}, 'linux'), path.join(HOME, '.config/session-herd/config.json'));
-  assert.strictEqual(host.configPath(HOME, { XDG_CONFIG_HOME: '/x' }), path.join('/x/session-herd/config.json'));
+  assert.strictEqual(host.configPath(HOME, {}, 'linux'), path.join(HOME, '.config/decurion/config.json'));
+  assert.strictEqual(host.configPath(HOME, { XDG_CONFIG_HOME: '/x' }), path.join('/x/decurion/config.json'));
   const home = tmpHome(t);
   const file = path.join(home, 'mine.json');
   write(file, { remoteControl: true });
@@ -109,19 +109,19 @@ test('hosts: names, prefixes, letters, this machine by its hostname, and its ssh
   assert.deepStrictEqual(aliases, ['dev.lan']);
 });
 
-test('the remote command finds node without a login shell, and lib/host.js answers there from stdin with nothing installed', { skip: WINDOWS && 'another host answers with sh' }, (t) => {
+test('the remote command finds node without a login shell, and what is sent along answers there with nothing installed', { skip: WINDOWS && 'another host answers with sh' }, (t) => {
   const cp = require('node:child_process');
   const home = tmpHome(t);
   const b64 = Buffer.from(JSON.stringify({ op: 'nope' })).toString('base64');
   const command = fleet.remoteCommand(b64);
   assert.match(command, /\/opt\/homebrew\/bin\/node/);
-  const r = cp.spawnSync('/bin/sh', ['-c', command], { input: fleet.hostSource(), encoding: 'utf8', cwd: home, env: { HOME: home, PATH: path.dirname(process.execPath) } });
+  const r = cp.spawnSync('/bin/sh', ['-c', command], { input: fleet.bundle(), encoding: 'utf8', cwd: home, env: { HOME: home, PATH: path.dirname(process.execPath) } });
   assert.deepStrictEqual(JSON.parse(r.stdout.trim()), { ok: false, error: 'unknown operation nope', code: 'usage' }, r.stderr);
 });
 
 test('claude is AGENTS_CLAUDE_BIN, else the one in the config, else the first on PATH, else where the installer puts it, else the bare name', { skip: WINDOWS && 'see windows.test.js' }, (t) => {
   const home = tmpHome(t);
-  const bin = (env) => host.context({ home, env, config: {} }).claudeBin;
+  const bin = (env) => host.context({ home, env, config: {} }).program;
   const make = (p) => { write(p, ''); fs.chmodSync(p, 0o755); return p; };
   assert.strictEqual(host.findBin('claude', { PATH: '' }, [path.join(home, 'none')]), 'claude');
   const local = make(path.join(home, '.local/bin/claude'));
@@ -129,7 +129,7 @@ test('claude is AGENTS_CLAUDE_BIN, else the one in the config, else the first on
   const first = make(path.join(home, 'tools/claude'));
   assert.strictEqual(bin({ PATH: `relative:${path.join(home, 'none')}:${path.join(home, 'tools')}` }), first);
   assert.strictEqual(bin({ PATH: path.join(home, 'tools'), AGENTS_CLAUDE_BIN: '/opt/claude' }), '/opt/claude');
-  const named = (env) => host.context({ home, env, config: { claude: '~/bin/claude' } }).claudeBin;
+  const named = (env) => host.context({ home, env, config: { claude: '~/bin/claude' } }).program;
   assert.deepStrictEqual([named({ PATH: path.join(home, 'tools') }), named({ AGENTS_CLAUDE_BIN: '/opt/claude' })], [path.join(home, 'bin/claude'), '/opt/claude'], 'the config names it for a shell over ssh, which gets no variables');
 });
 

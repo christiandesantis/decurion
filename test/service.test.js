@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const service = require('../lib/service');
+const { unitFiles } = require('../lib/service/systemd');
 const { WINDOWS, tmpHome, write, hostDeps, cli } = require('./helpers');
 
 /** A machine whose systemctl and loginctl are recorded; `answers` gives a call's result by its verb. */
@@ -23,17 +23,17 @@ test('install writes the units, enables them, and says when they only start at l
   const { dir, calls, deps } = machine(t, { answers: { loginctl: { stdout: 'no\n' } } });
   const r = await cli(['service', 'install'], deps);
   assert.strictEqual(r.code, 0, r.error && r.error.message);
-  assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['session-herd-boot.service', 'session-herd-snapshot.service', 'session-herd-snapshot.timer']);
-  assert.deepStrictEqual(calls.filter((c) => c[0] === 'systemctl').map((c) => c.slice(2).join(' ')), ['show-environment', 'daemon-reload', 'enable session-herd-boot.service', 'enable --now session-herd-snapshot.timer']);
+  assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['decurion-boot.service', 'decurion-snapshot.service', 'decurion-snapshot.timer']);
+  assert.deepStrictEqual(calls.filter((c) => c[0] === 'systemctl').map((c) => c.slice(2).join(' ')), ['show-environment', 'daemon-reload', 'enable decurion-boot.service', 'enable --now decurion-snapshot.timer']);
   assert.match(r.stdout, /loginctl enable-linger/);
-  const boot = fs.readFileSync(path.join(dir, 'session-herd-boot.service'), 'utf8');
+  const boot = fs.readFileSync(path.join(dir, 'decurion-boot.service'), 'utf8');
   assert.ok(boot.includes(`ExecStart="${process.execPath}" "${require.resolve('../agents.js')}" boot\n`));
   assert.ok(boot.includes('Environment="PATH=/usr/bin"\n'));
 });
 
 test('unit values are quoted for systemd', () => {
-  const files = service.unitFiles({ node: '/opt/my node/bin/node', script: '/x/$y/100%/agents.js', env: { PATH: '/a "b"\\c:/50%', AGENTS_CONFIG: 'two\nlines', SECRET: 'never' } });
-  const text = files['session-herd-snapshot.service'];
+  const files = unitFiles({ node: '/opt/my node/bin/node', script: '/x/$y/100%/agents.js', env: { PATH: '/a "b"\\c:/50%', AGENTS_CONFIG: 'two\nlines', SECRET: 'never' } });
+  const text = files['decurion-snapshot.service'];
   assert.ok(text.includes('ExecStart="/opt/my node/bin/node" "/x/$$y/100%%/agents.js" snapshot\n'), text);
   assert.ok(text.includes('Environment="PATH=/a \\"b\\"\\\\c:/50%%"\n'), text);
   assert.ok(!/AGENTS_CONFIG|SECRET/.test(text));
@@ -42,7 +42,7 @@ test('unit values are quoted for systemd', () => {
 test('install --dry-run shows the units and writes nothing', async (t) => {
   const { dir, calls, deps } = machine(t);
   const r = await cli(['service', 'install', '--dry-run'], deps);
-  assert.match(r.stdout, /# .*session-herd-boot\.service\n\[Unit\][^]*OnUnitActiveSec=5min[^]*\(dry run: nothing written\)\n$/);
+  assert.match(r.stdout, /# .*decurion-boot\.service\n\[Unit\][^]*OnUnitActiveSec=5min[^]*\(dry run: nothing written\)\n$/);
   assert.ok(!fs.existsSync(dir));
   assert.deepStrictEqual(calls, []);
 });
@@ -61,7 +61,7 @@ test('refused where there is no systemd: another system, or no user manager', as
 
 test('status and uninstall', { skip: WINDOWS && 'systemd is Linux only' }, async (t) => {
   const { home, dir, calls, deps } = machine(t, { answers: { 'is-enabled': { stdout: 'enabled\n' }, loginctl: { stdout: 'yes\n' } } });
-  assert.match((await cli(['service'], deps)).stdout, /session-herd-boot\.service\s+not installed\n.*not installed\nlast snapshot none yet\n$/);
+  assert.match((await cli(['service'], deps)).stdout, /decurion-boot\.service\s+not installed\n.*not installed\nlast snapshot none yet\n$/);
   assert.match((await cli(['service', 'uninstall'], deps)).stdout, /^nothing installed/);
   await cli(['service', 'install'], deps);
   write(path.join(home, 'state/running.json'), { savedAt: Date.parse('2026-11-30T10:00:00.000Z'), roots: {} });
@@ -69,7 +69,7 @@ test('status and uninstall', { skip: WINDOWS && 'systemd is Linux only' }, async
   calls.length = 0;
   await cli(['service', 'uninstall'], deps);
   assert.deepStrictEqual(fs.readdirSync(dir), []);
-  assert.deepStrictEqual(calls.map((c) => c.slice(2).join(' ')), ['show-environment', 'disable --now session-herd-boot.service', 'disable --now session-herd-snapshot.timer', 'daemon-reload']);
+  assert.deepStrictEqual(calls.map((c) => c.slice(2).join(' ')), ['show-environment', 'disable --now decurion-boot.service', 'disable --now decurion-snapshot.timer', 'daemon-reload']);
   assert.strictEqual((await cli(['service', 'bogus'], deps)).code, 2);
 });
 
@@ -83,14 +83,14 @@ test('on macOS install writes two launch agents: one for the next login, one tha
   const agents = path.join(home, 'Library', 'LaunchAgents');
   const r = await cli(['service', 'install'], deps);
   assert.strictEqual(r.code, 0, r.error && r.error.message);
-  assert.deepStrictEqual(fs.readdirSync(agents).sort(), ['session-herd-boot.plist', 'session-herd-snapshot.plist']);
+  assert.deepStrictEqual(fs.readdirSync(agents).sort(), ['decurion-boot.plist', 'decurion-snapshot.plist']);
   assert.deepStrictEqual(calls.map((c) => c.join(' ')), [
-    `launchctl enable ${domain()}/session-herd-boot`,
-    `launchctl enable ${domain()}/session-herd-snapshot`,
-    `launchctl bootout ${domain()}/session-herd-snapshot`,
-    `launchctl bootstrap ${domain()} ${path.join(agents, 'session-herd-snapshot.plist')}`,
+    `launchctl enable ${domain()}/decurion-boot`,
+    `launchctl enable ${domain()}/decurion-snapshot`,
+    `launchctl bootout ${domain()}/decurion-snapshot`,
+    `launchctl bootstrap ${domain()} ${path.join(agents, 'decurion-snapshot.plist')}`,
   ], 'boot is left for the next login: loading it would run it now');
-  const [boot, snapshot] = ['boot', 'snapshot'].map((n) => fs.readFileSync(path.join(agents, `session-herd-${n}.plist`), 'utf8'));
+  const [boot, snapshot] = ['boot', 'snapshot'].map((n) => fs.readFileSync(path.join(agents, `decurion-${n}.plist`), 'utf8'));
   assert.match(boot, /<key>RunAtLoad<\/key>\s*<true\/>/);
   assert.match(boot, /<key>AbandonProcessGroup<\/key>\s*<true\/>/, 'else launchd ends the sessions boot brings back');
   assert.match(snapshot, /<key>StartInterval<\/key>\s*<integer>300<\/integer>/);
@@ -102,15 +102,15 @@ test('on macOS install writes two launch agents: one for the next login, one tha
 });
 
 test('on macOS: a dry run, status, uninstall, and a launchd that says no', onMac, async (t) => {
-  const { home, calls, deps } = machine(t, { platform: 'darwin', answers: { 'print-disabled': { stdout: '\t"session-herd-boot" => disabled\n' } } });
+  const { home, calls, deps } = machine(t, { platform: 'darwin', answers: { 'print-disabled': { stdout: '\t"decurion-boot" => disabled\n' } } });
   const agents = path.join(home, 'Library', 'LaunchAgents');
-  assert.match((await cli(['service', 'install', '--dry-run'], deps)).stdout, /# .*session-herd-boot\.plist\n<\?xml[^]*\(dry run: nothing written\)\n$/);
+  assert.match((await cli(['service', 'install', '--dry-run'], deps)).stdout, /# .*decurion-boot\.plist\n<\?xml[^]*\(dry run: nothing written\)\n$/);
   assert.ok(!fs.existsSync(agents));
   assert.deepStrictEqual(calls, []);
   await cli(['service', 'install'], deps);
   assert.match((await cli(['service', 'status'], deps)).stdout, /boot\.plist\s+installed, but not enabled\n.*snapshot\.plist\s+on\nlast snapshot none yet\n$/);
   calls.length = 0;
-  assert.match((await cli(['service', 'uninstall'], deps)).stdout, /^removed session-herd-boot\.plist, session-herd-snapshot\.plist/);
+  assert.match((await cli(['service', 'uninstall'], deps)).stdout, /^removed decurion-boot\.plist, decurion-snapshot\.plist/);
   assert.deepStrictEqual(fs.readdirSync(agents), []);
   assert.deepStrictEqual(calls.map((c) => c[1]), ['bootout', 'bootout']);
   const no = machine(t, { platform: 'darwin', answers: { bootstrap: { code: 125, stderr: 'Bootstrap failed: 125: Domain does not support specified action\n' } } });

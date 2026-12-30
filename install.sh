@@ -1,14 +1,14 @@
 #!/bin/sh
 # Install the agents command from GitHub with npm. Run it again to update.
-#   SESSION_HERD_REPO  the GitHub repository, as owner/name
-#   SESSION_HERD_REF   a tag, branch or commit (default: the main branch)
+#   AGENTS_REPO  the GitHub repository, as owner/name
+#   AGENTS_REF   a tag, branch or commit (default: the main branch)
 set -eu
 
-repo="${SESSION_HERD_REPO:-christiandesantis/session-herd}"
-ref="${SESSION_HERD_REF:-main}"
+repo="${AGENTS_REPO:-christiandesantis/decurion}"
+ref="${AGENTS_REF:-main}"
 
 fail() {
-  echo "session-herd: $1" >&2
+  echo "decurion: $1" >&2
   exit 1
 }
 
@@ -22,7 +22,18 @@ if [ ! -w "$prefix/lib/node_modules" ] && [ ! -w "$prefix/lib" ]; then
   prefix="$HOME/.local"
 fi
 
+# Up to 0.2.0 the package was called session-herd, and npm gives a command to one package only.
+former="$prefix/lib/node_modules/session-herd"
+if [ -e "$former" ]; then
+  npm uninstall --global --prefix "$prefix" session-herd
+fi
+
 npm install --global --prefix "$prefix" "github:$repo#$ref"
+
+# What that version installed to bring sessions back after a reboot runs from the folder that has just gone.
+if grep -qsF "$former/" "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/session-herd-boot.service"; then
+  "$prefix/bin/agents" service install || echo "run this again to bring sessions back after a reboot: agents service install"
+fi
 
 echo "installed $("$prefix/bin/agents" version) as $prefix/bin/agents"
 case ":$PATH:" in

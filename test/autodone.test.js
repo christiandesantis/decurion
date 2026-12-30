@@ -4,8 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const host = require('../lib/host');
-const view = require('../lib/view');
+const host = require('./parts');
+const view = require('../lib/output/text');
 const { tmpHome, write, dirs, fakeExec, hostDeps, cli } = require('./helpers');
 
 const AFTER = Date.parse('2027-01-05T12:00:00.000Z');

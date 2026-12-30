@@ -12,7 +12,7 @@ const NEEDLES = ['<cross-session-message(?: from=', 'msgV'];
  * The installed Claude Code binary: the first `claude` on PATH that resolves to a native
  * executable rather than a wrapper script, or null.
  */
-function claudeBinary() {
+function programary() {
   for (const dir of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
     let real;
     try {
@@ -57,7 +57,7 @@ function holds(file, needles) {
   return needles.filter((s) => found.has(s));
 }
 
-const bin = claudeBinary();
+const bin = programary();
 
 test('the installed Claude Code still parses the message format agents send writes', { skip: bin ? false : 'no native claude binary on PATH, so the format cannot be checked here' }, () => {
   assert.deepStrictEqual(holds(bin, NEEDLES), NEEDLES, `${bin} no longer holds the cross-session message parser agents send relies on: check DESIGN.md (agents send) before using it`);

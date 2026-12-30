@@ -8,8 +8,8 @@ const cp = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const host = require('../lib/host');
-const send = require('../lib/send');
+const host = require('./parts');
+const send = require('../lib/cli/message');
 const { WINDOWS, WORK, tmpHome, write, dirs, trust, fakeExec, hostDeps } = require('./helpers');
 
 const onWindows = { skip: !WINDOWS && 'needs Windows' };
@@ -17,11 +17,11 @@ const onWindows = { skip: !WINDOWS && 'needs Windows' };
 test('the config and state folders are the ones Windows gives a program', () => {
   const home = path.resolve('/home/sam');
   const env = { APPDATA: path.resolve('/r'), LOCALAPPDATA: path.resolve('/l') };
-  assert.strictEqual(host.configPath(home, env, 'win32'), path.join(env.APPDATA, 'session-herd', 'config.json'));
-  assert.strictEqual(host.statePath(home, env, 'win32'), path.join(env.LOCALAPPDATA, 'session-herd'));
-  assert.strictEqual(host.configPath(home, {}, 'win32'), path.join(home, 'AppData', 'Roaming', 'session-herd', 'config.json'));
-  assert.strictEqual(host.statePath(home, {}, 'win32'), path.join(home, 'AppData', 'Local', 'session-herd'));
-  assert.strictEqual(host.statePath(home, { ...env, XDG_STATE_HOME: path.resolve('/x') }, 'win32'), path.join(path.resolve('/x'), 'session-herd'));
+  assert.strictEqual(host.configPath(home, env, 'win32'), path.join(env.APPDATA, 'decurion', 'config.json'));
+  assert.strictEqual(host.statePath(home, env, 'win32'), path.join(env.LOCALAPPDATA, 'decurion-agents'));
+  assert.strictEqual(host.configPath(home, {}, 'win32'), path.join(home, 'AppData', 'Roaming', 'decurion', 'config.json'));
+  assert.strictEqual(host.statePath(home, {}, 'win32'), path.join(home, 'AppData', 'Local', 'decurion-agents'));
+  assert.strictEqual(host.statePath(home, { ...env, XDG_STATE_HOME: path.resolve('/x') }, 'win32'), path.join(path.resolve('/x'), 'decurion'));
 });
 
 test('a live session is a live pid whose program is Claude Code', () => {
@@ -66,7 +66,7 @@ test('an npm, pnpm or yarn shim gives the program it runs; another script gives 
 test('claude is found on PATH, a .exe before a .cmd, or where an installer puts it, and never by a bare name', (t) => {
   const home = tmpHome(t);
   const native = path.join(home, '.local', 'bin', 'claude.exe');
-  const bin = (dirsOnPath, extra = {}) => host.context({ home, platform: 'win32', env: { PATH: dirsOnPath.join(';'), ...extra }, config: {} }).claudeBin;
+  const bin = (dirsOnPath, extra = {}) => host.context({ home, platform: 'win32', env: { PATH: dirsOnPath.join(';'), ...extra }, config: {} }).program;
   assert.strictEqual(bin([]), native, 'the place to name when there is none');
   const npm = path.join(home, 'AppData', 'Roaming', 'npm');
   write(path.join(npm, 'claude.cmd'), `"%dp0%\\bin${path.sep}claude.exe" %*\r\n`);
@@ -81,7 +81,7 @@ test('claude is found on PATH, a .exe before a .cmd, or where an installer puts 
   write(path.join(both, 'claude.exe'), '');
   assert.strictEqual(bin([both]), path.join(both, 'claude.exe'));
   assert.strictEqual(bin([both], { AGENTS_CLAUDE_BIN: path.join(npm, 'claude.cmd') }), path.join(npm, 'bin', 'claude.exe'));
-  assert.strictEqual(host.context({ home, platform: 'win32', env: {}, config: { claude: path.join(npm, 'claude.cmd') } }).claudeBin, path.join(npm, 'bin', 'claude.exe'), 'so does the config');
+  assert.strictEqual(host.context({ home, platform: 'win32', env: {}, config: { claude: path.join(npm, 'claude.cmd') } }).program, path.join(npm, 'bin', 'claude.exe'), 'so does the config');
 });
 
 test('a script whose program cannot be read is refused, not run through a shell', (t) => {
@@ -120,7 +120,7 @@ test('send refuses, before connecting, a session on Windows whose key is missing
   const agents = { [base]: [{ pid: 21, id: 'aaaa0001', kind: 'background', cwd: home, sessionId: 'aaaa0001-full', name: 'one', status: 'idle' }] };
   const deps = hostDeps(home, { exec: fakeExec({ home, agents }).exec, live: [21], platform: 'win32' });
   const refused = (e) => e.code === 'refused' && /left no key/.test(e.message);
-  for (const [address, withKey] of [['\\\\.\\pipe\\herd-none', false], ['\\\\elsewhere\\pipe\\herd-none', true]]) {
+  for (const [address, withKey] of [['\\\\.\\pipe\\agents-none', false], ['\\\\elsewhere\\pipe\\agents-none', true]]) {
     write(path.join(base, 'sessions/21.json'), { ...reg, messagingSocketPath: address });
     if (withKey) write(path.join(base, 'sessions', `21.${crypto.createHash('sha256').update(address.toLowerCase()).digest('hex')}.key`), { peerToken: 'x' });
     await assert.rejects(host.handle({ op: 'send', query: 'one', frame: {} }, deps), refused, address);

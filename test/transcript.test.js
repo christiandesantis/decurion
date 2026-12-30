@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const host = require('../lib/host');
+const host = require('./parts');
 const { tmpHome, write, dirs, fakeExec, hostDeps } = require('./helpers');
 
 const at = (n) => `2026-11-26T10:${String(n).padStart(2, '0')}:00.000Z`;
@@ -33,7 +33,7 @@ const CONVERSATION = [
   user(14, 'What about the deploy key?', { origin: { kind: 'human' } }),
   said(15, text('The deploy key is in the vault.')),
   { type: 'custom-title', customTitle: 'my-job' },
-  { type: 'ai-title', aiTitle: 'Deploy pipeline' },
+  { type: 'ai-title', aiTitle: 'Deploy pipeline', openCall: null },
   'not json at all',
   user(16, '<channel source="plugin:chat:chat">hi from the phone</channel>', { isMeta: true, origin: { kind: 'channel' } }),
   said(17, text('Hello phone.')),
@@ -82,7 +82,7 @@ test('turns: one per message from outside, numbered from 1; thinking, sidechains
   const { bgFile } = setup(t);
   const turns = [];
   const scan = host.scanTurns(bgFile, {}, (x) => turns.push(x));
-  assert.deepStrictEqual(scan, { turns: 6, customTitle: 'my-job', aiTitle: 'Deploy pipeline' });
+  assert.deepStrictEqual(scan, { turns: 6, customTitle: 'my-job', aiTitle: 'Deploy pipeline', openCall: null });
   assert.deepStrictEqual(turns.map((x) => [x.turn, x.from, x.prompt]), [
     [1, 'user', 'Build the deploy pipeline'],
     [2, 'notification', 'Agent "rotate" completed\ndeploy key rotated'],

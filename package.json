@@ -1,14 +1,17 @@
 {
-  "name": "session-herd",
-  "version": "0.2.0",
-  "description": "The agents command: list, start, read, message, park and wake Claude Code background sessions, with JSON output for other programs.",
+  "name": "decurion",
+  "version": "0.3.0",
+  "description": "The agents command: see, start, read, message, park and wake your Claude Code sessions on every machine and account, with JSON output for other programs.",
   "license": "MIT",
   "author": "Christian De Santis",
+  "homepage": "https://github.com/christiandesantis/decurion#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/christiandesantis/decurion.git" },
+  "bugs": "https://github.com/christiandesantis/decurion/issues",
   "type": "commonjs",
   "bin": { "agents": "agents.js" },
-  "files": ["agents.js", "lib", "skills", "DESIGN.md", "CHANGELOG.md"],
+  "files": ["agents.js", "lib", "skills", "docs", "DESIGN.md", "CHANGELOG.md"],
   "engines": { "node": ">=20" },
   "os": ["linux", "darwin", "win32"],
-  "keywords": ["claude-code", "background-sessions", "agents", "cli"],
+  "keywords": ["claude-code", "claude", "sessions", "background-sessions", "coding-agents", "cli"],
   "scripts": { "test": "node --test" }
 }

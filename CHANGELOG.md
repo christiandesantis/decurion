@@ -1,21 +1,36 @@
 # Changelog
 
-Versions follow semantic versioning. The JSON output has its own number, `schema`: see "JSON
-output" in the README for what may change without raising it.
+Versions follow semantic versioning. The JSON output has its own number, `schema`: see
+[docs/json.md](docs/json.md) for what may change without raising it.
 
-## Unreleased
+## 0.3.0
+
+**The tool is called Decurion now.** The command stays `agents`, and the JSON stays as it was. The npm
+package is `decurion`; remove `session-herd` first. Config file, marks and snapshots are used where
+they are, and `agents service install` replaces the systemd units of the old name. Update all your
+machines that have it installed.
+
+New:
 
 - Every session has a `key` (host, account and conversation), which names it and no other, and which
   every command takes; an `origin`, which tells sessions of a terminal, the Claude Desktop app, an
   editor and scripts apart; `can`, which says what works with it from here; `elsewhere`, such as a
   Remote Control link; and `found`. The JSON is still `schema: 1`: nothing was taken away.
+- `agents check` says whether every machine and account is ready.
+- `agents wait` returns when a session is done or needs you.
+- `agents send --wake` wakes a sleeping session first.
+- `agents summary` names the step a session was cut off in, when its process ended in the middle.
 - `agents ls --ended` finds the conversations of sessions that Claude Code no longer lists, and
   `--origin` keeps one kind. The KIND column says `terminal`, `desktop` and so on for `interactive`.
+- `agents service install` works on macOS, with launch agents.
+- Config: `claude`, `defaultFolder`, `defaultAccount`, and for hosts `away` and `reports`.
+
+Changed:
+
 - `agents open` and `agents wake` refuse a session whose conversation is open elsewhere, a shell
   command, and a session whose transcript is gone, which Claude Code would send its first prompt
   again. `agents boot` leaves shell commands alone.
-- Config: `claude`, `defaultFolder`, `defaultAccount`, and for hosts `away` and `reports`.
-- `agents service install` works on macOS, with launch agents.
+- `install.sh` and `install.ps1` take `AGENTS_REPO` and `AGENTS_REF`.
 
 ## 0.2.0
 

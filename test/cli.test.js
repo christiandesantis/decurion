@@ -3,10 +3,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { parse } = require('../lib/args');
-const { HELP } = require('../agents.js');
-const { hostSource, sshProgram } = require('../lib/fleet');
-const { commandLine, quote, configPath } = require('../lib/host');
+const { parse } = require('../lib/cli/args');
+const { HELP } = require('../lib/cli/help');
+const { bundle, sshProgram } = require('./parts');
+const { commandLine, quote, configPath } = require('./parts');
 const { WINDOWS, WORK, HOSTS, localArgv, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli, stubSsh } = require('./helpers');
 
 const REMOTE_CLAUDE = '/home/sam/.local/bin/claude';
@@ -24,8 +24,8 @@ function localHost(t, { hosts = HOSTS, ...fake } = {}) {
 const row = (over) => ({ account: 'default', id: 'dev00001', sessionId: 'dev00001-full', name: 'dev-one', kind: 'background', running: true, status: 'idle', state: 'done', cwd: '/home/sam/x', class: 'running', sleep: null, ...over });
 const usual = { account: 'default', dir: '/home/sam/.claude', plain: true };
 const work = { account: 'work', dir: '/home/sam/.claude-work', plain: false };
-const listed = (sessions, roots = [usual]) => () => ({ ok: true, result: { home: '/home/sam', claudeBin: REMOTE_CLAUDE, roots, errors: [], sessions } });
-const found = (by, session, root = usual) => ({ ok: true, result: { by, matches: session ? [{ session, root }] : [], claudeBin: REMOTE_CLAUDE, home: '/home/sam' } });
+const listed = (sessions, roots = [usual]) => () => ({ ok: true, result: { home: '/home/sam', program: REMOTE_CLAUDE, roots, errors: [], sessions } });
+const found = (by, session, root = usual) => ({ ok: true, result: { by, matches: session ? [{ session, root }] : [], program: REMOTE_CLAUDE, home: '/home/sam' } });
 const none = () => found(null, null);
 
 /** A spawn that records what would have run. */
@@ -95,7 +95,7 @@ test('ls: every host at the same time over ssh, this one in-process, an unreacha
   assert.strictEqual(r.code, 0, r.error && r.error.message);
   assert.strictEqual(most, 2, 'the two slow hosts ran at the same time');
   assert.deepStrictEqual(calls.map((c) => c.alias).sort(), ['devbox', 'devbox-two', 'hub']);
-  assert.ok(calls.every((c) => c.input === hostSource()));
+  assert.ok(calls.every((c) => c.input === bundle()));
   assert.match(r.stdout, /^HOST\s+ACCOUNT\s+NAME\s+ID\s+STATUS\s+KIND\s+FOLDER\n/);
   assert.match(r.stdout, /laptop\s+default\s+here-one\s+aaa00001\s+idle, done\s+background\s+~\/x/);
   assert.match(r.stdout, /devbox\s+work\s+dev-one\s+dev00001\s+busy, working\s+background\s+~\/client\/portal/);

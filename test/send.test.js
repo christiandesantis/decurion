@@ -5,8 +5,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
-const host = require('../lib/host');
-const send = require('../lib/send');
+const host = require('./parts');
+const send = require('../lib/cli/message');
 const { WINDOWS, WORK, HOSTS, socketPath, writeKey, tmpHome, write, dirs, fakeExec, hostDeps, cli } = require('./helpers');
 
 // The parser the receiving session runs on a message, as Claude Code 2.1.341 ships it.
@@ -65,16 +65,16 @@ function fleetHost(t, { protocol = 1, socket = true, mode = 'auto' } = {}) {
 const transcript = (h) => path.join(h.work, 'projects', `${h.home}/x`.replace(/[^A-Za-z0-9]/g, '-'), 'wrk00001-full.jsonl');
 
 test('from-name: no quotes, angle brackets or line breaks, spaces collapsed, cut short, never empty', () => {
-  assert.strictEqual(send.sanitizeName('a "b" <c>\n\r d'), 'a b c d');
-  assert.strictEqual(send.sanitizeName('x'.repeat(100)).length, send.NAME_MAX);
-  assert.strictEqual(send.sanitizeName('   '), 'unnamed');
-  assert.strictEqual(send.sanitizeName(null), 'unnamed');
+  assert.strictEqual(host.sanitizeName('a "b" <c>\n\r d'), 'a b c d');
+  assert.strictEqual(host.sanitizeName('x'.repeat(100)).length, host.NAME_MAX);
+  assert.strictEqual(host.sanitizeName('   '), 'unnamed');
+  assert.strictEqual(host.sanitizeName(null), 'unnamed');
 });
 
 test('the permission class is bypass only for bypassPermissions, and unknown without a mode', () => {
-  assert.strictEqual(send.permissionClass('bypassPermissions'), 'bypass');
-  for (const m of ['default', 'auto', 'acceptEdits', 'dontAsk', 'plan']) assert.strictEqual(send.permissionClass(m), 'prompting');
-  assert.strictEqual(send.permissionClass(null), null);
+  assert.strictEqual(host.permissionClass('bypassPermissions'), 'bypass');
+  for (const m of ['default', 'auto', 'acceptEdits', 'dontAsk', 'plan']) assert.strictEqual(host.permissionClass(m), 'prompting');
+  assert.strictEqual(host.permissionClass(null), null);
 });
 
 test('a session on the same host sends with its socket as the reply address, in the order the receiver parses', () => {
@@ -201,7 +201,7 @@ test('send to another host runs the write there, with no reply address and the c
   const ssh = async (alias, command) => {
     const req = JSON.parse(Buffer.from(/ - ([A-Za-z0-9+/=]+);/.exec(command)[1], 'base64').toString('utf8'));
     reqs.push({ alias, req });
-    if (req.op === 'find') return { code: 0, stdout: `${JSON.stringify({ ok: true, result: { by: 'name', matches: alias === 'laptop' ? [remote] : [], claudeBin: 'claude', tmuxBin: 'tmux', home: '/home/sam' } })}\n`, stderr: '' };
+    if (req.op === 'find') return { code: 0, stdout: `${JSON.stringify({ ok: true, result: { by: 'name', matches: alias === 'laptop' ? [remote] : [], program: 'claude', home: '/home/sam' } })}\n`, stderr: '' };
     return { code: 0, stdout: `${JSON.stringify({ ok: true, result: { ...remote, msgId: req.frame.msg_id, seen: true, receiverMode: 'auto' } })}\n`, stderr: '' };
   };
   const r = await cli(['send', 'far', 'over', 'there', '--verify'], { here: 'devbox', hostDeps: h.deps, ssh });
@@ -219,7 +219,7 @@ test('send refuses a sleeping session before writing, an empty message, and a na
   const h = fleetHost(t);
   const asleep = await cli(['send', 'asleep-one', 'hi', '--host', 'devbox'], { here: 'devbox', hostDeps: h.deps });
   assert.strictEqual(asleep.code, 4);
-  assert.match(asleep.error.message, /asleep-one \(default account\) on devbox is asleep.*agents wake per00001/);
+  assert.match(asleep.error.message, /asleep-one \(default account\) on devbox is asleep.*add --wake/);
   const empty = await cli(['send', 'api-review', '--host', 'devbox'], { here: 'devbox', hostDeps: h.deps });
   assert.strictEqual(empty.code, 2);
   const both = await cli(['send', 'e', 'hi', '--host', 'devbox'], { here: 'devbox', hostDeps: h.deps });

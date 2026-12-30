@@ -2,7 +2,7 @@
 
 /**
  * Pins the JSON other programs build on. A failure here means a change to the interface: a new
- * key is added to the lists below and to the README; anything else needs a new schema number.
+ * key is added to the lists below and to docs/json.md; anything else needs a new schema number.
  */
 
 const test = require('node:test');
@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const cp = require('node:child_process');
-const json = require('../lib/json');
+const json = require('../lib/output/json');
 const { localArgv, socketPath, writeKey, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli } = require('./helpers');
 
 const SESSION = ['host', 'account', 'id', 'sessionId', 'name', 'kind', 'activity', 'running', 'pid', 'status', 'state', 'waitingFor', 'needs', 'cwd', 'startedAt', 'rc', 'link', 'class', 'heldElsewhere', 'job', 'sleep', 'lastMessage', 'subagents', 'key', 'origin', 'can', 'elsewhere', 'found'];
@@ -109,7 +109,7 @@ test('ls: the envelope, the hosts and every key of a session', async (t) => {
 test('summary, read, search and peek', async (t) => {
   const { slug, run } = machine(t);
   const s = await run('summary', 'payments');
-  keys(s, [...ABOUT, 'name', 'title', 'job', 'intent', 'intentFrom', 'turns', 'prompts', 'lastMessage', 'subagents', 'transcript']);
+  keys(s, [...ABOUT, 'name', 'title', 'job', 'intent', 'intentFrom', 'turns', 'prompts', 'lastMessage', 'subagents', 'transcript', 'cutOff']);
   keys(s.job, JOB);
   keys(s.subagents[0], SUBAGENT);
   assert.deepStrictEqual([s.intent, s.intentFrom, s.turns, s.transcript], ['add payments', 'job', 1, path.join(slug, 'aaaa0001-full.jsonl')]);
