@@ -3,7 +3,8 @@
  * by. It proves who asks, looks up what that machine may do, and hands the call to the worker, which
  * can run as another user. It knows nothing of sessions and changes nothing here but its own folder.
  *
- * In this order, and each step only after the one before:
+ * While there is no peer, nobody gets as much as an answer. Else in this order, and each step only after the
+ * one before:
  *   1. one line, short and in time, signed by the key it names, and meant for this machine;
  *   2. that key is on the list of peers;
  *   3. it was made now, for this run of the gate, and is seen for the first time;
@@ -19,9 +20,11 @@ import { errorText, text } from '../util/unknown.ts';
 import { callIn, outdated, rightFor, type Call } from './calls.ts';
 import { openRequest, signAnswer, type SignedRequest } from './envelope.ts';
 import { loadKey } from './keys.ts';
+import { createLimits } from './limits.ts';
 import { firstLine, writeLine } from './lines.ts';
 import { openLog } from './log.ts';
-import { noteSeen, peerWith, type Peer } from './peers.ts';
+import { noteSeen, peerWith, readPeers, type Peer } from './peers.ts';
+import { piecesOf } from './pieces.ts';
 import { askWorker } from './worker.ts';
 
 const MAX_REQUEST = 256 * 1024; // bytes
@@ -29,13 +32,18 @@ const REQUEST_MS = 10000; // to send it
 const STUCK_MS = 30000; // to take an answer
 const WINDOW_MS = 60000; // how far the time of a request may be from the time here
 const ALIVE_MS = 5000; // between two signs of life while a call takes time
-const MAX_WAITING = 64; // streams that have not shown a signed line yet
 const MAX_OPEN_EACH = 8; // of one peer
 const MAX_RECENT_EACH = 1200; // calls of one peer within two windows
 
+/** What a road knows of where a stream comes from. */
+export interface From {
+  address: string; // what limits go by
+  key: string | null; // the key that the other end has proven to the road, where a road does that
+}
+
 export interface Gate {
   id: string; // the public key of this machine
-  serve: (stream: Duplex) => Promise<void>;
+  serve: (stream: Duplex, from: From) => Promise<void>;
 }
 
 type Say = (body: string) => Promise<void>;
@@ -62,17 +70,20 @@ export function createGate({
   folder,
   worker,
   now = Date.now,
+  alive = ALIVE_MS,
 }: {
   folder: string; // the gate's own: key, peers, log
   worker: string; // the worker's
   now?: () => number;
+  alive?: number; // milliseconds
 }): Gate {
   const own = loadKey(folder);
   const log = openLog(folder, now);
   const epoch = crypto.randomBytes(12).toString('base64url'); // a request made for an earlier run is worth nothing
   const recent = new Map<string, Map<string, number>>(); // by peer, the requests seen and when
   const open = new Map<string, number>(); // by peer, the calls under way
-  let waiting = 0;
+  const strangers = createLimits(now); // whoever is not known to be paired
+  const paired = createLimits(now);
 
   /** Whether a request is new, and noted from now on. */
   function isFirst({ from, nonce }: SignedRequest): boolean {
@@ -119,19 +130,22 @@ export function createGate({
       outcome = why;
       over.abort();
     };
-    const alive = setInterval(() => {
+    const signs = setInterval(() => {
       if (allowed())
         say('{"alive":true}').catch(() => {
           end('gone');
         });
       else end('changed');
-    }, ALIVE_MS);
+    }, alive);
     try {
       const { name, rights, accounts } = peer;
       for await (const line of askWorker(worker, { ...call, peer: { name, rights, accounts } }, over.signal)) {
-        if (!allowed()) end('changed');
+        for (const piece of piecesOf(line)) {
+          if (!allowed()) end('changed');
+          if (over.signal.aborted) break;
+          await say(piece);
+        }
         if (over.signal.aborted) break;
-        await say(line);
         told = true;
       }
     } catch (e) {
@@ -140,7 +154,7 @@ export function createGate({
         await say(refusal('nothing answers behind the gate of that machine', 'unreachable'));
       }
     } finally {
-      clearInterval(alive);
+      clearInterval(signs);
     }
     if (outcome === 'changed') await say(refusal('that machine has changed what this one may ask for'));
     return outcome === 'done' && !told ? 'gone' : outcome;
@@ -172,17 +186,24 @@ export function createGate({
     }
   }
 
-  async function serve(stream: Duplex): Promise<void> {
-    stream.on('error', () => {}); // it closes too, which is what counts
-    if (waiting >= MAX_WAITING) {
-      stream.destroy();
-      return;
-    }
-    waiting += 1;
+  /** The request on a stream; null when it is none that is meant for this machine. */
+  async function requestOn(stream: Duplex, from: From): Promise<SignedRequest | null> {
+    // A machine that the road has recognised as paired has a place that no stranger can take.
+    const known = from.key !== null && peerWith(folder, from.key, now()) !== null;
+    const place = (known ? paired : strangers).enter(stream, from.address);
+    if (!place) return null;
     const line = await firstLine(stream, MAX_REQUEST, REQUEST_MS);
-    waiting -= 1;
+    place.leave();
     const request = line === null ? null : openRequest(line);
-    if (request?.to !== own.id) {
+    const meant = request?.to === own.id && (from.key === null || request.from === from.key);
+    if (!meant || !peerWith(folder, request.from, now())) strangers.wrong(from.address);
+    return meant ? request : null;
+  }
+
+  async function serve(stream: Duplex, from: From): Promise<void> {
+    stream.on('error', () => {}); // it closes too, which is what counts
+    const request = readPeers(folder).length ? await requestOn(stream, from) : null;
+    if (!request) {
       stream.destroy();
       return;
     }
