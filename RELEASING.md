@@ -19,7 +19,10 @@ added by npm.
    ```
 
    The same is on npmjs.com under Staged Packages, with a button.
-4. `npm view decurion version`, then a release on GitHub from the tag, with the part of the changelog.
+4. `npm view decurion version`. Then publish the draft that the workflow left under
+   [Releases](https://github.com/christiandesantis/decurion/releases), with the part of the changelog. It
+   holds the same file as npm, with its checksum, and `install.sh` and `install.ps1` take it from there.
+   Until the first such release they have nothing to install.
 
 ## The first time
 

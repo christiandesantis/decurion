@@ -11,21 +11,43 @@ it.
 
 | Folder | Its one job | Its files |
 |---|---|---|
-| `lib/cli` | what a person or program types: one command line from start to exit status | `main` runs it, `args` reads it, `target` finds the session it means, `commands/` has the commands by purpose, `message` writes what `send` sends, `terminal` and `output` are the two ends, `help` |
-| `lib/output` | what they get back | `json` picks every key by name, `text` is for people, `watch` compares one list with the next |
-| `lib/service` | what brings sessions back after a reboot | `systemd`, `launchd` |
-| `lib/reach` | a request to a machine: this one directly, another over ssh, or from the list it sent | `index`, `ssh`, `bundle`, `report` |
-| `lib/host` | answering a request on the machine it is about | `index` takes it, `context` is this machine, `config`, `folders` (which folder, which account), `list`, `find`, `start`, `steer`, `read`, `reboot`, `autodone`, `check`, and `state`, which holds what Decurion itself remembers |
-| `lib/harness` | all that is known of the harness | `claude/`: `program`, `accounts`, `sessions`, `control`, `transcripts`, `turns`, `supervisor` (its log), `inbox` (messages), `on-account` (Windows only) |
-| `lib/util` | files, programs, text, errors; knows nothing of all this | |
+| `src/cli` | what a person or program types: one command line from start to exit status | `main` runs it, `args` reads it, `target` finds the session it means, `commands/` has the commands by purpose, `message` writes what `send` sends, `terminal` and `output` are the two ends, `help` |
+| `src/output` | what they get back | `json` picks every key by name, `text` is for people, `watch` compares one list with the next |
+| `src/service` | what brings sessions back after a reboot | `systemd`, `launchd` |
+| `src/reach` | a request to a machine: this one directly, another over ssh, or from the list it sent | `index`, `ssh`, `bundle`, `report` |
+| `src/host` | answering a request on the machine it is about | `index` takes it, `context` is this machine, `config`, `folders` (which folder, which account), `list`, `find`, `start`, `steer`, `read`, `reboot`, `autodone`, `check`, and `state`, which holds what Decurion itself remembers |
+| `src/harness` | all that is known of the harness | `claude/`: `program`, `accounts`, `sessions`, `control`, `transcripts`, `turns`, `supervisor` (its log), `inbox` (messages), `on-account` (Windows only) |
+| `src/util` | files, programs, text, errors; knows nothing of all this | |
 
-`agents.js` only starts `lib/cli/main.js`. `test/bundle.test.js` holds the folders to this order.
+`src/agents.ts` only starts `src/cli/main.ts`. `test/bundle.test.ts` holds the folders to this order.
+
+### What comes from outside
+
+What another program or machine wrote is `unknown` to the compiler until it was looked at, and each
+kind is looked at in one place, with the tools of `src/util/unknown.ts`:
+
+| What | Where |
+|---|---|
+| Claude Code's lists, files and transcripts | `src/harness/claude`: what is usable is taken, the rest is left out |
+| the config file | `src/host/config.ts`: refused with the name of the key that is wrong |
+| what Decurion saved itself, perhaps in another version | `src/host/state.ts` |
+| a request, and what another machine answers | `src/host/protocol.ts`: exactly that form, or it is refused. The types come from there |
+| the list a machine reports | `src/reach/report.ts` |
+
+The types of the JSON are in `src/output/schema.ts` and go out with the package.
+
+### What is built
+
+`npm run build` makes `dist`, which is all that the package holds besides the documentation: `agents.js`,
+the whole command in one file; `remote.cjs`, what is sent to another machine; `on-account.js`, a small
+program for Windows; and `index.js` with the types. In a checkout `node src/agents.ts` runs without a
+build, but what it hands to another process comes from `dist`.
 
 ### Another machine, with nothing installed
 
-`lib/host`, `lib/harness` and `lib/util` use each other and Node's own modules, and nothing else. So
-they can travel. For another machine, `lib/reach/bundle.js` reads the files that `lib/host/index.js`
-needs, joins them into one script, and `lib/reach/ssh.js` pipes it to `node -` there, with the request as
+`src/host`, `src/harness` and `src/util` use each other and Node's own modules, and nothing else. So
+they can travel. The build joins `src/host/main.ts` and all it needs into one script, `dist/remote.cjs`.
+`src/reach/bundle.ts` reads it and `src/reach/ssh.ts` pipes it to `node -` there, with the request as
 one base64 argument:
 
 ```
@@ -36,14 +58,14 @@ agents summary flaky --host devbox
   output     prints it
 ```
 
-The script is about 140 KB and is sent with every request. In return the other machine always runs
+The script is about 100 KB and is sent with every request. In return the other machine always runs
 the version of the one that asks. It uses its own config file for its accounts and folders, and its
 own state folder.
 
 ### A second harness
 
 There is no interface for one, on purpose, until there is one: it would be a guess. What the rest
-calls today is what `lib/harness/claude/index.js` gives, and this is what another would have to answer:
+calls today is what `src/harness/claude/index.ts` gives, and this is what another would have to answer:
 
 | For | It has to know |
 |---|---|
@@ -113,7 +135,7 @@ without those the origin is `unknown`. An editor passes its name on too, and the
 known. Claude Code itself turns an inherited `cli` into `sdk-cli`.
 
 **Can.** It is worked out where the session is, from the same checks its commands make, and
-`test/model.test.js` does to each kind what `can` says and what it does not. `ci/real-claude.js
+`test/model.test.ts` does to each kind what `can` says and what it does not. `ci/real-claude.ts
 origins` does the same with the real Claude Code. What it is based on:
 
 - An inbox is there when the registry file names a socket and `peerProtocol` 1. Claude Code
@@ -200,7 +222,7 @@ here: a session that bypasses permission prompts still holds the message for a p
 the session's own `CLAUDE_CODE_MESSAGING_TOKEN`; a message sent with it counts as coming from the
 session itself and is not held, so `agents` never uses it.
 
-`test/send-format.test.js` looks for the parser in the installed Claude Code and fails when it is
+`test/send-format.test.ts` looks for the parser in the installed Claude Code and fails when it is
 gone.
 
 ## Windows
@@ -214,6 +236,6 @@ gone.
 - Claude Code writes trusted folders with `/`, and the case of a path means nothing.
 - Replacing a file fails while another program has it open, so that is tried again for up to two
   seconds.
-- `ci/real-claude.js` runs the real Claude Code in CI, on Linux and macOS too, with
-  `ci/stand-in-api.js` as the Anthropic API and a made-up token, so there is no account and no
+- `ci/real-claude.ts` runs the real Claude Code in CI, on Linux and macOS too, with
+  `ci/stand-in-api.ts` as the Anthropic API and a made-up token, so there is no account and no
   credential.
