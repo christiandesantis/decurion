@@ -180,7 +180,7 @@ list alone does not say which sleeping sessions still matter. The supervisor's l
 | put to sleep mid-work, long idle | `bg retire <id>: abandoned-stale` | `asleep-stuck` |
 | the supervisor shut down (a reboot) | `shutting down (cause=...)`, then `bg settled <id> (killed)` | `interrupted` |
 | the supervisor died with it | nothing after `bg claimed <id>` | `interrupted` |
-| `claude stop` | `bg settled <id> (killed)` with no shutdown before it | `stopped-by-hand` |
+| `claude stop` | `bg settled <id> (killed)` with no shutdown before it; until that line is there, `stopped` in the job's state | `stopped-by-hand` |
 | anything else, or a log that no longer reaches back | | `asleep-other` |
 
 `agents snapshot` keeps each session's last event in the state folder, so the answer outlives the

@@ -325,6 +325,9 @@ test('classes: every way a background session can be', () => {
   assert.strictEqual(c({ ev: shutdown('signal') }).cause, 'supervisor shutdown (signal)');
   assert.strictEqual(c({ ev: retired('settled'), st: st('done') }).since, day('12:00'));
   assert.strictEqual(c({ st: st('stopped') }).since, day('11:00'));
+  // Just stopped: Claude Code has noted it in the job, and has yet to write the line in its log.
+  const justStopped = c({ ev: { event: 'started', at: day('10:00') }, st: st('stopped') });
+  assert.deepStrictEqual([justStopped.class, justStopped.since], ['stopped-by-hand', day('11:00')]);
   assert.strictEqual(host.classify({ kind: 'interactive', running: false }, {}), null);
 });
 

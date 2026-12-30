@@ -182,7 +182,7 @@ interface Facts {
  * | interrupted | reaped by Claude Code (a reaped marker newer than the last event), killed by a supervisor shutdown, or started with no settle and no process (its supervisor died) |
  * | asleep-waiting-for-you | state `blocked`, a question in `needs`, or retired with cause `idle-prompt` |
  * | asleep-stuck | retired with cause `abandoned-stale` |
- * | stopped-by-hand | killed with no shutdown (`claude stop`), or no event and state `stopped` |
+ * | stopped-by-hand | killed with no shutdown (`claude stop`), or state `stopped` with no event since it started |
  * | asleep-says-finished | retired with cause `settled` and state `done` |
  * | asleep-other | anything else: another retire cause, an end from outside, no record |
  *
@@ -209,6 +209,9 @@ export function classify(s: Asleep & { kind: Kind }, { ev = null, st = null, mar
   const reaped = st?.reapedAt ?? null;
   if (reaped !== null && !(evAt > reaped)) return out('interrupted', 'interrupted', 'reaped', isoOrNull(reaped));
   if (ev?.event === 'killed-by-shutdown') return out('interrupted', 'interrupted', `supervisor shutdown (${ev.cause})`);
+  // Claude Code notes this in the job before it ends the process, and in its log a moment after that.
+  if (ev?.event === 'started' && state === 'stopped')
+    return out('stopped-by-hand', 'stopped by hand', 'killed', isoOrNull(Number.isFinite(updated) ? updated : evAt));
   if (ev?.event === 'started')
     return out(
       'interrupted',

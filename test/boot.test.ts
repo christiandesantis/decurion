@@ -199,6 +199,17 @@ test('a shutdown kill is respawned even when the job state says stopped', (t) =>
   assert.strictEqual(host.bootPlan(h).find((p) => p.id === 'cccc0001')?.skip, null);
 });
 
+test('a session stopped by hand just before the power went is left alone, though no log line says so', (t) => {
+  const { h } = endedFourWays(t);
+  const base = path.join(h.home, '.claude');
+  write(path.join(base, 'daemon.log'), '[2026-11-30T12:00:00.000Z] [bg] bg claimed cccc0002 (shell)\n');
+  const skip = () => host.bootPlan(h).find((p) => p.id === 'cccc0002')?.skip;
+  write(path.join(base, 'jobs/cccc0002/state.json'), { state: 'stopped', sessionId: 'cccc0002-full' });
+  assert.strictEqual(skip(), 'stopped on purpose');
+  write(path.join(base, 'jobs/cccc0002/state.json'), { state: 'running', sessionId: 'cccc0002-full' });
+  assert.strictEqual(skip(), null);
+});
+
 test('under systemd each respawn runs in its own scope, so the supervisor outlives the unit', (t) => {
   const home = tmpHome(t);
   const linux = (env: Env) => host.context(hostDeps(home, { platform: 'linux', env }));

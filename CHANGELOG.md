@@ -40,6 +40,7 @@ Changed:
 
 Fixed:
 
+- A session listed right after `agents stop` could be called interrupted instead of stopped by hand.
 - A letter such as é could arrive broken from another machine.
 - `agents search --offset` past the last hit ended in an error of the program.
 - `code` in the JSON is always one of those in docs/json.md, never an error code of the system.
