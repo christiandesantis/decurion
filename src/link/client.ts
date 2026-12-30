@@ -23,7 +23,7 @@ import {
   type Guard,
 } from '../util/unknown.ts';
 import { isCode } from '../util/errors.ts';
-import { isUpdate, updated, type Message, type Plain, type Watch } from './calls.ts';
+import { isDelivered, isUpdate, updated, type Delivered, type Message, type Plain, type Watch } from './calls.ts';
 
 const SILENT_MS = 15000; // the gate gives a sign of life every five seconds
 const WRITE_MS = 10000;
@@ -34,9 +34,6 @@ export interface Machine {
   key: string;
   open: () => Promise<Duplex>;
 }
-
-/** The result of a message, without what only the machine itself needs. */
-export type Delivered = Answers['send'];
 
 export interface Client {
   call: <O extends Plain>(machine: Machine, op: O, ask: Asked[O]) => Promise<Reply<Answers[O]>>;
@@ -129,7 +126,7 @@ export function createClient(own: OwnKey, now: () => number = Date.now): Client 
 
   return {
     call: (machine, op, what) => one(machine, op, what, isAnswer[op]),
-    message: (machine, message) => one(machine, 'message', message, isAnswer.send),
+    message: (machine, message) => one(machine, 'message', message, isDelivered),
     watch,
   };
 }

@@ -19,7 +19,7 @@ import { handleAs } from '../host/index.ts';
 import type { Answers } from '../host/protocol.ts';
 import { Failure } from '../util/errors.ts';
 import { isFields, isText, listOf, oneOf, orNull, shape, tryJson, type Guarded } from '../util/unknown.ts';
-import { isMessage, isWatch, PLAIN, type Message } from './calls.ts';
+import { isMessage, isWatch, PLAIN, type Delivered, type Message } from './calls.ts';
 import { createWatchers } from './watchers.ts';
 import { withoutTalk } from './view.ts';
 
@@ -92,8 +92,10 @@ export async function startWorker(
     } else if (op === 'message') {
       if (!isMessage(ask)) throw new Failure('a message that this version cannot read', 'usage');
       const { query, account, verify } = ask;
-      const sent = await handleAs('send', { query, account, verify, frame: frameOf(ask, peer) }, here);
-      await say({ ok: true, result: reads ? sent : withoutTalk(sent) });
+      const frame = frameOf(ask, peer);
+      const { msgId, seen } = await handleAs('send', { query, account, verify, frame }, here);
+      const result: Delivered = { msgId, seen };
+      await say({ ok: true, result });
     } else if (isPlain(op)) {
       const result: Answers[typeof op] = await handleAs(op, ask, here);
       await say({ ok: true, result: reads ? result : withoutTalk(result) });
@@ -117,7 +119,10 @@ export async function startWorker(
     try {
       await answer(call, say, stream);
     } catch (e) {
-      const { message, code } = Failure.from(e);
+      const { message: why, code } = Failure.from(e);
+      // That refusal names the sessions which the words could mean.
+      const blind = code === 'ambiguous' && !call.peer.rights.includes('list');
+      const message = blind ? 'that means several sessions there; give the id of one' : why;
       if (!stream.destroyed) await say({ ok: false, error: message, code }).catch(() => {});
     }
     stream.end();

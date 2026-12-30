@@ -196,6 +196,13 @@ test('a right to message is none to read, and the answer to a message tells noth
   const sent = await client.message(machine, { query: 'payments', text, from: 'planner' });
   assert.ok(sent.ok, JSON.stringify(sent));
   assert.ok(!JSON.stringify(sent).includes(SECRET));
+  assert.deepStrictEqual(Object.keys(sent.result), ['msgId', 'seen']);
+  const several = await client.message(machine, { query: 's', text: 'hi', from: 'x' });
+  assert.deepStrictEqual(several, {
+    ok: false,
+    code: 'ambiguous',
+    error: 'that means several sessions there; give the id of one',
+  });
   const frame = JSON.parse(got.join('').trim().split('\n').at(-1) ?? '');
   assert.deepStrictEqual([frame.type, frame.from, frame.msg_id], ['user', undefined, sent.result.msgId]);
   const content: string = frame.message.content;
