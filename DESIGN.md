@@ -1,25 +1,61 @@
 # Design
 
-What the command is built on, and which parts of that are Claude Code's documented interface. The
-behaviour below was measured on Linux with Claude Code 2.1.332 to 2.1.358, and on Windows with
+How Decurion is built, what it relies on, and which parts of that are Claude Code's documented
+interface. The behaviour below was measured on Linux with Claude Code 2.1.332 to 2.1.358, and on Windows with
 2.1.358.
 
-## Shape
+## The map
 
-- `agents.js` parses the command line, picks hosts and prints.
-- `lib/claude.js` holds all that is known of Claude Code: its commands and flags, the files it keeps
-  and what is in them, and how a session takes a message. A change in Claude Code is a change
-  there. It is also where a second harness would find what it has to answer; there is no interface
-  for one before there is one.
-- `lib/host.js` does everything on one host with it: accounts, folders, the list, marks, what to
-  bring back after a reboot. `lib/base.js` is what both use for files, programs and paths.
-- These three use Node's own modules and no other file, so `lib/fleet.js` runs them on another host
-  by piping them to `node -` over ssh as one script, with the request as one base64 argument. The
-  other host needs Node and Claude Code, not this package, and reads its own config file.
-- `lib/json.js` picks every key of the JSON output by name. `lib/view.js` is the text output.
-- `lib/run.js` starts `claude` on an account in the terminal it is given, on Windows only.
-- `lib/watch.js` compares one list with the next. `lib/send.js` builds messages.
-  `lib/service.js` writes the systemd units and the launch agents.
+A command goes down through these folders and its answer comes back up. Each uses only what is below
+it.
+
+| Folder | Its one job | Its files |
+|---|---|---|
+| `lib/cli` | what a person or program types: one command line from start to exit status | `main` runs it, `args` reads it, `target` finds the session it means, `commands/` has the commands by purpose, `message` writes what `send` sends, `terminal` and `output` are the two ends, `help` |
+| `lib/output` | what they get back | `json` picks every key by name, `text` is for people, `watch` compares one list with the next |
+| `lib/service` | what brings sessions back after a reboot | `systemd`, `launchd` |
+| `lib/reach` | a request to a machine: this one directly, another over ssh, or from the list it sent | `index`, `ssh`, `bundle`, `report` |
+| `lib/host` | answering a request on the machine it is about | `index` takes it, `context` is this machine, `config`, `folders` (which folder, which account), `list`, `find`, `start`, `steer`, `read`, `reboot`, `autodone`, `check`, and `state`, which holds what Decurion itself remembers |
+| `lib/harness` | all that is known of the harness | `claude/`: `program`, `accounts`, `sessions`, `control`, `transcripts`, `turns`, `supervisor` (its log), `inbox` (messages), `on-account` (Windows only) |
+| `lib/util` | files, programs, text, errors; knows nothing of all this | |
+
+`agents.js` only starts `lib/cli/main.js`. `test/bundle.test.js` holds the folders to this order.
+
+### Another machine, with nothing installed
+
+`lib/host`, `lib/harness` and `lib/util` use each other and Node's own modules, and nothing else. So
+they can travel. For another machine, `lib/reach/bundle.js` reads the files that `lib/host/index.js`
+needs, joins them into one script, and `lib/reach/ssh.js` pipes it to `node -` there, with the request as
+one base64 argument:
+
+```
+agents summary flaky --host devbox
+  cli        reads the line
+  reach      ssh devbox 'node - eyJvcCI6InN1bW1hcnkiLC...'  with the script on its stdin
+    host       (on devbox) finds the session, asks the harness, prints one line of JSON
+  output     prints it
+```
+
+The script is about 140 KB and is sent with every request. In return the other machine always runs
+the version of the one that asks. It uses its own config file for its accounts and folders, and its
+own state folder.
+
+### A second harness
+
+There is no interface for one, on purpose, until there is one: it would be a guess. What the rest
+calls today is what `lib/harness/claude/index.js` gives, and this is what another would have to answer:
+
+| For | It has to know |
+|---|---|
+| `check`, and before anything else | its program, its version, whether an account is signed in, what signs in |
+| accounts | where an account keeps its files, how to run the program on it, which folders are trusted |
+| the list | its sessions, which have a process, where each was started, what each waits for |
+| why one sleeps | when and how each last ended |
+| `new`, `stop`, `wake`, `open`, `peek` | how to start a session that outlives the command, end it, start it again, and open it in a terminal |
+| `summary`, `search`, `read` | where a conversation is kept, and its turns |
+| `send` | how a session takes a message that is marked as another session's |
+
+What it cannot do, it says in `can`.
 
 ## What it relies on
 
@@ -44,7 +80,7 @@ session with no log line shows as asleep with `no record`, for example.
 
 ## One model for every kind
 
-A session has a `key`, an `origin` and `can` (README, "A session"). What can be done
+A session has a `key`, an `origin` and `can` ([docs/json.md](docs/json.md#a-session)). What can be done
 with one is never worked out from its origin, which is there for a person to read.
 
 **Key.** The conversation's id is unique, but one conversation can be on two accounts or hosts, when

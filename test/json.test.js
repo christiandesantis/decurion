@@ -2,7 +2,7 @@
 
 /**
  * Pins the JSON other programs build on. A failure here means a change to the interface: a new
- * key is added to the lists below and to the README; anything else needs a new schema number.
+ * key is added to the lists below and to docs/json.md; anything else needs a new schema number.
  */
 
 const test = require('node:test');

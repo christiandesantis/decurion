@@ -9,7 +9,7 @@
   "bugs": "https://github.com/christiandesantis/decurion/issues",
   "type": "commonjs",
   "bin": { "agents": "agents.js" },
-  "files": ["agents.js", "lib", "skills", "DESIGN.md", "CHANGELOG.md"],
+  "files": ["agents.js", "lib", "skills", "docs", "DESIGN.md", "CHANGELOG.md"],
   "engines": { "node": ">=20" },
   "os": ["linux", "darwin", "win32"],
   "keywords": ["claude-code", "claude", "sessions", "background-sessions", "coding-agents", "cli"],

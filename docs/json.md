@@ -1,0 +1,127 @@
+# JSON output
+
+With `--json` a command prints one object on one line. This is an interface you can build on:
+`schema` is 1, and within a schema keys are only added. Ignore keys you do not know. A key that is
+removed, renamed or given another meaning raises the number.
+
+```json
+{ "schema": 1, "ok": true }
+{ "schema": 1, "ok": false, "error": "refused: ...", "code": "untrusted", "exit": 4 }
+```
+
+| Exit | `code` | Meaning |
+|---|---|---|
+| 0 | | it worked |
+| 1 | `failed`, `timeout` | it did not; `timeout` is `wait` giving up |
+| 2 | `usage`, `ambiguous`, `config` | the command line, a name that means several sessions, or the config file |
+| 3 | `unreachable` | the host did not answer |
+| 4 | `refused`, `untrusted` | not allowed; `untrusted` is a folder a person has to trust first, with `agents trust` |
+| 5 | `not-found` | no such session, folder or project |
+| 6 | `claude-missing`, `claude-old`, `claude-login` | Claude Code is not installed, too old, or not signed in |
+
+## A session
+
+| Key | |
+|---|---|
+| `host`, `account` | where it is |
+| `key` | what names this session and no other: host, account and conversation, as `devbox/work/1c9e04ab-...`. Every command takes it. When a conversation is open twice, the second has its pid at the end, after a `+`. Null for the moment a new session has no conversation yet. The host is the name this machine has for it |
+| `origin` | [where it comes from](commands.md#where-a-session-comes-from): `background`, `terminal`, `desktop`, `editor`, `script`, `cloud` or `unknown` |
+| `can` | what can be done with it from here: see [below](#what-can-be-done-with-it) |
+| `elsewhere` | where else it can be reached: a list of `where` (`remote-control`) and `link`, empty while there is none |
+| `found` | true for a conversation `--ended` found, which Claude Code does not list; it has no `id` |
+| `id` | the short id commands take; null for any but a background session. Two accounts or hosts can have the same |
+| `sessionId`, `name` | the conversation's id, and its name |
+| `kind` | `background`, or `interactive` for every other, as Claude Code reports it. `origin` tells more |
+| `activity` | `working`, `waiting` (it needs a person), `idle` or `asleep` (no process) |
+| `needs` | what it needs from a person, in words, or null |
+| `running`, `pid` | whether it has a process, and which |
+| `status`, `state`, `waitingFor` | as `claude agents --json` reports them |
+| `cwd`, `startedAt` | its folder, and when it started, in Unix milliseconds |
+| `rc`, `link` | whether Remote Control is connected, and its claude.ai address, also the one it had before it went to sleep |
+| `job` | null, or `state`, `tempo`, `detail` (its one-line status), `needs`, `suggestedReply`, `intent` (what it was asked), `updatedAt`, `result` |
+| `class` | `running`, `parked`, `done`, `asleep-says-finished`, `asleep-waiting-for-you`, `asleep-stuck`, `interrupted`, `stopped-by-hand` or `asleep-other`; null for an interactive one |
+| `sleep` | null unless asleep: `claim` (the class in words, or `ended`), `since`, `cause`, `state`, `needs`, and `mark`: null, or `mark` (`parked` or `done`), `at`, `handoff`, `note`, `wokenAt`, `auto` |
+| `heldElsewhere` | its background process has ended, but the conversation is open in a terminal |
+| `lastMessage` | null unless asked for: `at`, `text` (at most 1000 characters), `truncated` |
+| `subagents` | null unless asked for: a list of `id`, `parent`, `parentKind` (`session` or `subagent`), `type`, `description`, `model`, `state` (`running` or `finished`), `startedAt`, `updatedAt` |
+
+Times are ISO 8601 except `startedAt` of a session.
+
+## What can be done with it
+
+`can` is the part to build on. Show what is true in it, offer `elsewhere` for the rest, and do not
+decide by `origin` or `kind`. A command is never refused for what a session is when `can` says true.
+It can still fail for another reason: an account that is not signed in, a host that went away.
+
+| Key | True when | Command |
+|---|---|---|
+| `read` | its conversation is on that host's disk | `summary`, `search`, `read` |
+| `message` | it has an inbox that takes messages. They arrive as another session's words, and its own settings may hold them for a person or drop them | `send` |
+| `attach` | it can be opened in a terminal | `open` |
+| `prompt` | a person can speak in it. Only in the terminal that `open` gives: nothing sent through a pipe counts as theirs | typing there |
+| `answer` | a question or permission prompt can be answered, in that same terminal | typing there |
+| `stop` | it has a process that `agents` may end | `stop`, `park`, `done` |
+| `wake` | it sleeps and can be started again | `wake` |
+
+```json
+{"key":"devbox/default/1c9e04ab-7d2f-4b7e-9a55-0d3f6c1b2a48","origin":"desktop","activity":"waiting",
+ "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"wake":false},
+ "elsewhere":[{"where":"remote-control","link":"https://claude.ai/code/session_01example"}],"found":false}
+```
+
+Three kinds of background session cannot be opened or woken: one whose conversation is open in
+another process, which Claude Code refuses; a shell command (`claude --bg --exec`), which would run
+again; and one whose transcript is gone, which would get its first prompt again.
+
+## What each command prints
+
+After `schema` and `ok`. "About" is `host`, `hostFlag` (what to add to a command to reach that
+host) and `session`.
+
+| Command | Keys |
+|---|---|
+| `ls` | `at`, `here`, `hosts` (`host`, `reachable`, `error`, `roots`, `errors`, `away`, and `reportedAt`, the time of the report for a host that `reports` and is not `reachable`), `sessions`, `unfinished`, `hiddenDone`. `--last-message` and `--subagents` fill those keys of each session, subagents only for running ones |
+| `check` | `hosts`: `host`, `ok` (ready to run sessions), `error`, `harness` (`name`, `program`, `version`, `minimum`), `accounts` (`account`, `dir`, `signedIn`, null when Claude Code did not say), `config` (null without a file), `state` |
+| `new` | about, `id`, `name`, `sessionId`, `dir`, `account`, `link`, `from` (null, or `id`, `name`, `handoff`), `notes` |
+| `summary` | about, `name`, `title`, `job`, `intent`, `intentFrom`, `turns`, `prompts` (`turn`, `at`, `text`), `lastMessage` (`turn`, `at`, `text`, whole), `subagents`, `transcript`, `cutOff` (null, or the `tool` and `input` of the step it was in when its process ended) |
+| `wait` | about |
+| `read` | about, `from`, `to`, `total`, `turns` (`turn`, `from`, `at`, `prompt`, `items`). An item has a `type`: `text` (with `at`), `output`, `meta` or `result` (with `error`), each with `text`; or `tool` with `name` and `input` |
+| `search` | about, `words`, `total`, `offset`, `limit`, `next`, `turns`, `matches` (`turn`, `from`, `at`, `part`, `snippet`) |
+| `peek` | about, `detail`, `result`, `lastMessage` (text), `screen`, `where` |
+| `send` | about, `account`, `msgId`, `fromName`, `from`, `fromMode`, `replyHint`, `seen` (true or false with `--verify`, else null), `notes` |
+| `stop` | about, `stopped`, `note` |
+| `park`, `done` | about, `self`, `mark`, `stopped`, `stopsLater`, `note` |
+| `wake` | about, `woken`, `note`, `link`, `oldLink`, `sameLink`, `sessionId`, `sameSession`, `notes` |
+| `open` | `host`, `session`, `argv` |
+| `trust` | `host`, `dir`, `account`, `trusted`, `argv` (null when it is trusted already) |
+| `version` | `version`, `minimumClaudeCode` |
+
+`stop`, `park`, `done` and `wake` give the session as it is afterwards. `service`, `snapshot`,
+`boot` and `--dry-run` also print JSON, but their keys are not part of the interface.
+
+## Following changes
+
+`agents watch` keeps running and prints one object per line:
+
+```json
+{"schema":1,"at":"2026-11-30T20:00:00.000Z","event":"added","session":{}}
+{"schema":1,"at":"2026-11-30T20:00:00.100Z","event":"ready"}
+{"schema":1,"at":"2026-11-30T20:00:04.100Z","event":"changed","session":{}}
+{"schema":1,"at":"2026-11-30T20:01:10.100Z","event":"removed","session":{}}
+{"schema":1,"at":"2026-11-30T20:02:00.100Z","event":"host","host":"devbox","reachable":false,"error":"..."}
+```
+
+Every session comes first as `added`, then `ready` once each host has answered, then only what
+changes. `session` is the whole session, as above. A host that stops answering keeps its sessions
+and gives one `host` line. `--last-message` and `--subagents` add those, and count as changes. It
+looks every 2 seconds here and every 10 on other hosts, or every `--interval` seconds. It sees
+states, not every step in between: a turn shorter than the interval can pass unseen.
+
+## Attaching from another program
+
+A background session is attached to by running a program in a terminal you provide, such as a
+pseudo-terminal behind xterm.js. `agents open NAME --json` gives it as `argv`, on this host or over
+ssh; run it with those arguments as they are. Attaching wakes a sleeping session. Closing the
+terminal, or Ctrl+Z in it, leaves the session running. `agents trust --json` gives `argv` in the
+same way; run it in `dir`. On Windows it starts with Node and a small script of this
+package, which sets the account and runs `claude.exe`; it is all full paths, so no shell is needed.
