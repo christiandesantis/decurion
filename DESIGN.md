@@ -135,6 +135,7 @@ code was taken.
 | What | Used for | Documented |
 |---|---|---|
 | `claude --bg`, `attach`, `logs`, `stop`, `respawn` | everything that acts | yes |
+| `claude --resume <id> --bg` | `take` | yes; that a conversation which is open gets a copy is, its words in the output are not needed |
 | `claude agents --json --all` | the list, each session's state | yes |
 | the values of `entrypoint` | the origin of a session | the values are, for telemetry, but not where they are read here |
 | `claude --version`, `claude auth status` | the checks before anything else | yes |
@@ -213,6 +214,17 @@ says for how long it has been idle, from its registry file. When the process of 
 ends, nothing says why. What `rest` tells comes from two places: the last entry of the transcript, which can
 be a question, a step without a result or a message without an answer, and a note of our own. `snapshot`
 writes down which sessions run, and `boot` keeps from that what ran before the restart.
+
+**Taking on.** `take` resumes a conversation that ended with `claude --resume <id> --bg`, which keeps its id
+and with that the key. What keeps it from being open twice (all seen):
+
+| When | What happens |
+|---|---|
+| something has it open, and its registry file says so | `take` refuses |
+| something opened it in between | Claude Code starts a copy under a new id. It has no prompt, so it holds no words and asked no model; `take` sees the other id, removes the copy and refuses |
+| the app opens it while it runs in the background | Claude Code refuses the app |
+| the app opens it while it sleeps | it works, and the background session cannot be opened (`heldElsewhere`) |
+| two programs hold it through stream-json, and neither is ours | nothing stops them |
 
 **Ended sessions.** Claude Code drops an interactive session from its list when its process ends;
 the transcript stays. `ls --ended` reads both ends of each transcript that belongs to no listed

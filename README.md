@@ -27,7 +27,8 @@ account that have Remote Control switched on. Decurion covers all of them:
 - **Reading and messaging any session,** also on another machine: what it was asked, what it did, where
   a word came up. One that sleeps is woken for a message when you say so.
 - **Starting, stopping and waking** sessions in the background, on this machine or another.
-- **Back after a reboot:** the background sessions it interrupted start again by themselves.
+- **Back after a reboot:** the background sessions it interrupted start again by themselves, and one of the
+  Desktop app can be taken on in the background.
 - **JSON for everything,** so that other programs can build on it.
 
 ## Its role beside the harness
@@ -91,12 +92,13 @@ possible from here, and tells you and your programs:
 | `prompt` it: you type, and it counts as your word | yes | no | your keyboard, after `open` |
 | `answer` its questions and permission prompts | yes | no | your keyboard, after `open` |
 | `stop` it, `wake` it | yes | no | `stop`, `wake` |
+| `take` it on in the background | it is there already | once it has ended | `take` |
 
 There are exceptions, so the answer comes with every session in the JSON, here for one of the app:
 
 ```json
 {"key":"devbox/work/0b7714fe-3c1d-4c55-9d0e-6a4be2f1c077","name":"new-invoices","origin":"desktop","activity":"working",
- "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"wake":false},
+ "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"wake":false,"take":false},
  "elsewhere":[{"where":"remote-control","link":"https://claude.ai/code/session_01example"}]}
 ```
 
@@ -182,7 +184,7 @@ last message (turn 4, 2026-12-30 03:00 UTC):
 |---|---|
 | see everything | `ls`, or `watch` to follow it |
 | look into one | `summary` first; `search` and `read` for its conversation; `peek` for its screen |
-| start and carry on | `new`, `open`, `send`, `wait`, `wake` |
+| start and carry on | `new`, `open`, `send`, `wait`, `wake`, and `take` for a session of the app or a terminal that ended |
 | put one aside | `stop` ends it. `park` also notes that there is work left, `done` that there is none. The conversation is always kept |
 | set up | `check`, `trust` (opens Claude Code's own question about a folder), `service install` |
 
@@ -226,7 +228,7 @@ See [docs/json.md](docs/json.md).
   reason. Decurion then says so.
 - It was developed on Linux. On macOS and Windows it is tested in CI, there also with the real Claude
   Code and a stand-in for its API, but nobody uses it there every day yet.
-- Not tried yet with the real app or editor: sending a message to a session of the Desktop app, sessions
+- Not tried yet with the real app or editor: sending a message to a session of the Desktop app, taking one on, sessions
   that app runs on its own computer, and VS Code. Listing sessions of the app was tried.
 - Several accounts are for keeping things apart, such as work and private. Decurion does not move work
   to another account when one reaches its limit, and will not.

@@ -6,7 +6,7 @@ import type { Answers, Match, Row } from '../host/protocol.ts';
 import { unfinished as isUnfinished } from '../host/state.ts';
 import type { HostReply } from '../reach/index.ts';
 import type { Broken, Installed, Status, Uninstalled } from '../service/index.ts';
-import type { Begun, Checked, Marked, On, Sent } from './json.ts';
+import type { Begun, Checked, Marked, On, Sent, TakenOn } from './json.ts';
 import type { Activity } from './schema.ts';
 import { toMs } from '../util/text.ts';
 
@@ -153,6 +153,8 @@ export function listView(
       `${arranged.unfinished} possibly unfinished, listed first: agents wake <name> wakes one; agents park or agents done marks it`,
     );
   if (arranged.hiddenDone) tail.push(`${arranged.hiddenDone} marked done, hidden; --all shows them`);
+  if (arranged.rows.some((s) => s.can.take))
+    tail.push('agents take <name> goes on in the background with one that has ended');
   const notes = [
     ...hostNotes(hosts, now),
     ...(broken
@@ -276,6 +278,20 @@ export function wakeView(r: On<Answers['wake']>): string {
       `remote   ${r.link || 'not connected yet'}${r.link && r.oldLink ? (r.sameLink ? ' (same link)' : ` (was ${r.oldLink})`) : ''}`,
     );
   lines.push(`open     agents open ${r.hostFlag ? `${r.hostFlag} ` : ''}${s.id}`);
+  for (const n of r.notes) lines.push(`note     ${n}`);
+  return lines.join('\n');
+}
+
+/** What `agents take` did. */
+export function takeView(r: TakenOn): string {
+  const s = r.session;
+  const flag = r.hostFlag ? `${r.hostFlag} ` : '';
+  const lines = [
+    `taken on ${s.name || '(unnamed)'} (${s.id ?? s.sessionId}) on ${r.host}, ${r.root.account} account, was ${r.was}`,
+    `folder   ${s.cwd || ''}`,
+  ];
+  if (s.link) lines.push(`remote   ${s.link}`);
+  lines.push(`open     agents open ${flag}${s.id ?? s.sessionId}`);
   for (const n of r.notes) lines.push(`note     ${n}`);
   return lines.join('\n');
 }

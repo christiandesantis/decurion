@@ -3,6 +3,7 @@
  * done with it.
  */
 
+import { isDir } from '../../util/files.ts';
 import { isoOrNull } from '../../util/text.ts';
 import { abilities, elsewhere } from '../can.ts';
 import type { Machine, Memory } from '../contract.ts';
@@ -211,7 +212,7 @@ export function endedRow(root: Root, sessionId: string, file: string, extra: Mor
     since: endedAt,
     found: true,
     elsewhere: [],
-    can: abilities({ read: true }),
+    can: abilities({ read: true, take: cwd !== null && isDir(cwd) }),
     ...whenAsked(extra, { sessionId, running: false }, file, null),
   };
 }

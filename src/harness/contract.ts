@@ -22,6 +22,7 @@ import type {
   Start,
   Started,
   Subagent,
+  Taken,
   Turn,
   Woken,
 } from './types.ts';
@@ -108,6 +109,8 @@ export interface Sessions {
   /** The same once its reply has finished, for a session that stops itself. */
   stopLater?: (id: string, asked: { since: number; minMs: number; maxMs: number }) => Soon<Stopped>;
   wake?: (s: Found, asked: { waitMs?: number | undefined }) => Soon<Woken>;
+  /** Go on with a conversation that ended as a background session, idle, without its ever being open twice. */
+  take?: (s: Found, asked: { remoteControl: boolean }) => Soon<Taken>;
   screen?: (s: Found, lines?: number) => Soon<string | null>;
 
   /** What runs right now, looked up without starting anything. */

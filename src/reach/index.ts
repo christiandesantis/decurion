@@ -26,6 +26,7 @@ const TIMEOUTS_MS: Partial<Record<FarOp, number>> = {
   send: 60000,
   start: 120000,
   wake: 120000,
+  take: 120000,
 };
 
 /** The hosts there are, and this one's name among them. */

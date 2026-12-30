@@ -21,6 +21,12 @@ async function endedById(h: Host, rs: readonly Root[], query: string, account?: 
   return rows;
 }
 
+/** Where to look. `ended` looks for a name among the conversations that ended too, which takes longer. */
+interface Which {
+  account?: string | undefined;
+  ended?: boolean | undefined;
+}
+
 /** How a session was found: by its key or id, by its whole name, or by part of that. */
 type By = Answers['find']['by'];
 
@@ -60,11 +66,11 @@ function withoutCopies(hits: Row[]): Row[] {
 export async function find(
   h: Host,
   query: string,
-  { account }: { account?: string | undefined } = {},
+  { account, ended: withEnded = false }: Which = {},
 ): Promise<Answers['find'] & { home: string }> {
   if (!query) throw new Failure('a session name or id is needed', 'usage');
   const rs = roots(h);
-  const { by, hits } = matching((await list(h)).sessions, query, account);
+  const { by, hits } = matching((await list(h, { ended: withEnded })).sessions, query, account);
   const ended = by ? [] : await endedById(h, rs, query, account);
   const matches = [...hits, ...ended].flatMap((session): Match[] => {
     const root = rs.find((r) => r.account === session.account);
@@ -90,7 +96,7 @@ function matchLines(matches: readonly Match[]): string {
 }
 
 /** The one session a name or id means on this host (see find); refuses none or several. */
-export async function resolve(h: Host, query: string, opts: { account?: string | undefined } = {}): Promise<Target> {
+export async function resolve(h: Host, query: string, opts: Which = {}): Promise<Target> {
   const f = await find(h, query, opts);
   const [match, another] = f.matches;
   if (!match)

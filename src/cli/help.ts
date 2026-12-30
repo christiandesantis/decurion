@@ -49,6 +49,10 @@ export const HELP = `agents: all your Claude Code sessions, on every machine and
   agents done <name|id> [--note T] [--dry-run]
                                     mark a session done and stop it; ls hides it
   agents wake <name|id>             restart a sleeping session without attaching
+  agents take <name|id> [--remote-control | --no-remote-control]
+                                    go on in the background with a session of the Desktop app, a
+                                    terminal, an editor or a script that has ended; ls --ended
+                                    shows them. It keeps its conversation and its key
   agents service install | uninstall | status [--dry-run]
                                     what brings sessions back after a reboot: systemd user units, or
                                     launch agents on macOS

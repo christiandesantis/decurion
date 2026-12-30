@@ -8,7 +8,7 @@ import { samePath } from '../../util/files.ts';
 import type { Harness, Machine, Memory, Sessions } from '../contract.ts';
 import type { Dormant, Found, Root, Self } from '../types.ts';
 import { accountArgv, defaultDir, FOLDER_VAR, makeRoot, trusted } from './accounts.ts';
-import { idOf, message, start, stopLater, wake } from './act.ts';
+import { idOf, message, start, stopLater, take, wake } from './act.ts';
 import { agentViewArgs, attachArgs, screen, stopBackground } from './control.ts';
 import { addressOf, permissionClass, selfOf, selfSessionId } from './inbox.ts';
 import { lifecycle, liveIds, safeLifecycle } from './lifecycle.ts';
@@ -47,6 +47,7 @@ function sessionsOf(h: Machine, root: Root, memory: Memory): Sessions {
     stop: (s) => stopBackground(h, root, idOf(s)),
     stopLater: (id, asked) => stopLater(h, root, id, asked),
     wake: (s, asked) => wake(h, root, memory, s, asked),
+    take: (s, asked) => take(h, root, memory, s, asked),
     screen: (s, lines) => (s.id ? screen(h, root, s.id, lines) : null),
     running: () =>
       registry(root)

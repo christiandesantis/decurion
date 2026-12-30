@@ -170,6 +170,7 @@ export interface Abilities {
   readonly attach: boolean;
   readonly stop: boolean;
   readonly wake: boolean;
+  readonly take: boolean; // go on with it as a background session, once it has ended
 }
 
 /** Another place where a session can be reached. */
@@ -316,6 +317,12 @@ export interface Woken {
   session: Found;
   link: string | null;
   oldLink: string | null;
+  notes: string[];
+}
+
+/** A conversation that goes on as a background session. */
+export interface Taken {
+  session: Found;
   notes: string[];
 }
 

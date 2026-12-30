@@ -66,10 +66,11 @@ It can still fail for another reason: an account that is not signed in, a host t
 | `answer` | a question or permission prompt can be answered, in that same terminal | typing there |
 | `stop` | it has a process that `agents` may end | `stop`, `park`, `done` |
 | `wake` | it sleeps and can be started again | `wake` |
+| `take` | it has ended, and its conversation can go on as a background session. Only sessions that `--ended` finds | `take` |
 
 ```json
 {"key":"devbox/default/1c9e04ab-7d2f-4b7e-9a55-0d3f6c1b2a48","origin":"desktop","activity":"waiting",
- "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"wake":false},
+ "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"wake":false,"take":false},
  "elsewhere":[{"where":"remote-control","link":"https://claude.ai/code/session_01example"}],"found":false}
 ```
 
@@ -111,11 +112,12 @@ host) and `session`.
 | `stop` | about, `stopped`, `note` |
 | `park`, `done` | about, `self`, `mark`, `stopped`, `stopsLater`, `note` |
 | `wake` | about, `woken`, `note`, `link`, `oldLink`, `sameLink`, `sessionId`, `sameSession`, `notes` |
+| `take` | about, `was` (the `origin` it had), `notes`. The session has the `key` it had, and is of origin `background` now |
 | `open` | `host`, `session`, `argv` |
 | `trust` | `host`, `dir`, `account`, `trusted`, `argv` (null when it is trusted already) |
 | `version` | `version`, `minimumClaudeCode` |
 
-`stop`, `park`, `done` and `wake` give the session as it is afterwards. `service`, `snapshot`,
+`stop`, `park`, `done`, `wake` and `take` give the session as it is afterwards. `service`, `snapshot`,
 `boot` and `--dry-run` also print JSON, but their keys are not part of the interface.
 
 ## Following changes

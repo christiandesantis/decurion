@@ -52,6 +52,7 @@ function unread(s: Row): Required<Omit<Row, 'lastMessage' | 'subagents' | 'repor
       attach: can.attach,
       stop: can.stop,
       wake: can.wake,
+      take: can.take,
     },
     formerKey: s.formerKey,
     rest: rest && { state: rest.state, why: rest.why, since: rest.since },

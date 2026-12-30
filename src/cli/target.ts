@@ -64,10 +64,15 @@ function bestOf(found: readonly HostReply<'find'>[]): { host: string; match: Mat
  * best kind of match wins (an id over an exact name over part of a name). More than one is
  * refused with the matches, so the caller picks with --host, --account or the id.
  */
-export async function findTarget(query: string | undefined, opts: Options, deps: Deps): Promise<Found> {
+export async function findTarget(
+  query: string | undefined,
+  opts: Options,
+  deps: Deps,
+  { ended }: { ended?: boolean } = {},
+): Promise<Found> {
   if (!query) throw usage('a session name or id is needed');
   const key = readKey(query, opts, deps);
-  const req: Request<'find'> = { op: 'find', query: key?.query ?? query, account: opts.account };
+  const req: Request<'find'> = { op: 'find', query: key?.query ?? query, account: opts.account, ended };
   const chosen = key?.host ?? pickHost(opts, deps);
   let found = await fanOut([chosen ?? deps.here], req, deps);
   const [first] = found;

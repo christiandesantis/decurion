@@ -14,6 +14,7 @@ import type { Abilities, Elsewhere } from './types.ts';
  * | prompt, answer | typing the person's own words, or the answer to a question, in that terminal |
  * | stop | `stop`, `park` and `done` ending its process |
  * | wake | `wake` |
+ * | take | `take`: go on with a conversation that ended as a background session |
  */
 export function abilities({
   read = false,
@@ -21,8 +22,9 @@ export function abilities({
   attach = false,
   stop = false,
   wake = false,
+  take = false,
 }: Partial<Abilities> = {}): Abilities {
-  return { read, message, prompt: attach, answer: attach, attach, stop, wake };
+  return { read, message, prompt: attach, answer: attach, attach, stop, wake, take };
 }
 
 /** Where else a session can be reached than through `agents`. */

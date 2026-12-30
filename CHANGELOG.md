@@ -11,6 +11,9 @@ New:
   nothing tells. A session of the Desktop app, a terminal or an editor that a restart of the machine ended
   says so, once `agents service install` was run.
 - `since`, and `agents ls` shows for how long a session has been idle, from an hour on.
+- `agents take` goes on in the background with a session of the Desktop app, a terminal, an editor or a script
+  that has ended, such as one that a restart of the machine cut off. It keeps its conversation and its key.
+  `can.take` says when it works.
 - `harness` names the program that keeps a session.
 - `formerKey` names the conversation a session began with, when `/clear` has given it another.
 

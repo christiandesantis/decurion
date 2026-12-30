@@ -376,6 +376,84 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
     step('ls --ended: they are found again under the same key, can be read, and nothing says why they ended');
   },
 
+  /** A session started as the app starts one, taken on once it ended, and never open twice. */
+  async take() {
+    await signIn();
+    const claude = context({ env, home, config: {} }).programs.claude;
+    const app = {
+      ...env,
+      CLAUDE_CODE_ENTRYPOINT: 'claude-desktop',
+      CLAUDE_CODE_HOST_SESSION_ID: 'local_00000000-1111-4222-8333-444444444444',
+    };
+    const hold = (words: string, resume: string[] = []) => {
+      const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...resume];
+      const p = cp.spawn(claude, args, { cwd: project, env: app, stdio: ['pipe', 'ignore', 'pipe'] });
+      const said: { stderr: string; code: number | null } = { stderr: '', code: null };
+      p.stderr.on('data', (d: Buffer) => {
+        said.stderr += d.toString();
+      });
+      const over = new Promise<void>((resolve) => {
+        p.on('exit', (code) => {
+          said.code = code;
+          resolve();
+        });
+      });
+      p.stdin.on('error', () => {}); // it can be gone before it has read this
+      p.stdin.write(
+        `${JSON.stringify({ type: 'user', message: { role: 'user', content: words }, origin: { kind: 'human' } })}\n`,
+      );
+      return { p, said, over };
+    };
+    const rows = async (...more: string[]) => (await json('ls', '--all', '--last-message', ...more)).sessions;
+    const words = async (key: string) => (await json('summary', key, '--prompts', '9')).prompts.map((p) => p.text);
+
+    const first = hold('begun in the app');
+    const held = await until('the session of the app', async () => (await rows()).find((s) => s.lastMessage));
+    const key = there(held.key, 'key');
+    assert.deepStrictEqual([held.origin, held.can.take], ['desktop', false]);
+    await refused('refused', 'take', key);
+    assert.strictEqual((await rows('--ended')).length, 1, 'a refusal leaves no copy behind');
+    step('take: refused while the app has it');
+
+    first.p.stdin.end();
+    await first.over;
+    assert.strictEqual((await rows()).length, 0);
+    const taken = await json('take', key);
+    assert.deepStrictEqual([taken.was, taken.session.key, taken.session.origin], ['desktop', key, 'background']);
+    await until('it to wait', async () => (await rows()).some((s) => s.key === key && s.status === 'idle'));
+    assert.deepStrictEqual(await words(key), ['begun in the app']);
+    assert.strictEqual((await json('send', key, '--verify', 'go on')).seen, true);
+    step('take: it goes on in the background under its key, and takes a message');
+
+    const again = hold('the app is back', ['--resume', there(held.sessionId, 'conversation')]);
+    await again.over;
+    assert.strictEqual(again.said.code, 1);
+    assert.match(again.said.stderr, /running in the background/);
+    assert.deepStrictEqual(await words(key), ['begun in the app']);
+    step('while it runs in the background, Claude Code does not let the app open it');
+
+    await json('stop', key);
+    await until('it to sleep', async () => (await rows()).every((s) => !s.running));
+    const back = hold('the app is back', ['--resume', there(held.sessionId, 'conversation')]);
+    await until('the app to have it', async () => (await words(key)).length === 2);
+    const both = await until('both', async () => {
+      const found = await rows();
+      return found.length === 2 && found;
+    });
+    const ours = there(
+      both.find((s) => s.origin === 'background'),
+      'background session',
+    );
+    assert.deepStrictEqual([ours.heldElsewhere, ours.can.attach, ours.can.wake], [true, false, false]);
+    for (const verb of ['wake', 'open']) await refused('refused', verb, there(ours.key, 'key'));
+    back.p.stdin.end();
+    await back.over;
+    assert.strictEqual((await json('wake', key)).sameSession, true);
+    assert.deepStrictEqual(await words(key), ['begun in the app', 'the app is back']);
+    step('once it sleeps the app can go on with it, then it is not on offer here, and afterwards it is again');
+    await json('stop', key);
+  },
+
   /** What every harness is held to. */
   async contract() {
     await signIn([]);
