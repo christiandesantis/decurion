@@ -6,35 +6,43 @@
 
 import http from 'node:http';
 
+import { fields, items, parseJson, text } from '../src/util/unknown.ts';
+
 export const ANSWER = 'Hello from the stand-in.';
 
-function answerTo(messages) {
-  const parts = (messages || []).flatMap((m) =>
-    Array.isArray(m.content) ? m.content : [{ type: 'text', text: String(m.content) }],
-  );
-  const asked = parts.filter((p) => p.type === 'text').flatMap((p) => [...p.text.matchAll(/^DO (\w+) (\{.*\})\s*$/gm)]);
+type Block = { type: 'tool_use'; id: string; name: string; input: string } | { type: 'text'; text: string };
+
+function answerTo(messages: unknown): Block {
+  const parts = items(messages)
+    .map((m) => fields(m).content)
+    .flatMap((content) => (typeof content === 'string' ? [{ type: 'text', text: content }] : items(content)))
+    .map(fields);
+  const asked = parts
+    .filter((p) => p.type === 'text')
+    .flatMap((p) => [...(text(p.text) ?? '').matchAll(/^DO (\w+) (\{.*\})\s*$/gm)])
+    .map(([, name = '', input = '']) => ({ name, input }));
   // Each call is made once, however often the prompt for it comes by.
-  const made = new Set(parts.filter((p) => p.type === 'tool_use').map((p) => `${p.name} ${JSON.stringify(p.input)}`));
-  const call = asked.find((m) => !made.has(`${m[1]} ${m[2]}`));
-  return call
-    ? { type: 'tool_use', id: `toolu_${Date.now()}`, name: call[1], input: call[2] }
-    : { type: 'text', text: ANSWER };
+  const made = new Set(
+    parts.filter((p) => p.type === 'tool_use').map((p) => `${text(p.name)} ${JSON.stringify(p.input)}`),
+  );
+  const call = asked.find(({ name, input }) => !made.has(`${name} ${input}`));
+  return call ? { type: 'tool_use', id: `toolu_${Date.now()}`, ...call } : { type: 'text', text: ANSWER };
 }
 
 /** Listen on a free port of this machine; resolves with the server. */
-export function start() {
+export function start(): Promise<http.Server> {
   const server = http.createServer((req, res) => {
-    let text = '';
-    req.on('data', (d) => {
-      text += d;
+    let sent = '';
+    req.setEncoding('utf8').on('data', (d: string) => {
+      sent += d;
     });
     req.on('end', () => {
-      if (!/\/v1\/messages(\?|$)/.test(req.url)) {
+      if (!/\/v1\/messages(\?|$)/.test(req.url ?? '')) {
         res.writeHead(404, { 'content-type': 'application/json' }).end('{}');
         return;
       }
-      const body = JSON.parse(text);
-      const block = body.tools && body.tools.length ? answerTo(body.messages) : { type: 'text', text: ANSWER };
+      const body = fields(parseJson(sent));
+      const block: Block = items(body.tools).length ? answerTo(body.messages) : { type: 'text', text: ANSWER };
       const stop = block.type === 'text' ? 'end_turn' : 'tool_use';
       const message = {
         id: 'msg_1',
@@ -53,7 +61,8 @@ export function start() {
         return;
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
-      const event = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+      const event = (type: string, data: object) =>
+        res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
       event('message_start', { message });
       event('content_block_start', {
         index: 0,

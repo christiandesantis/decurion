@@ -1,6 +1,6 @@
 /**
  * Checks `agents` against the real Claude Code, in a throwaway home folder, with no account: its
- * API is ci/stand-in-api.js and its token is made up. `node ci/real-claude.js <part>`, where a part
+ * API is ci/stand-in-api.ts and its token is made up. `node ci/real-claude.ts <part>`, where a part
  * is one of the names at the end. `terminal` needs node-pty, from the folder PTY_DIR names.
  */
 
@@ -10,18 +10,31 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import type { AnswerOf, Failed, Session } from '../src/index.ts';
 import { configPath } from '../src/host/config.ts';
 import { context } from '../src/host/context.ts';
 import { stripAnsi } from '../src/util/text.ts';
+import { fields, items, parseJson, text } from '../src/util/unknown.ts';
+import { readJson } from '../src/util/files.ts';
 import { endProcess } from './end-process.ts';
 import { ANSWER, start } from './stand-in-api.ts';
+
+/** The little of node-pty that is used here; it is installed only where it is needed. */
+interface Pty {
+  spawn: (
+    bin: string,
+    args: string[],
+    opts: { name: string; cols: number; rows: number; cwd: string; env: NodeJS.Dict<string> },
+  ) => { onData: (fn: (text: string) => void) => void; write: (text: string) => void; kill: () => void };
+}
 
 const WINDOWS = process.platform === 'win32';
 const AGENTS = path.join(import.meta.dirname, '..', 'dist', 'agents.js');
 const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'agents-real-')));
 const project = path.join(home, 'code', 'my shop_1');
 const base = path.join(home, '.claude');
-const slashed = (p) => p.split(path.sep).join('/');
+const slashed = (p: string) => p.split(path.sep).join('/');
 
 for (const d of [
   path.join(project, '.git'),
@@ -59,62 +72,87 @@ if (WINDOWS)
 
 let screen = () => ''; // the text of the last terminal opened, for a failure to show
 
-const wait = (ms) =>
-  new Promise((r) => {
-    setTimeout(r, ms);
-  });
-const step = (text) => process.stdout.write(`${text}\n`);
+const step = (text: string) => process.stdout.write(`${text}\n`);
 
 /** Run agents without blocking, since the stand-in API answers from this process. */
-function run(...argv) {
+function run(...argv: string[]): Promise<{ code: unknown; stdout: string; stderr: string }> {
+  // The package as it was built, on the Node that TEST_NODE names: the oldest one supported.
+  const node = process.env.TEST_NODE || process.execPath;
   return new Promise((resolve) => {
-    cp.execFile(process.execPath, [AGENTS, ...argv], { cwd: project, env, encoding: 'utf8' }, (e, stdout, stderr) =>
-      resolve({ code: e ? e.code : 0, stdout, stderr }),
-    );
+    cp.execFile(node, [AGENTS, ...argv], { cwd: project, env, encoding: 'utf8' }, (e, stdout, stderr) => {
+      resolve({ code: e ? e.code : 0, stdout, stderr });
+    });
   });
 }
 
-async function json(command, ...argv) {
+async function json<C extends keyof AnswerOf>(command: C, ...argv: string[]): Promise<AnswerOf[C]> {
   const r = await run(command, '--json', ...argv);
   assert.strictEqual(r.code, 0, `agents ${command}: ${r.stdout}${r.stderr}`);
   return JSON.parse(r.stdout);
 }
 
-async function refused(code, command, ...argv) {
-  const r = await run(command, '--json', ...argv);
-  assert.strictEqual(JSON.parse(r.stdout).code, code, r.stdout);
+async function service(
+  verb: string,
+): Promise<{ dir: string; files: Record<string, string>; units: { enabled: boolean }[] }> {
+  const r = await run('service', '--json', verb);
+  assert.strictEqual(r.code, 0, r.stdout);
   return JSON.parse(r.stdout);
 }
 
+async function refused(code: Failed['code'], command: string, ...argv: string[]): Promise<Failed> {
+  const answer: Failed = JSON.parse((await run(command, '--json', ...argv)).stdout);
+  assert.strictEqual(answer.code, code, JSON.stringify(answer));
+  return answer;
+}
+
+/** What has to be there. */
+function there<T>(value: T | null | undefined, what: string): T {
+  assert.ok(value !== null && value !== undefined, `there is no ${what}`);
+  return value;
+}
+
 /** Ask until the answer is there. */
-async function until(what, ask, seconds = 45) {
-  for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(500)) {
+async function until<T>(
+  what: string,
+  ask: () => Promise<T | false | undefined> | T | false | undefined,
+  seconds = 45,
+): Promise<T> {
+  const end = Date.now() + seconds * 1000;
+  while (Date.now() < end) {
     const answer = await ask();
-    if (answer) return answer;
+    if (answer !== false && answer !== undefined) return answer;
+    await wait(500);
   }
   throw new Error(`waited ${seconds} seconds for ${what}`);
 }
 
-const named = async (name) => (await json('ls', '--all', '--last-message')).sessions.find((s) => s.name === name);
-const answered = (name) =>
+/** A session by its name, once there is one. */
+const named = (name: string): Promise<Session> =>
+  until(`a session ${name}`, async () =>
+    (await json('ls', '--all', '--last-message')).sessions.find((s) => s.name === name),
+  );
+const answered = (name: string) =>
   until(`${name} to answer`, async () => {
     const s = await named(name);
-    return s && s.running && s.status === 'idle' && s.lastMessage && s.lastMessage.text === ANSWER && s;
+    return s.running && s.status === 'idle' && s.lastMessage?.text === ANSWER && s;
   });
 
 /** End the supervisor and its sessions at once, as when the machine goes down. */
-async function goDown(name) {
-  const roster = JSON.parse(fs.readFileSync(path.join(base, 'daemon', 'roster.json'), 'utf8'));
+async function goDown(name: string) {
+  const roster = fields(readJson(path.join(base, 'daemon', 'roster.json')));
+  const workers = Object.values(fields(roster.workers)).map((w) => fields(w).pid);
   // A session whose process has just gone has no number any more.
-  const pids = [roster.supervisorPid, ...Object.values(roster.workers).map((w) => w.pid), (await named(name)).pid];
-  for (const pid of new Set(pids.filter((p) => p !== null && p !== undefined))) endProcess(pid);
+  const pids = [roster.supervisorPid, ...workers, (await named(name)).pid].filter((p) => p !== null && p !== undefined);
+  for (const pid of new Set(pids)) endProcess(pid);
   await until('everything to be gone', async () => !(await named(name)).running);
 }
 
 async function signIn() {
   const server = await start();
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
   const api = {
-    ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`,
+    ANTHROPIC_BASE_URL: `http://127.0.0.1:${address.port}`,
     ANTHROPIC_AUTH_TOKEN: 'not-a-real-token',
   };
   Object.assign(env, api);
@@ -129,7 +167,7 @@ async function signIn() {
   );
 }
 
-const PARTS = {
+const PARTS: Partial<Record<string, () => Promise<void>>> = {
   /** What works before anyone has signed in. */
   async 'signed-out'() {
     assert.deepStrictEqual((await json('ls')).sessions, []);
@@ -155,10 +193,10 @@ const PARTS = {
     assert.deepStrictEqual([s.id, s.cwd, s.class, s.activity], [made.id, project, 'running', s.activity]);
     assert.ok(!fs.existsSync(path.join(project, 'out.txt')));
     const talk = await json('summary', 'shop');
-    assert.deepStrictEqual([talk.prompts[0].text, talk.lastMessage.text], [prompt, ANSWER]);
+    assert.deepStrictEqual([talk.prompts[0].text, talk.lastMessage?.text], [prompt, ANSWER]);
     step('new, ls, summary: a prompt full of shell characters arrives as it was written');
     assert.strictEqual((await json('search', 'shop', 'second', 'line')).total, 1);
-    assert.match((await json('peek', 'shop')).screen, /Claude Code/);
+    assert.match(there((await json('peek', 'shop')).screen, 'screen'), /Claude Code/);
     step('search, peek');
     const other = path.join(home, 'code', 'other');
     fs.mkdirSync(other);
@@ -186,7 +224,7 @@ const PARTS = {
     step('send: delivered, and seen in the conversation');
 
     const agents = `"${slashed(process.execPath)}" "${slashed(AGENTS)}"`;
-    const tell = async (name, command) =>
+    const tell = async (name: string, command: string) =>
       json('send', name, `DO Bash ${JSON.stringify({ command, description: 'run agents' })}`);
     await tell('writer', `${agents} send reader from inside --json`);
     const turn = await until('the message from the other session', async () =>
@@ -202,7 +240,10 @@ const PARTS = {
     step('send from inside a session: it names that session, with an address to answer to');
 
     // --dangerously-skip-permissions is not something agents passes on.
-    const claude = (await json('open', 'reader')).argv.find((w) => /claude(\.exe)?$/.test(w));
+    const claude = there(
+      (await json('open', 'reader')).argv.find((w) => /claude(\.exe)?$/.test(w)),
+      'claude',
+    );
     cp.execFileSync(claude, ['--bg', '--name', 'bypassing', '--dangerously-skip-permissions', '--', 'hi'], {
       cwd: project,
       env,
@@ -262,7 +303,7 @@ const PARTS = {
       stdio: 'ignore',
     });
     for (const name of ['asleep', 'gone', 'silent']) await json('stop', name);
-    fs.rmSync((await json('summary', 'gone')).transcript);
+    fs.rmSync(there((await json('summary', 'gone')).transcript, 'transcript'));
     const rows = async () => (await json('ls', '--all', '--last-message')).sessions;
     await until(
       'every answer',
@@ -270,9 +311,9 @@ const PARTS = {
     );
     const sessions = await rows();
     assert.strictEqual(new Set(sessions.map((s) => s.key)).size, 9);
-    const abilities = (s) =>
-      Object.keys(s.can)
-        .filter((k) => s.can[k])
+    const abilities = (s: Session) =>
+      Object.entries(s.can)
+        .flatMap(([ability, can]) => (can ? [ability] : []))
         .join(' ');
     assert.deepStrictEqual(
       Object.fromEntries(sessions.map((s) => [s.origin === 'background' ? s.name : s.origin, abilities(s)])),
@@ -292,34 +333,35 @@ const PARTS = {
       'origin and can: a script, an app, an editor, a script that a session of the app runs, and five background sessions',
     );
     for (const s of sessions) {
-      const did = async (...argv) => JSON.parse((await run(argv[0], '--json', ...argv.slice(1))).stdout);
+      const did = async (...argv: string[]) => fields(parseJson((await run(...argv, '--json')).stdout));
+      const key = there(s.key, 'key');
       const what = `${s.origin} ${s.name}`;
-      assert.strictEqual((await did('search', s.key, 'hello')).total > 0, s.can.read, `read ${what}`);
+      assert.strictEqual(Number((await did('search', key, 'hello')).total) > 0, s.can.read, `read ${what}`);
       assert.strictEqual(
-        (await did('send', s.key, '--verify', 'are you there')).seen === true,
+        (await did('send', key, '--verify', 'are you there')).seen === true,
         s.can.message,
         `message ${what}`,
       );
-      assert.strictEqual((await did('open', s.key)).ok, s.can.attach, `attach ${what}`);
-      assert.strictEqual((await did('stop', s.key)).stopped === true, s.can.stop, `stop ${what}`);
-      const woken = await did('wake', s.key);
+      assert.strictEqual((await did('open', key)).ok, s.can.attach, `attach ${what}`);
+      assert.strictEqual((await did('stop', key)).stopped === true, s.can.stop, `stop ${what}`);
+      const woken = await did('wake', key);
       // The one that ran has just been stopped, so it can be woken now.
       assert.strictEqual(
-        woken.woken === true && woken.sameSession,
+        woken.woken === true && woken.sameSession === true,
         s.can.wake || s.can.stop,
-        `wake ${what}: ${woken.error}`,
+        `wake ${what}: ${text(woken.error)}`,
       );
     }
     step('each ability did what it said, by key, and what was not on offer was refused');
 
-    const desktop = sessions.find((s) => s.origin === 'desktop');
+    const key = there(sessions.find((s) => s.origin === 'desktop')?.key, 'session of the app');
     for (const p of processes) p.stdin.end();
     await until('them to end', async () => (await rows()).every((s) => s.kind === 'background'));
     const ended = (await json('ls', '--ended')).sessions.filter((s) => s.found);
     assert.deepStrictEqual(ended.map((s) => s.origin).sort(), ['desktop', 'editor', 'script', 'unknown']);
     assert.deepStrictEqual(
-      [ended.find((s) => s.origin === 'desktop').key, (await json('summary', desktop.key)).prompts[0].text],
-      [desktop.key, 'hello from the desktop'],
+      [ended.find((s) => s.origin === 'desktop')?.key, (await json('summary', key)).prompts[0].text],
+      [key, 'hello from the desktop'],
     );
     step('ls --ended: they are found again under the same key, and can be read');
   },
@@ -368,11 +410,13 @@ const PARTS = {
     await json('new', '--name', 'parked', 'hi');
     await Promise.all(['ran', 'parked'].map(answered));
     await json('park', 'parked');
-    assert.strictEqual((await json('snapshot')).count, 1);
+    assert.strictEqual(fields(parseJson((await run('snapshot', '--json')).stdout)).count, 1);
     await goDown('ran');
-    const { plan } = await json('boot');
+    const { plan } = fields(parseJson((await run('boot', '--json')).stdout));
     assert.deepStrictEqual(
-      plan.map((p) => [p.name, p.result]),
+      items(plan)
+        .map(fields)
+        .map((p) => [p.name, p.result]),
       [['ran', 'respawned']],
     );
     await until('the session to be back', async () => (await named('ran')).running);
@@ -385,43 +429,35 @@ const PARTS = {
     // launchd starts a job with the home folder of the user, not with the one made up here, so the rest is named.
     Object.assign(env, { CLAUDE_CONFIG_DIR: base, AGENTS_STATE_DIR: path.join(home, 'state') });
     fs.copyFileSync(path.join(home, '.claude.json'), path.join(base, '.claude.json'));
-    const domain = `gui/${process.getuid()}`;
-    const launchctl = (...args) => cp.spawnSync('launchctl', args, { encoding: 'utf8' });
+    const domain = `gui/${process.getuid?.()}`;
+    const launchctl = (...args: string[]) => cp.spawnSync('launchctl', args, { encoding: 'utf8' });
     await json('new', '--name', 'ran', 'hi');
     await answered('ran');
-    const { dir, files } = await json('service', 'install');
+    const { dir, files } = await service('install');
     const [boot, snapshot] = Object.keys(files).map((f) => path.basename(f, '.plist'));
     for (const f of Object.keys(files)) cp.execFileSync('plutil', ['-lint', path.join(dir, f)]);
     assert.deepStrictEqual(
-      (await json('service', 'status')).units.map((u) => u.enabled),
+      (await service('status')).units.map((u) => u.enabled),
       [true, true],
     );
     assert.strictEqual(launchctl('print', `${domain}/${boot}`).status === 0, false, 'boot waits for a login');
     launchctl('kickstart', `${domain}/${snapshot}`);
-    const saved = await until(
-      'a snapshot',
-      () =>
-        fs.existsSync(path.join(home, 'state', 'running.json')) &&
-        JSON.parse(fs.readFileSync(path.join(home, 'state', 'running.json'), 'utf8')),
-    );
-    assert.deepStrictEqual(
-      Object.values(saved.roots)
-        .flat()
-        .map((s) => s.name),
-      ['ran'],
-    );
+    const file = path.join(home, 'state', 'running.json');
+    const saved = fields(await until('a snapshot', () => fs.existsSync(file) && readJson(file)));
+    const names = Object.values(fields(saved.roots)).flatMap((l) => items(l).map((s) => fields(s).name));
+    assert.deepStrictEqual(names, ['ran']);
     step('service install: launchd takes both files and runs the snapshot');
 
     await goDown('ran');
     const r = launchctl('bootstrap', domain, path.join(dir, `${boot}.plist`));
     assert.strictEqual(r.status, 0, r.stderr);
     await until('the session to be back', async () => (await named('ran')).running);
-    await until('boot to end', () => /state = not running/.test(launchctl('print', `${domain}/${boot}`).stdout));
+    await until('boot to end', () => launchctl('print', `${domain}/${boot}`).stdout.includes('state = not running'));
     await wait(5000);
     assert.strictEqual((await named('ran')).running, true);
     step('loaded as at a login, boot brings the session back, and it outlives the job');
 
-    await json('service', 'uninstall');
+    await service('uninstall');
     assert.deepStrictEqual(
       [
         fs.readdirSync(dir),
@@ -436,19 +472,19 @@ const PARTS = {
   /** The argv of open and trust in a terminal another program provides. */
   async terminal() {
     await signIn();
-    const pty = createRequire(path.join(process.env.PTY_DIR, 'x.js'))('node-pty');
-    const terminal = (argv, cwd) => {
-      const term = pty.spawn(argv[0], argv.slice(1), { name: 'xterm-256color', cols: 120, rows: 40, cwd, env });
-      let text = '';
+    const pty: Pty = createRequire(path.join(process.env.PTY_DIR ?? '', 'x.js'))('node-pty');
+    const terminal = ([bin = '', ...args]: string[], cwd: string) => {
+      const term = pty.spawn(bin, args, { name: 'xterm-256color', cols: 120, rows: 40, cwd, env });
+      let shown = '';
       term.onData((d) => {
-        text += d;
+        shown += d;
       });
-      screen = () => stripAnsi(text);
+      screen = () => stripAnsi(shown);
       // Words on the screen are placed by moving the cursor, not by spaces.
       return {
         term,
-        shows: (what) =>
-          until(`"${what}" on the screen`, () => stripAnsi(text).replace(/\s/g, '').includes(what.replace(/\s/g, ''))),
+        shows: (what: string) =>
+          until(`"${what}" on the screen`, () => stripAnsi(shown).replace(/\s/g, '').includes(what.replace(/\s/g, ''))),
       };
     };
     const made = await json('new', '--name', 'shop', 'hi');
@@ -476,21 +512,28 @@ const PARTS = {
 
     await json('stop', 'shop');
     await until('shop to end', async () => !(await named('shop')).running);
-    const { sessionId } = await named('shop');
+    const sessionId = there((await named('shop')).sessionId, 'conversation');
     const claude = context({ env, home, config: {} }).program;
     const d = terminal([claude, '--resume', sessionId], project);
     const both = await until('the conversation in a terminal', async () => {
       const found = (await json('ls')).sessions.filter((s) => s.sessionId === sessionId);
       return found.length === 2 && found;
     });
-    const [held, holder] = ['background', 'terminal'].map((o) => both.find((s) => s.origin === o));
+    const held = there(
+      both.find((s) => s.origin === 'background'),
+      'background session',
+    );
+    const holder = there(
+      both.find((s) => s.origin === 'terminal'),
+      'session in the terminal',
+    );
     assert.deepStrictEqual([held.heldElsewhere, holder.key], [true, `${held.key}+${holder.pid}`]);
     assert.deepStrictEqual(
       [held.can.message, held.can.attach, held.can.wake, holder.can.message, holder.can.attach],
       [false, false, false, true, false],
     );
-    for (const verb of ['open', 'wake']) await refused('refused', verb, held.key);
-    const e = terminal([claude, 'attach', held.id], project);
+    for (const verb of ['open', 'wake']) await refused('refused', verb, there(held.key, 'key'));
+    const e = terminal([claude, 'attach', there(held.id, 'id')], project);
     await e.shows('running in another terminal');
     d.term.kill();
     step(
@@ -500,7 +543,7 @@ const PARTS = {
     const other = path.join(home, 'code', 'other');
     fs.mkdirSync(path.join(other, '.git'), { recursive: true });
     const asked = await json('trust', '--path', other);
-    const c = terminal(asked.argv, asked.dir);
+    const c = terminal(there(asked.argv, 'argv'), asked.dir);
     await c.shows('trust this folder');
     // Its first choice is no. A question takes no key in its first moments, so that nothing typed before it answers it.
     await wait(2000);
@@ -515,18 +558,19 @@ const PARTS = {
 };
 
 async function main() {
-  const part = PARTS[process.argv[2]];
+  const part = PARTS[process.argv[2] ?? ''];
   if (!part) throw new Error(`give a part: ${Object.keys(PARTS).join(', ')}`);
   let code = 0;
   try {
     await part();
   } catch (e) {
     code = 1;
-    process.stdout.write(`FAILED: ${e.stack}\n`);
-    for (const s of JSON.parse((await run('ls', '--all', '--json')).stdout).sessions || []) {
-      process.stdout.write(
-        `${JSON.stringify(s)}\n${(await run('read', s.key || s.id, '--turns', '1-', '--tools')).stdout}\n`,
-      );
+    process.stdout.write(`FAILED: ${e instanceof Error ? e.stack : String(e)}\n`);
+    const { sessions } = fields(parseJson((await run('ls', '--all', '--json')).stdout));
+    for (const session of items(sessions)) {
+      const { key, id } = fields(session);
+      const talk = await run('read', text(key) ?? text(id) ?? '', '--turns', '1-', '--tools');
+      process.stdout.write(`${JSON.stringify(session)}\n${talk.stdout}\n`);
     }
     process.stdout.write(`${screen()}\n`);
     const log = path.join(base, 'daemon.log');
@@ -547,4 +591,4 @@ async function main() {
   process.exit(code);
 }
 
-main();
+void main();
