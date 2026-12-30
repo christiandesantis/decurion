@@ -4,26 +4,50 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as host from './parts.ts';
 import * as view from '../src/output/text.ts';
+import type { TestContext } from 'node:test';
+import type { Classified, Lifecycle, LogPosition, RootRef, SessionClass, SessionEvent } from '../src/harness/types.ts';
+import type { Host } from '../src/host/context.ts';
+import type { ListAnswer } from '../src/output/schema.ts';
+import type { Exec, RunOptions } from '../src/util/programs.ts';
 import { row, localArgv, WORK, HOSTS, tmpHome, write, dirs, fakeExec, hostDeps, cli, stubSsh } from './helpers.ts';
+import { partOf } from '../src/util/parts.ts';
 
 const NOW = Date.parse('2026-11-30T20:00:00.000Z');
-const day = (hhmm, rest = ':00.000Z') => `2026-11-30T${hhmm}${rest}`;
+/** A test may swap a part of a context after it is built. */
+type Open<T> = { -readonly [K in keyof T]: T[K] };
+
+const day = (hhmm: string, rest = ':00.000Z') => `2026-11-30T${hhmm}${rest}`;
 
 /** Supervisor log lines as Claude Code 2.1.332 writes them. */
 const L = {
-  start: (ts) => `[${ts}] [supervisor] ─── daemon start ─── version=2.1.332 pid=4242 origin=transient`,
-  workers: (ts) => `[${ts}] [supervisor] workers=0`,
-  auth: (ts) => `[${ts}] [supervisor] auth: scheduling proactive refresh in 26203s`,
-  claimed: (ts, id, from = 'shell') => `[${ts}] [bg] bg claimed-spare ${id} (${from})`,
-  spawned: (ts, id) => `[${ts}] [bg] bg spawned ${id} (fleet)`,
-  spare: (ts) => `[${ts}] [bg] bg spare spawned host pid=4343`,
-  retire: (ts, id, cause, idle = '60m', extra = '') => `[${ts}] [bg] bg retire ${id}: ${cause}, idle ${idle}${extra}`,
-  settled: (ts, id, reason) => `[${ts}] [bg] bg settled ${id} (${reason})`,
-  shutdown: (ts, cause, n = 1) =>
+  start: (ts: string) => `[${ts}] [supervisor] ─── daemon start ─── version=2.1.332 pid=4242 origin=transient`,
+  workers: (ts: string) => `[${ts}] [supervisor] workers=0`,
+  auth: (ts: string) => `[${ts}] [supervisor] auth: scheduling proactive refresh in 26203s`,
+  claimed: (ts: string, id: string, from = 'shell') => `[${ts}] [bg] bg claimed-spare ${id} (${from})`,
+  spawned: (ts: string, id: string) => `[${ts}] [bg] bg spawned ${id} (fleet)`,
+  spare: (ts: string) => `[${ts}] [bg] bg spare spawned host pid=4343`,
+  retire: (ts: string, id: string, cause: string, idle = '60m', extra = '') =>
+    `[${ts}] [bg] bg retire ${id}: ${cause}, idle ${idle}${extra}`,
+  settled: (ts: string, id: string, reason: string) => `[${ts}] [bg] bg settled ${id} (${reason})`,
+  shutdown: (ts: string, cause: string, n = 1) =>
     `[${ts}] [supervisor] shutting down (cause=${cause}, uptime=37773s, leases=0, live_workers=${n})`,
 };
 
-const logText = (lines) => `${lines.join('\n')}\n`;
+const logText = (lines: readonly string[]) => `${lines.join('\n')}\n`;
+
+/** Fold a line that has to be an event into a record. */
+function fold(rec: Lifecycle, line: string): void {
+  const e = host.parseLogLine(line);
+  assert.ok(e);
+  host.applyLogEvent(rec, e);
+}
+
+/** What a log that is there gained since `saved`. */
+function readSince(file: string, saved: LogPosition | null) {
+  const r = host.readLogSince(file, saved);
+  assert.ok(r);
+  return r;
+}
 
 // --- the log ------------------------------------------------------------------------------
 
@@ -41,8 +65,11 @@ test('log lines: each lifecycle line is read, everything else is not', () => {
     ),
     { at: day('00:17'), kind: 'retire', id: 'aaaa2222', cause: 'abandoned-stale', idle: '48h' },
   );
-  for (const cause of ['idle-prompt', 'empty-idle', 'empty-quit'])
-    assert.strictEqual(host.parseLogLine(L.retire(day('01:00'), 'abcd1234', cause)).cause, cause);
+  for (const cause of ['idle-prompt', 'empty-idle', 'empty-quit']) {
+    const e = host.parseLogLine(L.retire(day('01:00'), 'abcd1234', cause));
+    assert.ok(e && 'cause' in e);
+    assert.strictEqual(e.cause, cause);
+  }
   assert.deepStrictEqual(host.parseLogLine(L.settled(day('16:40'), 'aaaa3333', 'killed')), {
     at: day('16:40'),
     kind: 'settled',
@@ -54,10 +81,10 @@ test('log lines: each lifecycle line is read, everything else is not', () => {
     kind: 'shutdown',
     cause: 'shutdown_op',
   });
-  assert.strictEqual(host.parseLogLine(L.claimed(day('16:41'), 'aaaa3333', 'fleet')).kind, 'started');
-  assert.strictEqual(host.parseLogLine(L.spawned(day('16:41'), 'aaaa4444')).kind, 'started');
-  assert.strictEqual(host.parseLogLine(L.start(day('06:00'))).kind, 'supervisor-start');
-  assert.strictEqual(host.parseLogLine(L.workers(day('06:00'))).kind, 'supervisor-start');
+  assert.strictEqual(host.parseLogLine(L.claimed(day('16:41'), 'aaaa3333', 'fleet'))?.kind, 'started');
+  assert.strictEqual(host.parseLogLine(L.spawned(day('16:41'), 'aaaa4444'))?.kind, 'started');
+  assert.strictEqual(host.parseLogLine(L.start(day('06:00')))?.kind, 'supervisor-start');
+  assert.strictEqual(host.parseLogLine(L.workers(day('06:00')))?.kind, 'supervisor-start');
   assert.strictEqual(host.parseLogLine(L.auth(day('06:00'))), null);
   assert.strictEqual(host.parseLogLine(L.spare(day('06:00'))), null);
   assert.strictEqual(host.parseLogLine('[2026-11-27T05:57:13.127Z] [bg] bg adopt: adopted=0 respawned=0 dead=1'), null);
@@ -67,7 +94,7 @@ test('log lines: each lifecycle line is read, everything else is not', () => {
 test("the record keeps each session's last event: retire with cause, kill, kill by a shutdown with its cause, start", (t) => {
   const home = tmpHome(t);
   dirs(home, ['.claude']);
-  const root = { account: 'default', dir: path.join(home, '.claude') };
+  const root: RootRef = { account: 'default', dir: path.join(home, '.claude'), plain: true };
   write(
     path.join(root.dir, 'daemon.log'),
     logText([
@@ -109,13 +136,13 @@ test("the record keeps each session's last event: retire with cause, kill, kill 
 });
 
 test('a new supervisor ends the shutdown: a later kill is a stop by hand', () => {
-  const rec = { shutdown: null, sessions: {} };
+  const rec: Lifecycle = { log: null, shutdown: null, sessions: {} };
   for (const line of [
     L.shutdown(day('12:00'), 'idle_exit', 0),
     L.workers(day('12:00', ':10.000Z')),
     L.settled(day('12:00', ':20.000Z'), 'bbbb0001', 'killed'),
   ])
-    host.applyLogEvent(rec, host.parseLogLine(line));
+    fold(rec, line);
   assert.strictEqual(rec.sessions.bbbb0001.event, 'killed');
 });
 
@@ -123,18 +150,18 @@ test('offsets: only lines added since the last read are read, and a line still b
   const home = tmpHome(t);
   const file = path.join(home, 'daemon.log');
   write(file, logText([L.start(day('10:00')), L.claimed(day('10:01'), 'aaaa0001')]));
-  const first = host.readLogSince(file, null);
+  const first = readSince(file, null);
   assert.strictEqual(first.text.split('\n').filter(Boolean).length, 2);
   assert.strictEqual(first.log.offset, fs.statSync(file).size);
   const settledLine = L.settled(day('11:01'), 'aaaa0001', 'done');
   fs.appendFileSync(file, `${L.retire(day('11:01'), 'aaaa0001', 'settled')}\n${settledLine.slice(0, -3)}`);
-  const second = host.readLogSince(file, first.log);
+  const second = readSince(file, first.log);
   assert.strictEqual(second.text, `${L.retire(day('11:01'), 'aaaa0001', 'settled')}\n`);
   assert.strictEqual(second.reset, false);
   fs.appendFileSync(file, `${settledLine.slice(-3)}\n`);
-  const third = host.readLogSince(file, second.log);
+  const third = readSince(file, second.log);
   assert.strictEqual(third.text, `${L.settled(day('11:01'), 'aaaa0001', 'done')}\n`);
-  assert.strictEqual(host.readLogSince(file, third.log).text, '');
+  assert.strictEqual(readSince(file, third.log).text, '');
 });
 
 test('offsets: a truncated, replaced or rewritten log is read again from its start', (t) => {
@@ -144,24 +171,24 @@ test('offsets: a truncated, replaced or rewritten log is read again from its sta
     file,
     logText([L.start(day('10:00')), L.claimed(day('10:01'), 'aaaa0001'), L.claimed(day('10:02'), 'aaaa0002')]),
   );
-  const saved = host.readLogSince(file, null).log;
+  const saved = readSince(file, null).log;
   // truncated
   fs.writeFileSync(file, logText([L.start(day('13:00'))]));
-  let r = host.readLogSince(file, saved);
+  let r = readSince(file, saved);
   assert.strictEqual(r.reset, true);
   assert.strictEqual(r.text, logText([L.start(day('13:00'))]));
   // rotated: a new file in its place, longer than the old offset
-  const old = host.readLogSince(file, null).log;
+  const old = readSince(file, null).log;
   fs.renameSync(file, `${file}.1`);
   write(
     file,
     logText([L.start(day('14:00')), L.claimed(day('14:01'), 'aaaa0003'), L.claimed(day('14:02'), 'aaaa0004')]),
   );
-  r = host.readLogSince(file, old);
+  r = readSince(file, old);
   assert.strictEqual(r.reset, true);
   assert.match(r.text, /aaaa0003/);
   // rewritten in place (same inode) with other first bytes, grown past the offset
-  const now = host.readLogSince(file, null).log;
+  const now = readSince(file, null).log;
   fs.writeFileSync(
     file,
     logText([
@@ -171,7 +198,7 @@ test('offsets: a truncated, replaced or rewritten log is read again from its sta
       L.claimed(day('15:03'), 'aaaa0007'),
     ]),
   );
-  r = host.readLogSince(file, now);
+  r = readSince(file, now);
   assert.strictEqual(r.reset, true);
   assert.match(r.text, /aaaa0005/);
 });
@@ -182,7 +209,7 @@ test('offsets: a log far past the last read is cut to its tail, from a whole lin
   const filler = L.auth(day('09:00'));
   const lines = Array.from({ length: Math.ceil((5 * 1024 * 1024) / filler.length) }, () => filler);
   write(file, logText([...lines, L.claimed(day('10:00'), 'aaaa0001')]));
-  const r = host.readLogSince(file, null);
+  const r = readSince(file, null);
   assert.ok(r.text.length <= 4 * 1024 * 1024);
   assert.ok(r.text.startsWith('[2026'));
   assert.match(r.text, /aaaa0001\s\(shell\)\n$/);
@@ -192,7 +219,7 @@ test('reading the same lines twice gives the same record', (t) => {
   const home = tmpHome(t);
   dirs(home, ['.claude']);
   const h = host.context(hostDeps(home));
-  const root = { account: 'default', dir: path.join(home, '.claude') };
+  const root: RootRef = { account: 'default', dir: path.join(home, '.claude'), plain: true };
   const lines = [
     L.claimed(day('10:00'), 'aaaa0001'),
     L.retire(day('11:00'), 'aaaa0001', 'idle-prompt'),
@@ -200,10 +227,10 @@ test('reading the same lines twice gives the same record', (t) => {
     L.shutdown(day('12:00'), 'signal'),
     L.settled(day('12:00', ':00.002Z'), 'aaaa0002', 'killed'),
   ];
-  const once = { shutdown: null, sessions: {} };
-  const twice = { shutdown: null, sessions: {} };
-  for (const l of lines) host.applyLogEvent(once, host.parseLogLine(l));
-  for (const l of [...lines, ...lines]) host.applyLogEvent(twice, host.parseLogLine(l));
+  const once: Lifecycle = { log: null, shutdown: null, sessions: {} };
+  const twice: Lifecycle = { log: null, shutdown: null, sessions: {} };
+  for (const l of lines) fold(once, l);
+  for (const l of [...lines, ...lines]) fold(twice, l);
   assert.deepStrictEqual(twice.sessions, once.sessions);
   write(path.join(root.dir, 'daemon.log'), logText(lines));
   assert.deepStrictEqual(host.lifecycle(h, root).sessions, once.sessions);
@@ -259,47 +286,53 @@ test('snapshot never fails because of the log record', (t) => {
 // --- classes ------------------------------------------------------------------------------
 
 test('classes: every way a background session can be', () => {
-  const bg = { kind: 'background', running: false };
-  const c = (facts, s = bg) => host.classify(s, facts);
-  const ev = (event, extra = {}) => ({ event, at: day('12:00'), ...extra });
-  const st = (state, extra = {}) => host.jobIn({ state, updatedAt: day('11:00'), ...extra });
-  const mark = (name) => host.markIn({ mark: name, at: day('11:59') }, 'default', 'aaaa0001');
-  const rows = [
+  const bg = { kind: 'background' as const, running: false };
+  const c = (facts: Parameters<typeof host.classify>[1], s: typeof bg = bg) => host.classify(s, facts);
+  const at = day('12:00');
+  const killed: SessionEvent = { event: 'killed', at };
+  const started: SessionEvent = { event: 'started', at };
+  const retired = (cause: string): SessionEvent => ({ event: 'retired', at, cause, idle: '60m' });
+  const ended = (reason: string): SessionEvent => ({ event: 'ended', at, reason });
+  const shutdown = (cause: string): SessionEvent => ({ event: 'killed-by-shutdown', at, cause });
+  const st = (state: string, extra: Record<string, string> = {}) =>
+    host.jobIn({ state, updatedAt: day('11:00'), ...extra });
+  const mark = (name: string) => host.markIn({ mark: name, at: day('11:59') }, 'default', 'aaaa0001');
+  const rows: [Classified, SessionClass, string][] = [
     [c({}, { kind: 'background', running: true }), 'running', 'running'],
-    [c({ ev: ev('killed'), st: st('done'), mark: mark('parked') }), 'parked', 'parked'],
-    [c({ ev: ev('killed'), st: st('done'), mark: mark('done') }), 'done', 'done'],
-    [c({ ev: ev('retired', { cause: 'settled' }), st: st('done') }), 'asleep-says-finished', 'says finished'],
-    [c({ ev: ev('retired', { cause: 'idle-prompt' }), st: st('done') }), 'asleep-waiting-for-you', 'waiting for you'],
-    [c({ ev: ev('ended', { reason: 'blocked' }), st: st('blocked') }), 'asleep-waiting-for-you', 'waiting for you'],
+    [c({ ev: killed, st: st('done'), mark: mark('parked') }), 'parked', 'parked'],
+    [c({ ev: killed, st: st('done'), mark: mark('done') }), 'done', 'done'],
+    [c({ ev: retired('settled'), st: st('done') }), 'asleep-says-finished', 'says finished'],
+    [c({ ev: retired('idle-prompt'), st: st('done') }), 'asleep-waiting-for-you', 'waiting for you'],
+    [c({ ev: ended('blocked'), st: st('blocked') }), 'asleep-waiting-for-you', 'waiting for you'],
     [
-      c({ ev: ev('retired', { cause: 'settled' }), st: st('done', { needs: 'Which branch?' }) }),
+      c({ ev: retired('settled'), st: st('done', { needs: 'Which branch?' }) }),
       'asleep-waiting-for-you',
       'waiting for you',
     ],
-    [c({ ev: ev('retired', { cause: 'abandoned-stale' }), st: st('working') }), 'asleep-stuck', 'stuck'],
-    [c({ ev: ev('killed-by-shutdown', { cause: 'shutdown_op' }), st: st('done') }), 'interrupted', 'interrupted'],
-    [c({ ev: ev('started'), st: st('working', { reapedMidWorkAt: day('12:30') }) }), 'interrupted', 'interrupted'],
+    [c({ ev: retired('abandoned-stale'), st: st('working') }), 'asleep-stuck', 'stuck'],
+    [c({ ev: shutdown('shutdown_op'), st: st('done') }), 'interrupted', 'interrupted'],
+    [c({ ev: started, st: st('working', { reapedMidWorkAt: day('12:30') }) }), 'interrupted', 'interrupted'],
     [c({ st: st('working', { deadEpochReapedAt: day('12:30') }) }), 'interrupted', 'interrupted'],
-    [c({ ev: ev('started'), st: st('working') }), 'interrupted', 'interrupted'],
-    [c({ ev: ev('killed'), st: st('done') }), 'stopped-by-hand', 'stopped by hand'],
+    [c({ ev: started, st: st('working') }), 'interrupted', 'interrupted'],
+    [c({ ev: killed, st: st('done') }), 'stopped-by-hand', 'stopped by hand'],
     [c({ st: st('stopped') }), 'stopped-by-hand', 'stopped by hand'],
-    [c({ ev: ev('retired', { cause: 'empty-idle' }), st: st('done') }), 'asleep-other', 'retired (empty-idle, done)'],
-    [c({ ev: ev('retired', { cause: 'settled' }), st: st('failed') }), 'asleep-other', 'retired (settled, failed)'],
-    [c({ ev: ev('ended', { reason: 'done' }), st: st('done') }), 'asleep-other', 'ended (done)'],
+    [c({ ev: retired('empty-idle'), st: st('done') }), 'asleep-other', 'retired (empty-idle, done)'],
+    [c({ ev: retired('settled'), st: st('failed') }), 'asleep-other', 'retired (settled, failed)'],
+    [c({ ev: ended('done'), st: st('done') }), 'asleep-other', 'ended (done)'],
     [c({ st: st('done') }), 'asleep-other', 'no record'],
   ];
   for (const [got, cls, claim] of rows) assert.deepStrictEqual([got.class, got.claim], [cls, claim]);
-  assert.strictEqual(c({ ev: ev('killed-by-shutdown', { cause: 'signal' }) }).cause, 'supervisor shutdown (signal)');
-  assert.strictEqual(c({ ev: ev('retired', { cause: 'settled' }), st: st('done') }).since, day('12:00'));
+  assert.strictEqual(c({ ev: shutdown('signal') }).cause, 'supervisor shutdown (signal)');
+  assert.strictEqual(c({ ev: retired('settled'), st: st('done') }).since, day('12:00'));
   assert.strictEqual(c({ st: st('stopped') }).since, day('11:00'));
-  assert.strictEqual(host.classify({ kind: 'interactive' }, {}), null);
+  assert.strictEqual(host.classify({ kind: 'interactive', running: false }, {}), null);
 });
 
 test('classes: a mark holds until the session is woken or starts again, and an old reap gives way to newer events', () => {
-  const bg = { kind: 'background', running: false };
-  const retired = { event: 'retired', cause: 'settled', at: day('12:00') };
+  const bg = { kind: 'background' as const, running: false };
+  const retired: SessionEvent = { event: 'retired', cause: 'settled', idle: '60m', at: day('12:00') };
   const st = host.jobIn({ state: 'done' });
-  const marked = (m) => host.markIn(m, 'default', 'aaaa0001');
+  const marked = (m: unknown) => host.markIn(m, 'default', 'aaaa0001');
   assert.strictEqual(
     host.classify(bg, { ev: retired, st, mark: marked({ mark: 'parked', at: day('11:00'), wokenAt: day('11:30') }) })
       .class,
@@ -337,11 +370,14 @@ test('classes: a mark holds until the session is woken or starts again, and an o
  * One host with a background session in every class: the supervisor log, job states and
  * marks as they would be at NOW. Names are the class in short.
  */
-function sleepers(t, { exec: wrap } = {}) {
+function sleepers(t: TestContext, { exec: wrap }: { exec?: (inner: Exec) => Exec } = {}) {
   const home = tmpHome(t);
   dirs(home, ['.claude']);
   const base = path.join(home, '.claude');
-  const sessions = {
+  const sessions: Record<
+    string,
+    { name: string; state: string; pid?: number; needs?: string; reapedMidWorkAt?: string }
+  > = {
     aa000001: { name: 'running', state: 'working', pid: 11 },
     bb000001: { name: 'finished', state: 'done' },
     cc000001: { name: 'waiting', state: 'done' },
@@ -418,7 +454,7 @@ function sleepers(t, { exec: wrap } = {}) {
 
 test('ls on a host: each background session carries its class, and a sleeping one its saved link', (t) => {
   const { hostDeps: d, calls } = sleepers(t);
-  const by = Object.fromEntries(host.list(host.context(d)).sessions.map((s) => [s.name, s]));
+  const by = Object.fromEntries(host.list(host.context(d)).sessions.map((s) => [String(s.name), s] as const));
   // without --all Claude Code leaves out a sleeping session whose state is done
   assert.deepStrictEqual(
     calls.filter((c) => c.args[0] === 'agents').map((c) => c.args),
@@ -439,8 +475,8 @@ test('ls on a host: each background session carries its class, and a sleeping on
   });
   assert.strictEqual(by.finished.link, 'https://claude.ai/code/session_01bb000001');
   assert.strictEqual(by.running.sleep, null);
-  assert.strictEqual(by.parked.sleep.mark.handoff, '/notes/2026-11-30-handoff-parked.md');
-  assert.strictEqual(by.interrupted.sleep.cause, 'supervisor shutdown (shutdown_op)');
+  assert.strictEqual(by.parked.sleep?.mark?.handoff, '/notes/2026-11-30-handoff-parked.md');
+  assert.strictEqual(by.interrupted.sleep?.cause, 'supervisor shutdown (shutdown_op)');
 });
 
 test('a background session whose conversation a live process holds is not asleep', (t) => {
@@ -448,22 +484,23 @@ test('a background session whose conversation a live process holds is not asleep
   write(path.join(base, 'sessions/12.json'), { pid: 12, kind: 'interactive', sessionId: 'cc000001-full' });
   d.isLive = (pid) => pid === 11 || pid === 12;
   const s = host.list(host.context(d)).sessions.find((x) => x.name === 'waiting');
+  assert.ok(s);
   assert.deepStrictEqual([s.class, s.running, s.heldElsewhere, s.sleep], ['running', false, true, null]);
   assert.strictEqual(view.statusText(s), 'open elsewhere (same conversation)');
   assert.strictEqual(view.arrange([{ ...s, host: 'laptop' }]).unfinished, 0);
 });
 
-const names = (stdout) =>
+const names = (stdout: string) =>
   stdout
     .split('\n')
     .slice(1)
-    .filter((l) => /^laptop /.test(l))
+    .filter((l) => l.startsWith('laptop '))
     .map((l) => l.split(/\s{2,}/)[1]);
 
 test('ls: possibly unfinished first, most recently asleep first, with how long and their claim; done hidden unless --all', async (t) => {
   const { hostDeps: d } = sleepers(t);
   const r = await cli(['ls'], { now: () => NOW, here: 'laptop', hostDeps: d, ssh: stubSsh().ssh });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.deepStrictEqual(names(r.stdout), [
     'interrupted',
     'finished',
@@ -567,7 +604,7 @@ test('ls --unfinished --json: only those, exit 0 with hosts down', async (t) => 
     now: () => NOW,
   });
   assert.strictEqual(r.code, 0);
-  const j = JSON.parse(r.stdout);
+  const j: ListAnswer = JSON.parse(r.stdout);
   assert.deepStrictEqual([j.at, j.here], [new Date(NOW).toISOString(), 'laptop']);
   assert.deepStrictEqual(
     j.hosts.map((h) => [h.host, h.reachable]),
@@ -588,13 +625,13 @@ test('ls --unfinished --json: only those, exit 0 with hosts down', async (t) => 
     needs: null,
     mark: null,
   });
-  assert.strictEqual(j.sessions.find((s) => s.name === 'blocked').needs, 'Which database?');
+  assert.strictEqual(j.sessions.find((s) => s.name === 'blocked')?.needs, 'Which database?');
 });
 
 test('ls: a host that answers with an error is reachable but says so', async (t) => {
   const { hostDeps: d } = sleepers(t);
   const remote = stubSsh({ devbox: () => ({ ok: false, error: 'claude agents --json failed', code: 'failed' }) });
-  const j = JSON.parse(
+  const j: ListAnswer = JSON.parse(
     (await cli(['ls', '--unfinished', '--json'], { here: 'laptop', hostDeps: d, ssh: remote.ssh })).stdout,
   );
   assert.deepStrictEqual(
@@ -614,7 +651,7 @@ test('ls: a host that answers with an error is reachable but says so', async (t)
 // --- marks: park and done -----------------------------------------------------------------
 
 /** One running background session here, with what each claude call and detached spawn did. */
-function oneRunning(t) {
+function oneRunning(t: TestContext) {
   const home = tmpHome(t);
   dirs(home, ['.claude', 'notes']);
   const base = path.join(home, '.claude');
@@ -660,8 +697,8 @@ function oneRunning(t) {
     { pid: 22, kind: 'interactive', cwd: home, sessionId: 'tty00001-full', name: 'in-a-terminal', status: 'idle' },
   ];
   const fx = fakeExec({ home, agents: { [base]: agents } });
-  const marksAtStop = [];
-  const exec = (bin, args, opts) => {
+  const marksAtStop: boolean[] = [];
+  const exec: Exec = (bin, args, opts) => {
     if (args[0] === 'stop') marksAtStop.push(fs.existsSync(path.join(home, 'state/marks/default', `${args[1]}.json`)));
     // A new session registers its Remote Control id, which start waits for.
     if (args[0] === '--bg')
@@ -674,7 +711,7 @@ function oneRunning(t) {
       });
     return fx.exec(bin, args, opts);
   };
-  const spawned = [];
+  const spawned: { bin: string; args: readonly string[]; opts: RunOptions | undefined }[] = [];
   const d = hostDeps(home, { exec, live: [21, 22], now: () => NOW });
   d.spawnDetached = (bin, args, opts) => spawned.push({ bin, args, opts });
   const handoff = path.join(home, 'notes/2026-11-30-handoff-webapp-payments.md');
@@ -682,7 +719,7 @@ function oneRunning(t) {
   return { home, base, hostDeps: d, calls: fx.calls, spawned, marksAtStop, handoff };
 }
 
-const readMark = (home, id) =>
+const readMark = (home: string, id: string) =>
   JSON.parse(fs.readFileSync(path.join(home, 'state/marks/default', `${id}.json`), 'utf8'));
 
 test('park from outside: the mark is written first, then the session is stopped on its root', async (t) => {
@@ -692,7 +729,7 @@ test('park from outside: the mark is written first, then the session is stopped 
     hostDeps: d,
     ssh: stubSsh().ssh,
   });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.deepStrictEqual(
     calls.filter((c) => c.args[0] === 'stop').map((c) => [c.args[1], c.root, c.configDirSet]),
     [['5e1f0001', path.join(home, '.claude'), false]],
@@ -717,14 +754,15 @@ test('park --self: the session is found by CLAUDE_CODE_SESSION_ID and stopped la
     ssh: stubSsh().ssh,
     env: { CLAUDE_CODE_SESSION_ID: '5e1f0001-full' },
   });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.ok(!calls.some((c) => c.args[0] === 'stop'));
   assert.strictEqual(spawned.length, 1);
   const s = spawned[0];
   assert.strictEqual(s.bin, process.execPath);
-  assert.strictEqual(s.args[0], path.join(import.meta.dirname, '..', 'src', 'host', 'main.ts'));
+  assert.strictEqual(s.args[0], partOf('remote.cjs'));
   const job = JSON.parse(Buffer.from(s.args[1], 'base64').toString('utf8'));
   assert.deepStrictEqual(job, { op: 'stopWhenIdle', query: '5e1f0001', account: 'default', since: NOW });
+  assert.ok(s.opts?.env);
   assert.ok(!('CLAUDE_CONFIG_DIR' in s.opts.env));
   assert.strictEqual(readMark(home, '5e1f0001').handoff, handoff);
   assert.match(r.stdout, /handoff\s+.*handoff-webapp-payments\.md/);
@@ -743,7 +781,7 @@ test('park naming the caller itself is a self-park too; done --self works the sa
     ssh: stubSsh().ssh,
     env,
   });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.strictEqual(spawned.length, 2);
   assert.ok(!calls.some((c) => c.args[0] === 'stop'));
   assert.deepStrictEqual([readMark(home, '5e1f0001').mark, readMark(home, '5e1f0001').note], ['done', 'shipped']);
@@ -755,9 +793,11 @@ test('park and done refusals: --self outside a session, an interactive session, 
   const deps = { here: 'laptop', hostDeps: d, ssh: stubSsh().ssh };
   let r = await cli(['park', '--self'], deps);
   assert.strictEqual(r.code, 4);
+  assert.ok(r.error);
   assert.match(r.error.message, /CLAUDE_CODE_SESSION_ID/);
   r = await cli(['park', 'in-a-terminal'], deps);
   assert.strictEqual(r.code, 4);
+  assert.ok(r.error);
   assert.match(r.error.message, /not a background session/);
   r = await cli(['park', '5e1f0001', '--handoff', '/no/such/handoff.md'], deps);
   assert.strictEqual(r.code, 5);
@@ -772,7 +812,7 @@ test('park and done refusals: --self outside a session, an interactive session, 
 test('park of a session already asleep only marks it', async (t) => {
   const { home, hostDeps: d, calls } = oneRunning(t);
   const r = await cli(['park', 'sleepy'], { here: 'laptop', hostDeps: d, ssh: stubSsh().ssh });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.ok(!calls.some((c) => c.args[0] === 'stop'));
   assert.strictEqual(readMark(home, '5ee90001').mark, 'parked');
   assert.match(r.stdout, /stop\s+it was already asleep/);
@@ -786,7 +826,7 @@ test('park --self --dry-run names the session and a place for the handoff, and d
     ssh: stubSsh().ssh,
     env: { CLAUDE_CODE_SESSION_ID: '5e1f0001-full' },
   });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.match(r.stdout, /Webapp Payments \(5e1f0001\) on laptop, default account, this session/);
   assert.ok(r.stdout.includes(`handoff  ${path.join(home, 'state', 'handoffs', '2026-11-30-webapp-payments.md')}`));
   assert.ok(!fs.existsSync(path.join(home, 'state/marks')));
@@ -833,7 +873,7 @@ test('the detached stop: an idle status from before the request does not count; 
     status: 'idle',
     statusUpdatedAt: NOW - 5000,
   });
-  const h = host.context(d);
+  const h: Open<Host> = host.context(d);
   const r = host.stopWhenIdle(h, { query: '5e1f0001', account: 'default', since: NOW, maxMs: 20000 });
   assert.deepStrictEqual([r.stopped, r.why], [true, 'it was still busy at the longest wait']);
   assert.strictEqual(clock, NOW + 20000);
@@ -859,11 +899,12 @@ test('the detached stop: an idle status from before the request does not count; 
 // --- waking -------------------------------------------------------------------------------
 
 /** oneRunning, with `claude respawn` bringing the sleeping session back under a live pid with its link. */
-function respawnable(t) {
+function respawnable(t: TestContext) {
   const f = oneRunning(t);
-  const live = new Set([21, 22]);
+  const live = new Set<number | null>([21, 22]);
   f.hostDeps.isLive = (pid) => live.has(pid);
   const inner = f.hostDeps.exec;
+  assert.ok(inner);
   f.hostDeps.exec = (bin, args, opts) => {
     if (args[0] === 'respawn') {
       write(path.join(f.base, 'sessions/31.json'), {
@@ -889,7 +930,7 @@ test('wake: respawns a sleeping session on its root, prints its link (the same o
     handoff: '/x/handoff.md',
   });
   const r = await cli(['wake', 'sleepy'], { here: 'laptop', hostDeps: d, ssh: stubSsh().ssh });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.deepStrictEqual(
     calls.filter((c) => c.args[0] === 'respawn').map((c) => [c.args[1], c.configDirSet]),
     [['5ee90001', false]],
@@ -912,8 +953,9 @@ test('wake: a job that keeps no name says how to name it again, with the name th
     savedAt: NOW - 1000,
     roots: { [base]: [{ id: '5ee90002', sessionId: '5ee90002-full', name: 'moved-to-bg' }] },
   });
-  const agents = JSON.parse(d.exec('claude', ['agents'], {}).stdout);
   const inner = d.exec;
+  assert.ok(inner);
+  const agents = JSON.parse(inner('claude', ['agents'], {}).stdout);
   d.exec = (bin, args, opts) =>
     args[0] === 'agents'
       ? {
@@ -926,7 +968,7 @@ test('wake: a job that keeps no name says how to name it again, with the name th
         }
       : inner(bin, args, opts);
   const r = await cli(['wake', '5ee90002'], { here: 'laptop', hostDeps: d, ssh: stubSsh().ssh });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.match(
     r.stdout,
     /note\s+its background job keeps no name, so a restart shows it as 5ee90002, not moved-to-bg; to fix that: agents open 5ee90002, then \/rename moved-to-bg/,
@@ -938,7 +980,7 @@ test('wake: a job that keeps no name says how to name it again, with the name th
 test('wake leaves a running session alone', async (t) => {
   const { hostDeps: d, calls } = respawnable(t);
   const r = await cli(['wake', '5e1f0001'], { here: 'laptop', hostDeps: d, ssh: stubSsh().ssh });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.ok(!calls.some((c) => c.args[0] === 'respawn'));
   assert.match(r.stdout, /^running\s+Webapp Payments \(5e1f0001\).*already running/);
 });
@@ -946,7 +988,7 @@ test('wake leaves a running session alone', async (t) => {
 test('open on a parked sleeping session ends its mark, then attaches by id', async (t) => {
   const { home, hostDeps: d } = oneRunning(t);
   write(path.join(home, 'state/marks/default/5ee90001.json'), { mark: 'parked', at: day('12:00'), id: '5ee90001' });
-  const spawns = [];
+  const spawns: [string, readonly string[]][] = [];
   const r = await cli(['open', 'sleepy'], {
     here: 'laptop',
     hostDeps: d,
@@ -957,7 +999,7 @@ test('open on a parked sleeping session ends its mark, then attaches by id', asy
       return 0;
     },
   });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   const [argv0, ...args] = localArgv(null, 'claude', 'attach', '5ee90001');
   assert.deepStrictEqual(spawns, [[argv0, args]]);
   assert.strictEqual(readMark(home, '5ee90001').wokenAt, new Date(NOW).toISOString());
@@ -979,8 +1021,9 @@ test("new --from: a fresh session in the parked one's folder and account, its pr
     ssh: stubSsh().ssh,
     cwd: '/tmp',
   });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   const bg = calls.find((c) => c.args[0] === '--bg');
+  assert.ok(bg);
   assert.strictEqual(bg.cwd, path.join(home, 'code', 'webapp'));
   assert.strictEqual(bg.configDirSet, false);
   assert.deepStrictEqual(bg.args.slice(0, 4), ['--bg', '--name', 'sleepy-2', '--']);
@@ -997,6 +1040,7 @@ test("new --from: a fresh session in the parked one's folder and account, its pr
   });
   assert.strictEqual(withWords.code, 0);
   const last = calls.filter((c) => c.args[0] === '--bg').pop();
+  assert.ok(last);
   assert.strictEqual(
     last.args[last.args.length - 1],
     'Finish the tests\n\nThe handoff from the earlier session sleepy (5ee90001) is at /notes/2026-11-30-handoff-sleepy.md; read it first.',
@@ -1010,10 +1054,12 @@ test('new --from refuses a session with no handoff unless a prompt is given, and
   const deps = { here: 'laptop', hostDeps: d, ssh: stubSsh().ssh, cwd: '/tmp' };
   let r = await cli(['new', '--from', 'sleepy'], deps);
   assert.strictEqual(r.code, 4);
+  assert.ok(r.error);
   assert.match(r.error.message, /has no handoff/);
   r = await cli(['new', 'Look at the failing test', '--from', 'sleepy'], deps);
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   const bg = calls.filter((c) => c.args[0] === '--bg').pop();
+  assert.ok(bg);
   assert.strictEqual(bg.args[bg.args.length - 1], 'Look at the failing test');
   r = await cli(['new', '--from', 'sleepy', '--path', '/tmp'], deps);
   assert.strictEqual(r.code, 2);

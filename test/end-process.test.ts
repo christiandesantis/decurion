@@ -9,8 +9,12 @@ import { endProcess } from '../ci/end-process.ts';
 const ROOT = path.join(import.meta.dirname, '..');
 
 test('only the number of one other process is ended', () => {
-  const ended = [];
-  const end = (pid) => endProcess(pid, (...args) => ended.push(args));
+  const ended: unknown[][] = [];
+  const end = (pid: unknown) =>
+    endProcess(pid, (...args) => {
+      ended.push(args);
+      return true;
+    });
   for (const pid of [0, -1, 1, -1234567, 1.5, NaN, Infinity, 2 ** 60, '1234567', null, undefined, process.pid])
     assert.throws(() => end(pid), TypeError, String(pid));
   assert.deepStrictEqual(ended, []);
@@ -30,9 +34,9 @@ test('only the number of one other process is ended', () => {
 
 test('a process is ended nowhere else, and never by a program for it', () => {
   // memory-limit.mjs ends the groups it started, and only on a runner that is thrown away.
-  const MAY = { 'ci/end-process.ts': 1, 'ci/memory-limit.mjs': 1 };
+  const MAY: Record<string, number> = { 'ci/end-process.ts': 1, 'ci/memory-limit.mjs': 1 };
   const files = fs
-    .readdirSync(ROOT, { recursive: true })
+    .readdirSync(ROOT, { recursive: true, encoding: 'utf8' })
     .map((f) => f.split(path.sep).join('/'))
     .filter(
       (f) =>

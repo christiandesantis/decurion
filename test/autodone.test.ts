@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { TestContext } from 'node:test';
 import * as host from './parts.ts';
 import * as view from '../src/output/text.ts';
 import { tmpHome, write, dirs, fakeExec, hostDeps, cli } from './helpers.ts';
@@ -9,20 +10,23 @@ import { tmpHome, write, dirs, fakeExec, hostDeps, cli } from './helpers.ts';
 const AFTER = Date.parse('2027-01-05T12:00:00.000Z');
 
 const L = {
-  claimed: (ts, id) => `[${ts}] [bg] bg claimed-spare ${id} (shell)`,
-  retire: (ts, id, cause) => `[${ts}] [bg] bg retire ${id}: ${cause}, idle 60m`,
-  settled: (ts, id, reason) => `[${ts}] [bg] bg settled ${id} (${reason})`,
+  claimed: (ts: string, id: string) => `[${ts}] [bg] bg claimed-spare ${id} (shell)`,
+  retire: (ts: string, id: string, cause: string) => `[${ts}] [bg] bg retire ${id}: ${cause}, idle 60m`,
+  settled: (ts: string, id: string, reason: string) => `[${ts}] [bg] bg settled ${id} (${reason})`,
 };
 
 /**
  * One host with a background session in each case the rule must tell apart, on a clock the
  * test sets. Names say what the rule should do with each.
  */
-function fixture(t, { now = AFTER, autoDoneAfterDays = 30 } = {}) {
+function fixture(
+  t: TestContext,
+  { now = AFTER, autoDoneAfterDays = 30 }: { now?: number; autoDoneAfterDays?: number | null } = {},
+) {
   const home = tmpHome(t);
   dirs(home, ['.claude']);
   const base = path.join(home, '.claude');
-  const jobs = {
+  const jobs: Record<string, { name: string; state: string; noUpdated?: boolean }> = {
     a1000001: { name: 'running', state: 'working' },
     b1000001: { name: 'finished-old', state: 'done' },
     c1000001: { name: 'waiting-recent', state: 'done' },
@@ -86,7 +90,7 @@ function fixture(t, { now = AFTER, autoDoneAfterDays = 30 } = {}) {
   // a1 runs as a background worker; a2's conversation is open in a terminal.
   write(path.join(base, 'sessions/11.json'), { pid: 11, kind: 'bg', jobId: 'a1000001', sessionId: 'a1000001-full' });
   write(path.join(base, 'sessions/12.json'), { pid: 12, kind: 'interactive', sessionId: 'a2000001-full' });
-  const agents = Object.entries(jobs).map(([id, j]) => ({
+  const agents: object[] = Object.entries(jobs).map(([id, j]) => ({
     ...(id === 'a1000001' ? { pid: 11, status: 'busy' } : {}),
     id,
     kind: 'background',
@@ -108,8 +112,8 @@ function fixture(t, { now = AFTER, autoDoneAfterDays = 30 } = {}) {
   return { home, base, marks, hostDeps: d, calls: fx.calls };
 }
 
-const markFiles = (marks) => fs.readdirSync(marks).sort();
-const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+const markFiles = (marks: string) => fs.readdirSync(marks).sort();
+const readJson = (f: string) => JSON.parse(fs.readFileSync(f, 'utf8'));
 
 // --- the snapshot -------------------------------------------------------------------------
 
@@ -189,10 +193,10 @@ test('an auto mark shows as done (auto) and is hidden; waking the session ends i
   assert.strictEqual(view.statusText(by['finished-old'], now), 'done (auto) 0m ago');
   const ls = await cli(['ls', '--all'], { here: 'laptop', hostDeps: d, now: () => now });
   assert.match(ls.stdout, /finished-old\s+b1000001\s+done \(auto\) 0m ago/);
-  host.handle({ op: 'markWoken', account: 'default', id: 'b1000001' }, d);
+  await host.handle({ op: 'markWoken', account: 'default', id: 'b1000001' }, d);
   now += 60000;
   const woken = host.list(host.context(d)).sessions.find((s) => s.name === 'finished-old');
-  assert.strictEqual(woken.class, 'asleep-says-finished');
+  assert.strictEqual(woken?.class, 'asleep-says-finished');
   // asleep counts from the waking, so the next snapshot leaves it alone
   assert.deepStrictEqual(host.snapshotAll(host.context(d)).autoDone.marked, []);
 });

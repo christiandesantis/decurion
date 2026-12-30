@@ -10,7 +10,7 @@ const NEEDLES = ['<cross-session-message(?: from=', 'msgV'];
  * The installed Claude Code binary: the first `claude` on PATH that resolves to a native
  * executable rather than a wrapper script, or null.
  */
-function programary() {
+function programary(): string | null {
   for (const dir of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
     let real;
     try {
@@ -34,8 +34,8 @@ function programary() {
 }
 
 /** Which of the strings a file holds, read in chunks that overlap by the longest string. */
-function holds(file, needles) {
-  const found = new Set();
+function holds(file: string, needles: readonly string[]) {
+  const found = new Set<string>();
   const overlap = Math.max(...needles.map((n) => n.length));
   const fd = fs.openSync(file, 'r');
   const buf = Buffer.alloc(8 * 1024 * 1024);
@@ -61,6 +61,7 @@ test(
   'the installed Claude Code still parses the message format agents send writes',
   { skip: bin ? false : 'no native claude binary on PATH, so the format cannot be checked here' },
   () => {
+    assert.ok(bin);
     assert.deepStrictEqual(
       holds(bin, NEEDLES),
       NEEDLES,

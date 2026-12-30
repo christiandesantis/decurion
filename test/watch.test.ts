@@ -2,19 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert';
 import path from 'node:path';
 import { watch } from '../src/output/watch.ts';
+import type { AccountError, Row } from '../src/host/protocol.ts';
+import type { Reply } from '../src/reach/index.ts';
+import type { JobFields } from '../src/harness/types.ts';
 import { row, tmpHome, dirs, fakeExec, hostDeps, cli } from './helpers.ts';
 
-const s = (id: string, over = {}) => row({ id, sessionId: `${id}-full`, name: id, ...over });
-const ok = (sessions, errors = []) => ({ ok: true, result: { home: null, roots: [], sessions, errors } });
-const down = { ok: false, error: 'timed out', code: 'unreachable' };
+const s = (id: string | null, over: Partial<Row> = {}) => row({ id, sessionId: `${id}-full`, name: id, ...over });
+const ok = (sessions: Row[], errors: AccountError[] = []): Reply<'list'> => ({
+  ok: true,
+  result: { home: null, roots: [], sessions, errors },
+});
+const down: Reply<'list'> = { ok: false, error: 'timed out', code: 'unreachable' };
 
 /** Run the watcher over a list of answers per host, one per round, and give the events it printed. */
-async function follow(rounds, opts = {}) {
+async function follow(rounds: Record<string, Reply<'list'>[]>, opts: { seconds?: number } = {}) {
   const names = Object.keys(rounds);
-  const lines = [];
+  const lines: string[] = [];
   const left = Object.fromEntries(names.map((n) => [n, [...rounds[n]]]));
-  const waits = [];
-  let current = null;
+  const waits: number[] = [];
+  let current = '';
   await watch({
     here: names[0],
     names,
@@ -23,7 +29,9 @@ async function follow(rounds, opts = {}) {
     ...opts,
     list: async (name) => {
       current = name;
-      return left[name].shift();
+      const reply = left[name].shift();
+      assert.ok(reply);
+      return { host: name, away: false, ...reply };
     },
     wait: async (ms) => {
       waits.push(ms);
@@ -49,14 +57,25 @@ async function follow(rounds, opts = {}) {
   };
 }
 
+const written = (updatedAt: string): JobFields => ({
+  state: 'working',
+  tempo: null,
+  detail: null,
+  needs: null,
+  suggestedReply: null,
+  intent: null,
+  updatedAt,
+  result: null,
+});
+
 test('every session first, then ready, then only what changed', async () => {
   const { events, raw, waits } = await follow({
     laptop: [
       ok([s('a'), s('b')]),
       ok([s('a'), s('b')]),
       ok([s('a', { status: 'busy', state: 'working' }), s('b')]),
-      ok([s('a', { status: 'busy', state: 'working', job: { state: 'working', updatedAt: 'later' } }), s('c')]),
-      ok([s('a', { status: 'busy', state: 'working', job: { state: 'working', updatedAt: 'later still' } }), s('c')]),
+      ok([s('a', { status: 'busy', state: 'working', job: written('later') }), s('c')]),
+      ok([s('a', { status: 'busy', state: 'working', job: written('later still') }), s('c')]),
     ],
   });
   assert.deepStrictEqual(events, [
@@ -73,7 +92,7 @@ test('every session first, then ready, then only what changed', async () => {
 });
 
 test('one conversation open in two terminals is two sessions to follow', async () => {
-  const open = (pid, key) =>
+  const open = (pid: number, key: Row['key']) =>
     s(null, { sessionId: 'one', name: `pid ${pid}`, kind: 'interactive', pid, key, class: null });
   const { events } = await follow({
     laptop: [ok([open(1, 'default/one'), open(2, 'default/one+2')]), ok([open(1, 'default/one')])],
@@ -130,7 +149,7 @@ test('agents watch checks Claude Code once and lists again each round', async (t
     hostDeps: hostDeps(home, { exec: fx.exec }),
     wait: async () => ++rounds < 3,
   });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.deepStrictEqual(
     r.stdout
       .trim()

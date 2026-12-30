@@ -1,11 +1,15 @@
 import fs from 'node:fs';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert';
 import path from 'node:path';
 import { parse } from '../src/cli/args.ts';
 import { HELP } from '../src/cli/help.ts';
 import { bundle, sshProgram } from './parts.ts';
 import { commandLine, quote, configPath } from './parts.ts';
+import type { Spawn } from '../src/cli/deps.ts';
+import type { RootRef } from '../src/harness/types.ts';
+import type { Row } from '../src/host/protocol.ts';
+import type { Session } from '../src/output/schema.ts';
 import {
   row,
   WINDOWS,
@@ -20,12 +24,17 @@ import {
   hostDeps,
   cli,
   stubSsh,
+  type Arrived,
+  type Fake,
 } from './helpers.ts';
 
 const REMOTE_CLAUDE = '/home/sam/.local/bin/claude';
 
 /** This machine with one running background session, and the other hosts in its config unless told otherwise. */
-function localHost(t, { hosts = HOSTS, ...fake } = {}) {
+function localHost(
+  t: TestContext,
+  { hosts = HOSTS, ...fake }: { hosts?: readonly object[] } & Omit<Fake, 'home'> = {},
+) {
   const home = tmpHome(t);
   dirs(home, ['.claude']);
   const base = path.join(home, '.claude');
@@ -57,12 +66,12 @@ function localHost(t, { hosts = HOSTS, ...fake } = {}) {
   return { home, hostDeps: hostDeps(home, { exec: fx.exec, live: [11], config: { hosts } }), calls: fx.calls };
 }
 
-const usual = { account: 'default', dir: '/home/sam/.claude', plain: true };
-const work = { account: 'work', dir: '/home/sam/.claude-work', plain: false };
+const usual: RootRef = { account: 'default', dir: '/home/sam/.claude', plain: true };
+const work: RootRef = { account: 'work', dir: '/home/sam/.claude-work', plain: false };
 const listed =
-  (sessions, roots = [usual]) =>
+  (sessions: Row[], roots = [usual]) =>
   () => ({ ok: true, result: { home: '/home/sam', program: REMOTE_CLAUDE, roots, errors: [], sessions } });
-const found = (by, session, root = usual) => ({
+const found = (by: 'name' | 'part' | null, session: Row | null, root = usual) => ({
   ok: true,
   result: { by, matches: session ? [{ session, root }] : [], program: REMOTE_CLAUDE, home: '/home/sam' },
 });
@@ -70,14 +79,12 @@ const none = () => found(null, null);
 
 /** A spawn that records what would have run. */
 function spawner() {
-  const spawned = [];
-  return {
-    spawned,
-    spawn: (bin, args, opts = {}) => {
-      spawned.push({ argv: [bin, ...args], cwd: opts.cwd });
-      return 0;
-    },
+  const spawned: { argv: string[]; cwd: string | undefined }[] = [];
+  const spawn: Spawn = (bin, args, opts = {}) => {
+    spawned.push({ argv: [bin, ...args], cwd: opts.cwd });
+    return 0;
   };
+  return { spawned, spawn };
 }
 
 // --- arguments, help, hosts ---------------------------------------------------------------
@@ -102,8 +109,9 @@ test('help and version answer even with a broken config, and an unknown command 
     assert.strictEqual((await cli(argv, deps)).stdout, `${HELP}\n`);
   assert.match((await cli(['version'], deps)).stdout, /^\d+\.\d+\.\d+\n$/);
   const broken = await cli(['ls'], deps);
+  assert.ok(broken.error);
   assert.deepStrictEqual(
-    [broken.error.code, /config\.json is not valid JSON/.test(broken.error.message)],
+    [broken.error.code, broken.error.message.includes('config.json is not valid JSON')],
     ['config', true],
   );
   const r = await cli(['toString'], { hostDeps: hostDeps(tmpHome(t)) });
@@ -122,7 +130,7 @@ test('ls with no config: one machine, one account, no ssh, and no columns for ei
   const local = localHost(t, { hosts: [] });
   const { ssh, calls } = stubSsh();
   const r = await cli(['ls'], { here: 'laptop', ssh, hostDeps: local.hostDeps });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.match(
     r.stdout,
     /^NAME\s+ID\s+STATUS\s+KIND\s+FOLDER\nhere-one\s+aaa00001\s+idle, done\s+background\s+~\/x\n$/,
@@ -134,7 +142,7 @@ test('ls: every host at the same time over ssh, this one in-process, an unreacha
   const local = localHost(t);
   let running = 0;
   let most = 0;
-  const slow = (sessions, roots) => async () => {
+  const slow = (sessions: Row[], roots?: RootRef[]) => async () => {
     most = Math.max(most, ++running);
     await new Promise((r) => {
       setTimeout(r, 50);
@@ -160,7 +168,7 @@ test('ls: every host at the same time over ssh, this one in-process, an unreacha
     ]),
   });
   const r = await cli(['ls'], { here: 'laptop', ssh, hostDeps: local.hostDeps });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.strictEqual(most, 2, 'the two slow hosts ran at the same time');
   assert.deepStrictEqual(calls.map((c) => c.alias).sort(), ['devbox', 'devbox-two', 'hub']);
   assert.ok(calls.every((c) => c.input === bundle()));
@@ -186,7 +194,7 @@ test('ls --host and a host letter ask that host alone, --account keeps one accou
     (await cli(['ls', '-r', '--account', 'work', '--json'], { here: 'laptop', ssh, hostDeps: local.hostDeps })).stdout,
   );
   assert.deepStrictEqual(
-    mine.sessions.map((s) => s.name),
+    mine.sessions.map((s: Session) => s.name),
     ['other'],
   );
 });
@@ -196,14 +204,16 @@ test('ls --host and a host letter ask that host alone, --account keeps one accou
 test('Claude Code missing or too old: a clear error and exit 6, and a list elsewhere still works', async (t) => {
   const missing = localHost(t, { hosts: [], version: null });
   let r = await cli(['ls'], { here: 'laptop', hostDeps: missing.hostDeps });
-  assert.deepStrictEqual([r.code, r.error.code], [6, 'claude-missing']);
+  assert.deepStrictEqual([r.code, r.error?.code], [6, 'claude-missing']);
+  assert.ok(r.error);
   assert.match(
     r.error.message,
     /^Claude Code is not installed on this host, or not on PATH.*code\.claude\.com\/docs\/en\/setup/,
   );
   const old = localHost(t, { version: '2.1.298 (Claude Code)' });
   r = await cli(['summary', 'x', '--host', 'laptop'], { here: 'laptop', hostDeps: old.hostDeps });
-  assert.deepStrictEqual([r.code, r.error.code], [6, 'claude-old']);
+  assert.deepStrictEqual([r.code, r.error?.code], [6, 'claude-old']);
+  assert.ok(r.error);
   assert.match(
     r.error.message,
     /^Claude Code 2\.1\.298 is too old: agents needs 2\.1\.299 or later\. Update it with: claude update$/,
@@ -223,6 +233,7 @@ test('a name on two hosts is refused with the matches and how to pick', async (t
   });
   const r = await cli(['peek', 'dup'], { here: 'laptop', ssh, hostDeps: local.hostDeps });
   assert.strictEqual(r.code, 2);
+  assert.ok(r.error);
   assert.match(
     r.error.message,
     /"dup" matches 2 sessions; pick one with --host or --account, or give the id \(not reachable: hub\):/,
@@ -254,11 +265,11 @@ test('no session of that name, or a named host that is down: exit 5 and 3', asyn
   const deps = { here: 'laptop', ssh: stubSsh({ devbox: none }).ssh, hostDeps: local.hostDeps };
   let r = await cli(['peek', 'nope'], deps);
   assert.deepStrictEqual(
-    [r.code, r.error.message],
+    [r.code, r.error?.message],
     [5, 'no session "nope" on laptop, devbox (not reachable: hub, devbox-two)'],
   );
   r = await cli(['peek', 'nope', '--host', 'hub'], deps);
-  assert.deepStrictEqual([r.code, r.error.code], [3, 'unreachable']);
+  assert.deepStrictEqual([r.code, r.error?.code], [3, 'unreachable']);
 });
 
 // --- new and trust ------------------------------------------------------------------------
@@ -291,7 +302,7 @@ test("new on another host: the request, without the caller's folder, and how to 
     ['new', '--project', 'webapp', '--name', 'job', '--remote-control', '--host', 'devbox-two', '--', 'do the thing'],
     { here: 'laptop', ssh, hostDeps: local.hostDeps, cwd: '/somewhere' },
   );
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.deepStrictEqual(calls[0].req, {
     op: 'start',
     project: 'webapp',
@@ -307,17 +318,18 @@ test("new on another host: the request, without the caller's folder, and how to 
 
 test('new: the prompt is the bare words or everything after --, never both; a refusal keeps its code', async (t) => {
   const local = localHost(t);
-  const seen = [];
+  const seen: Arrived[] = [];
   const { ssh } = stubSsh({
     devbox: (req) => {
       seen.push(req);
       return { ok: false, error: 'refused: /x is not trusted', code: 'untrusted' };
     },
   });
-  const run = (...argv) => cli(['new', ...argv, '--host', 'devbox'], { here: 'laptop', ssh, hostDeps: local.hostDeps });
+  const run = (...argv: string[]) =>
+    cli(['new', ...argv, '--host', 'devbox'], { here: 'laptop', ssh, hostDeps: local.hostDeps });
   const r = await run('reply', 'OK');
   assert.deepStrictEqual(
-    [seen.pop().prompt, r.code, r.error.code, r.error.message],
+    [seen.pop()?.prompt, r.code, r.error?.code, r.error?.message],
     ['reply OK', 4, 'untrusted', 'devbox: refused: /x is not trusted'],
   );
   assert.strictEqual((await cli(['new', 'one', '--', 'two'], { here: 'laptop', hostDeps: local.hostDeps })).code, 2);
@@ -352,8 +364,8 @@ test("new here starts in the caller's folder", async (t) => {
     hostDeps: local.hostDeps,
     cwd: path.join(local.home, 'code/webapp'),
   });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
-  assert.strictEqual(local.calls.find((c) => c.args[0] === '--bg').cwd, path.join(local.home, 'code/webapp'));
+  assert.strictEqual(r.code, 0, r.error?.message);
+  assert.strictEqual(local.calls.find((c) => c.args[0] === '--bg')?.cwd, path.join(local.home, 'code/webapp'));
   assert.match(
     r.stdout,
     /^started {2}fresh {2}\(id abcd1234\) on laptop, default account\nfolder .*[\\/]code[\\/]webapp\nopen {5}agents open abcd1234\n$/,
@@ -370,7 +382,7 @@ test('trust opens Claude Code in the folder for the person to answer, and writes
   const { spawn, spawned } = spawner();
   // the person says no: still untrusted, and the command never says otherwise
   let r = await cli(['trust'], { ...deps, tty: true, spawn });
-  assert.deepStrictEqual([r.code, r.error.code], [4, 'untrusted']);
+  assert.deepStrictEqual([r.code, r.error?.code], [4, 'untrusted']);
   assert.deepStrictEqual(spawned, [{ argv: localArgv(null, 'claude'), cwd: dir }]);
   assert.strictEqual(fs.readFileSync(file, 'utf8'), '{"projects":{}}');
   // the person says yes, which Claude Code records
@@ -439,6 +451,7 @@ test('open without a terminal refuses and names --print, which prints the comman
   const deps = { here: 'laptop', ssh: stubSsh().ssh, hostDeps: local.hostDeps, tty: false };
   const r = await cli(['open', 'here-one'], deps);
   assert.strictEqual(r.code, 4);
+  assert.ok(r.error);
   assert.match(r.error.message, /agents open here-one --print/);
   assert.strictEqual(
     (await cli(['open', 'here-one', '--print'], deps)).stdout,
@@ -461,6 +474,7 @@ test('open refuses a session that is open in a terminal', async (t) => {
     spawn: () => assert.fail('nothing to open'),
   });
   assert.strictEqual(r.code, 4);
+  assert.ok(r.error);
   assert.match(r.error.message, /is open in a terminal/);
 });
 
@@ -470,20 +484,20 @@ test('open with no name: a numbered list of background sessions, then the one pi
     devbox: listed([row({ account: 'work' }), row({ id: null, name: 'in-term', kind: 'interactive' })], [usual, work]),
   });
   const { spawn, spawned } = spawner();
-  const asked = [];
-  const deps = (reply) => ({
+  const asked: string[] = [];
+  const deps = (reply: string) => ({
     here: 'laptop',
     ssh,
     hostDeps: local.hostDeps,
     tty: true,
     spawn,
-    ask: async (q) => {
+    ask: async (q: string) => {
       asked.push(q);
       return reply;
     },
   });
   let r = await cli(['open'], deps('2'));
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.match(r.stdout, /\n1\s+laptop\s+default\s+here-one\s+aaa00001[^]*\n2\s+devbox\s+work\s+dev-one\s+dev00001/);
   assert.match(r.stdout, /hub: unreachable/);
   assert.deepStrictEqual(asked, ['open which (1-2, Enter for none): ']);
@@ -501,7 +515,7 @@ test('agents alone opens agent view: in this folder, on its account, with Remote
   const home = tmpHome(t);
   dirs(home, ['.claude', '.claude-work', 'client', 'code']);
   trust(path.join(home, '.claude-work/.claude.json'), [path.join(home, 'client')]);
-  const deps = (config) => ({
+  const deps = (config: object) => ({
     here: 'laptop',
     hostDeps: hostDeps(home, { exec: fakeExec({ home }).exec, config }),
     tty: true,

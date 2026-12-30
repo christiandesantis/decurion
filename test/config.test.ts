@@ -5,10 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as host from './parts.ts';
 import * as fleet from './parts.ts';
+import type { Failure } from '../src/util/errors.ts';
+import type { Env } from '../src/util/programs.ts';
 import { NODE, WINDOWS, tmpHome, write, hostDeps } from './helpers.ts';
 
 const HOME = path.resolve('/home/sam');
-const check = (raw) => host.checkConfig(raw, HOME);
+const check = (raw: unknown) => host.checkConfig(raw, HOME);
 
 test('no config file means the defaults: one account, this machine, nothing switched on', (t) => {
   const home = tmpHome(t);
@@ -81,7 +83,7 @@ test('the file is AGENTS_CONFIG, else in XDG_CONFIG_HOME, else in ~/.config', (t
   assert.strictEqual(host.context(hostDeps(home, { env: { AGENTS_CONFIG: file } })).config.remoteControl, true);
   assert.throws(
     () => host.loadConfig(home, { AGENTS_CONFIG: path.join(home, 'none.json') }),
-    (e) => e.code === 'config' && /none\.json cannot be read \(ENOENT\)/.test(e.message),
+    (e: Failure) => e.code === 'config' && e.message.includes('none.json cannot be read (ENOENT)'),
   );
 });
 
@@ -91,7 +93,8 @@ test('a bad config is refused, naming the file and the key', (t) => {
   write(file, { remotecontrol: true });
   assert.throws(
     () => host.loadConfig(home, {}),
-    (e) => e.code === 'config' && e.message.startsWith(`${file}: `) && /unknown key "remotecontrol"/.test(e.message),
+    (e: Failure) =>
+      e.code === 'config' && e.message.startsWith(`${file}: `) && e.message.includes('unknown key "remotecontrol"'),
   );
   fs.writeFileSync(file, '{ "hosts": [');
   assert.throws(() => host.loadConfig(home, {}), /config\.json is not valid JSON/);
@@ -168,7 +171,7 @@ test('hosts: names, prefixes, letters, this machine by its hostname, and its ssh
   assert.strictEqual(fleet.thisHost(hosts, { env: {}, hostname: 'dev-vm.local' }), 'devbox');
   assert.strictEqual(fleet.thisHost(hosts, { env: {}, hostname: 'Elsewhere.lan' }), 'elsewhere');
   assert.strictEqual(fleet.thisHost(hosts, { env: { AGENTS_HOST: 'hub' }, hostname: 'x' }), 'hub');
-  const aliases = [];
+  const aliases: string[] = [];
   await fleet.run(
     'devbox',
     { op: 'list' },
@@ -210,8 +213,8 @@ test(
   { skip: WINDOWS && 'see windows.test.ts' },
   (t) => {
     const home = tmpHome(t);
-    const bin = (env) => host.context({ home, env, config: {} }).program;
-    const make = (p) => {
+    const bin = (env: Env) => host.context({ home, env, config: {} }).program;
+    const make = (p: string) => {
       write(p, '');
       fs.chmodSync(p, 0o755);
       return p;
@@ -222,7 +225,7 @@ test(
     const first = make(path.join(home, 'tools/claude'));
     assert.strictEqual(bin({ PATH: `relative:${path.join(home, 'none')}:${path.join(home, 'tools')}` }), first);
     assert.strictEqual(bin({ PATH: path.join(home, 'tools'), AGENTS_CLAUDE_BIN: '/opt/claude' }), '/opt/claude');
-    const named = (env) => host.context({ home, env, config: { claude: '~/bin/claude' } }).program;
+    const named = (env: Env) => host.context({ home, env, config: { claude: '~/bin/claude' } }).program;
     assert.deepStrictEqual(
       [named({ PATH: path.join(home, 'tools') }), named({ AGENTS_CLAUDE_BIN: '/opt/claude' })],
       [path.join(home, 'bin/claude'), '/opt/claude'],

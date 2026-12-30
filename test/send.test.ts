@@ -1,10 +1,12 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import * as host from './parts.ts';
 import * as send from '../src/cli/message.ts';
+import type { Ssh } from '../src/reach/ssh.ts';
+import type { Failure } from '../src/util/errors.ts';
 import {
   row,
   WINDOWS,
@@ -18,18 +20,22 @@ import {
   fakeExec,
   hostDeps,
   cli,
+  requestIn,
+  type Arrived,
 } from './helpers.ts';
 
 // The parser the receiving session runs on a message, as Claude Code 2.1.341 ships it.
 const RECEIVER_RE =
   /^<cross-session-message(?: from="([A-Za-z0-9%:_/.\\-]+)")?(?: from-session="([A-Za-z0-9_-]{1,80})")?(?: hop-chain="([0-9a-f]{24}(?:,[0-9a-f]{24}){0,31})")?(?: from-name="([^"<>\n\r]+)")?(?: from-mode="(bypass|prompting)")?(?: from-plugin="([^"<>\n\r]+)")?>\n([\s\S]*)\n<\/cross-session-message>$/;
 
-const parsed = (content) => {
+const parsed = (content: string) => {
   const m = RECEIVER_RE.exec(content);
-  return m && { from: m[1] || null, fromName: m[4] || null, fromMode: m[5] || null, body: m[7] };
+  assert.ok(m, 'the receiver parses it');
+  return { from: m[1] || null, fromName: m[4] || null, fromMode: m[5] || null, body: m[7] };
 };
 
-const session = (over = {}) => ({
+type FromSession = Extract<send.Sender, { kind: 'session' }>;
+const session = (over: Partial<FromSession> = {}): FromSession => ({
   kind: 'session',
   host: 'devbox',
   account: 'default',
@@ -39,23 +45,23 @@ const session = (over = {}) => ({
   mode: 'auto',
   ...over,
 });
-const terminal = { kind: 'terminal', host: 'devbox', user: 'sam' };
+const terminal: send.Sender = { kind: 'terminal', host: 'devbox', user: 'sam' };
 
 /** A listening socket that keeps every line written to it, on Windows after the key each connection has to start with. */
-async function listener(t, file) {
-  const lines = [];
+async function listener(t: TestContext, file: string) {
+  const lines: string[] = [];
   const server = net.createServer((c) => {
     let buf = '';
     c.on('data', (d) => {
-      buf += d;
+      buf += d.toString();
     });
     c.on('end', () => {
       const got = buf.split('\n').filter(Boolean);
-      if (WINDOWS) assert.deepStrictEqual(JSON.parse(got.shift()), { type: 'auth', token: 'the key' });
+      if (WINDOWS) assert.deepStrictEqual(JSON.parse(got.shift() ?? ''), { type: 'auth', token: 'the key' });
       lines.push(...got);
     });
   });
-  await new Promise((r) => server.listen(file, r));
+  await new Promise<void>((r) => server.listen(file, r));
   t.after(() => server.close());
   return lines;
 }
@@ -64,7 +70,7 @@ async function listener(t, file) {
  * A host with one live work session and one sleeping base one, each in its registry with a
  * socket; the work session's transcript records its permission mode.
  */
-function fleetHost(t, { protocol = 1, socket = true, mode = 'auto' } = {}) {
+function fleetHost(t: TestContext, { protocol = 1, socket = true, mode = 'auto' } = {}) {
   const home = tmpHome(t);
   dirs(home, ['.claude', '.claude-work']);
   const work = path.join(home, '.claude-work');
@@ -79,8 +85,8 @@ function fleetHost(t, { protocol = 1, socket = true, mode = 'auto' } = {}) {
     name: 'api-review',
     cwd: `${home}/x`,
     peerProtocol: protocol,
+    messagingSocketPath: socket ? sock : undefined, // left out of the file when undefined
   };
-  if (socket) reg.messagingSocketPath = sock;
   write(path.join(work, 'sessions/21.json'), reg);
   write(
     path.join(work, 'projects', `${home}/x`.replace(/[^A-Za-z0-9]/g, '-'), 'wrk00001-full.jsonl'),
@@ -127,7 +133,7 @@ function fleetHost(t, { protocol = 1, socket = true, mode = 'auto' } = {}) {
   };
 }
 
-const transcript = (h) =>
+const transcript = (h: ReturnType<typeof fleetHost>) =>
   path.join(h.work, 'projects', `${h.home}/x`.replace(/[^A-Za-z0-9]/g, '-'), 'wrk00001-full.jsonl');
 
 test('from-name: no quotes, angle brackets or line breaks, spaces collapsed, cut short, never empty', () => {
@@ -310,11 +316,11 @@ test('the host writes the frame as one line to the socket the registry names, an
 });
 
 test('the host refuses a sleeping session, one with no socket or another protocol, and the sender itself', async (t) => {
-  const frame = { msgV: 1, msg_id: 'm' };
+  const { frame } = send.build({ sender: terminal, target: { host: 'devbox', account: 'work' }, body: 'm' });
   const h = fleetHost(t);
   await assert.rejects(
     host.handle({ op: 'send', query: 'asleep-one', frame }, h.deps),
-    (e) => e.code === 'refused' && /asleep.*agents wake per00001/.test(e.message),
+    (e: Failure) => e.code === 'refused' && /asleep.*agents wake per00001/.test(e.message),
   );
   await assert.rejects(
     host.handle({ op: 'send', query: 'api-review', frame, selfSocket: h.sock }, h.deps),
@@ -331,7 +337,7 @@ test('the host refuses a sleeping session, one with no socket or another protoco
   // Nothing listening on the socket is a failure, not a refusal.
   await assert.rejects(
     host.handle({ op: 'send', query: 'api-review', frame }, h.deps),
-    (e) => e.code === 'failed' && /could not deliver/.test(e.message),
+    (e: Failure) => e.code === 'failed' && e.message.includes('could not deliver'),
   );
 });
 
@@ -339,7 +345,7 @@ test('send from a terminal here: one line out, a note for a receiver in bypass m
   const h = fleetHost(t, { mode: 'bypassPermissions' });
   const lines = await listener(t, h.sock);
   const r = await cli(['send', 'api-review', '-'], { here: 'devbox', hostDeps: h.deps, stdin: 'from stdin\n' });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   const f = JSON.parse(lines[0]);
   const p = parsed(f.message.content);
   assert.deepStrictEqual([p.fromName, p.body.split('\n')[0]], ['terminal (sam@devbox)', 'from stdin']);
@@ -370,7 +376,7 @@ test('send from a session to its own account and host says SendMessage does that
     CLAUDE_CONFIG_DIR: h.work,
   };
   const r = await cli(['send', 'api-review', 'hello', 'there', '--json'], { here: 'devbox', hostDeps: h.deps });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   const out = JSON.parse(r.stdout);
   assert.deepStrictEqual(
     [out.from, out.fromName, out.notes[0]],
@@ -392,13 +398,13 @@ test('send to another host runs the write there, with no reply address and the c
     peerProtocol: 1,
   });
   h.deps.env = { ...h.deps.env, CLAUDE_PID: '55', CLAUDE_CODE_MESSAGING_SOCKET: '/run/s/55.sock' };
-  const reqs = [];
+  const reqs: { alias: string; req: Arrived }[] = [];
   const remote = {
     session: row({ name: 'far', id: 'far00001', sessionId: null }),
     root: { account: 'default', dir: '/home/sam/.claude', plain: true },
   };
-  const ssh = async (alias, command) => {
-    const req = JSON.parse(Buffer.from(/ - ([A-Za-z0-9+/=]+);/.exec(command)[1], 'base64').toString('utf8'));
+  const ssh: Ssh = async (alias, command) => {
+    const req = requestIn(command);
     reqs.push({ alias, req });
     if (req.op === 'find')
       return {
@@ -413,8 +419,9 @@ test('send to another host runs the write there, with no reply address and the c
     };
   };
   const r = await cli(['send', 'far', 'over', 'there', '--verify'], { here: 'devbox', hostDeps: h.deps, ssh });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   const sent = reqs.find((x) => x.req.op === 'send');
+  assert.ok(sent);
   assert.strictEqual(sent.alias, 'laptop');
   assert.deepStrictEqual(
     [sent.req.query, sent.req.account, sent.req.verify, sent.req.selfSocket],
@@ -439,9 +446,11 @@ test('send refuses a sleeping session before writing, an empty message, and a na
   const h = fleetHost(t);
   const asleep = await cli(['send', 'asleep-one', 'hi', '--host', 'devbox'], { here: 'devbox', hostDeps: h.deps });
   assert.strictEqual(asleep.code, 4);
+  assert.ok(asleep.error);
   assert.match(asleep.error.message, /asleep-one \(default account\) on devbox is asleep.*add --wake/);
   const empty = await cli(['send', 'api-review', '--host', 'devbox'], { here: 'devbox', hostDeps: h.deps });
   assert.strictEqual(empty.code, 2);
   const both = await cli(['send', 'e', 'hi', '--host', 'devbox'], { here: 'devbox', hostDeps: h.deps });
+  assert.ok(both.error);
   assert.match(both.error.message, /"e" matches 2 sessions/);
 });

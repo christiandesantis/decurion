@@ -39,7 +39,7 @@ test('it needs nothing but Node', () => {
 test('it runs from stdin in an empty folder, and does what a call here would', (t) => {
   const home = tmpHome(t);
   write(path.join(home, 'code/shop/.git/HEAD'), 'x');
-  const ask = (req) => {
+  const ask = (req: { op: string }) => {
     const r = cp.spawnSync(NODE, ['-', Buffer.from(JSON.stringify(req)).toString('base64')], {
       input: bundle(),
       encoding: 'utf8',

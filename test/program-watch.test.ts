@@ -17,10 +17,10 @@ test('watch says what changes, and ends when its reader goes away', async (t) =>
     child.on('exit', r);
   });
   let text = '';
-  child.stdout.on('data', (d) => {
-    text += d;
+  child.stdout.on('data', (d: Buffer) => {
+    text += d.toString();
   });
-  const seen = async (event) => {
+  const seen = async (event: string) => {
     for (let n = 0; n < 200 && !text.includes(`"event":"${event}"`); n++)
       await new Promise((r) => {
         setTimeout(r, 50);

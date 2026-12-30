@@ -4,11 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { ListAnswer } from '../src/output/schema.ts';
 import { WORK, localArgv, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli, stubSsh } from './helpers.ts';
 
 const NOW = Date.parse('2026-11-30T20:00:00.000Z');
 const ID = '00000001-1111-4222-8333-444444444444';
-const deps = (home, config, more = {}) => ({
+const deps = (home: string, config: object, more: Parameters<typeof cli>[1] = {}) => ({
   here: 'laptop',
   now: () => NOW,
   ssh: stubSsh().ssh,
@@ -21,7 +22,7 @@ test('a host that is often away is said to be away, not unreachable, and tells p
   dirs(home, ['.claude']);
   const d = deps(home, { hosts: [{ name: 'travelbook', away: true }, { name: 'hub' }] });
   assert.match((await cli(['ls'], d)).stdout, /\ntravelbook: away\nhub: unreachable \(/);
-  const { hosts } = JSON.parse((await cli(['ls', '--json'], d)).stdout);
+  const { hosts }: ListAnswer = JSON.parse((await cli(['ls', '--json'], d)).stdout);
   assert.deepStrictEqual(
     hosts.map((h) => [h.host, h.reachable, h.away]),
     [
@@ -131,10 +132,13 @@ test('a host that reports is shown as it last was, and nothing can be done there
     ['wake', 'train', '--host', 'tablet'],
   ]) {
     const r = await cli(argv, d);
-    assert.deepStrictEqual([r.code, r.error && r.error.code], [4, 'refused'], argv.join(' '));
+    assert.deepStrictEqual([r.code, r.error?.code], [4, 'refused'], argv.join(' '));
+    assert.ok(r.error);
     assert.match(r.error.message, /tablet only reports/);
   }
-  assert.match((await cli(['stop', s.key], d)).error.message, /https:\/\/claude\.ai\/code\/session_01x/);
+  const stopped = await cli(['stop', s.key], d);
+  assert.ok(stopped.error);
+  assert.match(stopped.error.message, /https:\/\/claude\.ai\/code\/session_01x/);
 });
 
 test('a report that is missing or is none counts as a host that does not answer', async (t) => {
@@ -168,7 +172,7 @@ test('watch follows a report as it changes', async (t) => {
       return ++rounds < 2;
     },
   });
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.deepStrictEqual(
     r.stdout
       .trim()
@@ -188,10 +192,11 @@ test('the default account goes by the name the config gives it, and keeps its ma
     ],
   };
   const { exec } = fakeExec({ home, agents });
-  const run = async (config, ...argv) => cli(argv, { here: 'laptop', cwd, hostDeps: hostDeps(home, { exec, config }) });
+  const run = async (config: object, ...argv: string[]) =>
+    cli(argv, { here: 'laptop', cwd, hostDeps: hostDeps(home, { exec, config }) });
   assert.strictEqual((await run({}, 'park', 'shop', '--note', 'later')).code, 0);
   const mine = { accounts: [WORK], defaultAccount: 'mine' };
-  const j = JSON.parse((await run(mine, 'ls', '--json')).stdout);
+  const j: ListAnswer = JSON.parse((await run(mine, 'ls', '--json')).stdout);
   assert.deepStrictEqual(
     j.hosts[0].roots.map((r) => r.account),
     ['mine', 'work'],
@@ -210,6 +215,7 @@ test('the default account goes by the name the config gives it, and keeps its ma
   );
   trust(path.join(home, '.claude.json'), []);
   const refused = await run(mine, 'new', 'hi');
+  assert.ok(refused.error);
   assert.match(refused.error.message, /agents trust --path \S+ in a terminal/, 'the usual account needs no flag');
   assert.strictEqual(JSON.parse((await run(mine, 'trust', '--json')).stdout).account, 'mine');
   assert.deepStrictEqual(
@@ -222,13 +228,13 @@ test('agent view opens in the default folder rather than at the home folder, whi
   const home = tmpHome(t);
   dirs(home, ['.claude', 'scratch']);
   trust(path.join(home, '.claude.json'), [path.join(home, 'scratch')]);
-  const spawned = [];
+  const spawned: (string | undefined)[] = [];
   await cli([], {
     ...deps(home, { defaultFolder: '~/scratch' }),
     tty: true,
     cwd: home,
-    spawn: (bin, args, opts) => {
-      spawned.push(opts.cwd);
+    spawn: (_bin, _args, opts) => {
+      spawned.push(opts?.cwd);
       return 0;
     },
   });

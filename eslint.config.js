@@ -67,6 +67,10 @@ export default defineConfig(
     },
   },
   {
+    files: ['**/*.mjs'],
+    languageOptions: { globals: { console: 'readonly', process: 'readonly' } },
+  },
+  {
     files: ['ci/end-process.ts'],
     rules: { 'no-restricted-syntax': 'off' },
   },

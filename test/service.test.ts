@@ -2,20 +2,30 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { TestContext } from 'node:test';
 import { unitFiles } from '../src/service/systemd.ts';
+import type { Env, Exec, Ran } from '../src/util/programs.ts';
 import { WINDOWS, tmpHome, write, hostDeps, cli } from './helpers.ts';
+import { partOf } from '../src/util/parts.ts';
 
 /** A machine whose systemctl and loginctl are recorded; `answers` gives a call's result by its verb. */
-function machine(t, { platform = 'linux', env = {}, answers = {} } = {}) {
+function machine(
+  t: TestContext,
+  {
+    platform = 'linux',
+    env = {},
+    answers = {},
+  }: { platform?: NodeJS.Platform; env?: Env; answers?: Partial<Record<string, Partial<Ran>>> } = {},
+) {
   const home = tmpHome(t);
-  const calls = [];
-  const exec = (bin, args) => {
+  const calls: string[][] = [];
+  const exec: Exec = (bin, args) => {
     calls.push([bin, ...args]);
     return {
       code: 0,
       stdout: '',
       stderr: '',
-      ...(answers[bin === 'loginctl' ? 'loginctl' : bin === 'launchctl' ? args[0] : args[1]] || {}),
+      ...(answers[bin === 'loginctl' ? 'loginctl' : bin === 'launchctl' ? args[0] : args[1]] ?? {}),
     };
   };
   const deps = { hostDeps: { ...hostDeps(home, { exec, platform, env }), sleep: () => {} } };
@@ -28,7 +38,7 @@ test(
   async (t) => {
     const { dir, calls, deps } = machine(t, { answers: { loginctl: { stdout: 'no\n' } } });
     const r = await cli(['service', 'install'], deps);
-    assert.strictEqual(r.code, 0, r.error && r.error.message);
+    assert.strictEqual(r.code, 0, r.error?.message);
     assert.deepStrictEqual(fs.readdirSync(dir).sort(), [
       'decurion-boot.service',
       'decurion-snapshot.service',
@@ -40,11 +50,7 @@ test(
     );
     assert.match(r.stdout, /loginctl enable-linger/);
     const boot = fs.readFileSync(path.join(dir, 'decurion-boot.service'), 'utf8');
-    assert.ok(
-      boot.includes(
-        `ExecStart="${process.execPath}" "${path.join(import.meta.dirname, '..', 'src', 'agents.ts')}" boot\n`,
-      ),
-    );
+    assert.ok(boot.includes(`ExecStart="${process.execPath}" "${partOf('agents.js')}" boot\n`));
     assert.ok(boot.includes('Environment="PATH=/usr/bin"\n'));
   },
 );
@@ -74,14 +80,16 @@ test('install --dry-run shows the units and writes nothing', async (t) => {
 
 test('refused where there is no systemd: another system, or no user manager', async (t) => {
   let r = await cli(['service', 'install'], machine(t, { platform: 'freebsd' }).deps);
-  assert.deepStrictEqual([r.code, r.error.code], [4, 'refused']);
+  assert.deepStrictEqual([r.code, r.error?.code], [4, 'refused']);
+  assert.ok(r.error);
   assert.match(r.error.message, /Linux and macOS.*agents boot/);
   r = await cli(['service', 'install', '--dry-run'], machine(t, { platform: 'win32' }).deps);
-  assert.deepStrictEqual([r.code, r.error.code], [4, 'refused'], 'units are no plan for Windows');
+  assert.deepStrictEqual([r.code, r.error?.code], [4, 'refused'], 'units are no plan for Windows');
   const none = machine(t, {
     answers: { 'show-environment': { code: 1, stderr: 'Failed to connect to bus: No medium found\n' } },
   });
   r = await cli(['service', 'install'], none.deps);
+  assert.ok(r.error);
   assert.match(r.error.message, /no systemd user manager answers here: Failed to connect to bus/);
   assert.ok(!fs.existsSync(none.dir));
 });
@@ -119,7 +127,7 @@ test('status and uninstall', { skip: WINDOWS && 'systemd is Linux only' }, async
 // --- macOS ------------------------------------------------------------------------------------
 
 const onMac = { skip: WINDOWS && 'launchd is macOS only' };
-const domain = () => `gui/${process.getuid()}`;
+const domain = () => `gui/${process.getuid?.()}`;
 
 test('on macOS install writes two launch agents: one for the next login, one that starts now', onMac, async (t) => {
   const { home, calls, deps } = machine(t, {
@@ -128,7 +136,7 @@ test('on macOS install writes two launch agents: one for the next login, one tha
   });
   const agents = path.join(home, 'Library', 'LaunchAgents');
   const r = await cli(['service', 'install'], deps);
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.deepStrictEqual(fs.readdirSync(agents).sort(), ['decurion-boot.plist', 'decurion-snapshot.plist']);
   assert.deepStrictEqual(
     calls.map((c) => c.join(' ')),
@@ -147,12 +155,7 @@ test('on macOS install writes two launch agents: one for the next login, one tha
   assert.match(boot, /<key>AbandonProcessGroup<\/key>\s*<true\/>/, 'else launchd ends the sessions boot brings back');
   assert.match(snapshot, /<key>StartInterval<\/key>\s*<integer>300<\/integer>/);
   assert.doesNotMatch(snapshot, /RunAtLoad/);
-  assert.ok(
-    boot.includes(
-      `<string>${path.join(import.meta.dirname, '..', 'src', 'agents.ts')}</string>\n    <string>boot</string>`,
-    ),
-    boot,
-  );
+  assert.ok(boot.includes(`<string>${partOf('agents.js')}</string>\n    <string>boot</string>`), boot);
   assert.ok(boot.includes('<key>PATH</key>\n    <string>/opt/my &lt;tools&gt;/bin:/usr/bin</string>'), boot);
   assert.doesNotMatch(boot, /never/);
   assert.match(r.stdout, /next login/);
@@ -182,7 +185,8 @@ test('on macOS: a dry run, status, uninstall, and a launchd that says no', onMac
   );
   assert.deepStrictEqual(fs.readdirSync(agents), []);
   assert.deepStrictEqual(
-    calls.map((c) => c[1]),
+    // The empty list asserted above has left the compiler with no element type.
+    calls.map((c: string[]) => c[1]),
     ['bootout', 'bootout'],
   );
   const no = machine(t, {
@@ -191,6 +195,7 @@ test('on macOS: a dry run, status, uninstall, and a launchd that says no', onMac
   });
   const r = await cli(['service', 'install'], no.deps);
   assert.strictEqual(r.code, 1);
+  assert.ok(r.error);
   assert.match(
     r.error.message,
     /launchctl bootstrap.*Domain does not support specified action.*signed in on the Mac's own screen/,

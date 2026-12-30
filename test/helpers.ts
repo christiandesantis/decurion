@@ -13,7 +13,8 @@ import type { Ssh } from '../src/reach/ssh.ts';
 import { Failure } from '../src/util/errors.ts';
 import { readJson } from '../src/util/files.ts';
 import { setOutput } from '../src/cli/output.ts';
-import { partOf, type Env, type Exec, type Ran, type RunOptions } from '../src/util/programs.ts';
+import { type Env, type Exec, type Ran, type RunOptions } from '../src/util/programs.ts';
+import { partOf } from '../src/util/parts.ts';
 import { fields } from '../src/util/unknown.ts';
 
 export const WINDOWS = process.platform === 'win32';
@@ -24,8 +25,7 @@ const PLATFORM = WINDOWS ? 'win32' : 'linux';
 
 /** The argv that runs `claude` here on an account: `dir` is its config folder, null for the usual one. */
 export function localArgv(dir: string | null, ...args: string[]): string[] {
-  if (WINDOWS)
-    return [process.execPath, partOf(import.meta.url, '../src/harness/claude/on-account'), dir || '-', ...args];
+  if (WINDOWS) return [process.execPath, partOf('on-account.js'), dir || '-', ...args];
   return ['env', ...(dir ? [`CLAUDE_CONFIG_DIR=${dir}`] : ['-u', 'CLAUDE_CONFIG_DIR']), ...args];
 }
 
@@ -251,7 +251,10 @@ export function requestIn(command: string): Arrived {
 }
 
 /** A stub ssh: each destination answers a request with `answers[destination](request)`, or is unreachable. */
-export function stubSsh(answers: Record<string, (req: Arrived) => unknown> = {}): { ssh: Ssh; calls: SshCall[] } {
+export function stubSsh(answers: Partial<Record<string, (req: Arrived) => unknown>> = {}): {
+  ssh: Ssh;
+  calls: SshCall[];
+} {
   const calls: SshCall[] = [];
   const ssh: Ssh = async (alias, command, input, timeoutMs) => {
     const req = requestIn(command);

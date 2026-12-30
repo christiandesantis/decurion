@@ -2,21 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { TestContext } from 'node:test';
+import type { Host } from '../src/host/context.ts';
+import type { Env } from '../src/util/programs.ts';
 import * as host from './parts.ts';
 import { WORK, tmpHome, write, dirs, fakeExec, hostDeps } from './helpers.ts';
 
 const HOUR = 3600 * 1000;
 
+/** A test may swap a part of a context after it is built. */
+type Open<T> = { -readonly [K in keyof T]: T[K] };
+
 /**
  * A default and a work account after a reboot: the snapshot lists four sessions, the work
  * supervisor died with a worker on its roster that started after the snapshot.
  */
-function rebooted(t) {
+function rebooted(t: TestContext) {
   const home = tmpHome(t);
   dirs(home, ['.claude', '.claude-work']);
   const base = path.join(home, '.claude');
   const work = path.join(home, '.claude-work');
-  const job = (root, id, state) =>
+  const job = (root: string, id: string, state: string) =>
     write(path.join(root, 'jobs', id, 'state.json'), { state, name: `n-${id}`, sessionId: `${id}-full` });
   job(base, 'aaaa0001', 'done'); // running at the reboot
   job(base, 'aaaa0002', 'done'); // stopped with `claude stop` after the snapshot, after it finished a turn
@@ -41,7 +47,7 @@ function rebooted(t) {
     roots: { [base]: ['aaaa0001', 'aaaa0002', 'aaaa0003', 'aaaa0004', 'aaaa0005'].map((id) => ({ id })) },
   });
   const fx = fakeExec({ home });
-  const h = host.context(
+  const h: Open<Host> = host.context(
     hostDeps(home, { exec: fx.exec, live: [77], uptime: 60, now: () => now, config: { accounts: [WORK] } }),
   );
   return { home, h, calls: fx.calls, base, work };
@@ -79,13 +85,13 @@ test('boot decides everything before the first respawn', (t) => {
     return inner(bin, args, opts);
   };
   const plan = host.boot(h).plan;
-  assert.strictEqual(plan.find((p) => p.id === 'aaaa0002').result, 'skipped: stopped on purpose');
+  assert.strictEqual(plan.find((p) => p.id === 'aaaa0002')?.result, 'skipped: stopped on purpose');
 });
 
 test('boot --dry-run respawns nothing and writes nothing', (t) => {
   const { h, calls } = rebooted(t);
   const r = host.boot(h, { dryRun: true });
-  assert.strictEqual(r.plan.find((p) => p.id === 'aaaa0001').result, 'would respawn');
+  assert.strictEqual(r.plan.find((p) => p.id === 'aaaa0001')?.result, 'would respawn');
   assert.ok(!calls.some((c) => c.args[0] === 'respawn'));
   assert.ok(!fs.existsSync(path.join(h.stateDir, 'boot.json')));
 });
@@ -119,16 +125,16 @@ test('snapshot keeps the list a reboot left until boot has run, then records wha
     name: 'n',
   });
   write(path.join(base, 'sessions/89.json'), { pid: 89, kind: 'interactive', sessionId: 'x' });
-  h.isLive = (pid) => [77, 88, 89].includes(pid);
+  h.isLive = (pid) => pid !== null && [77, 88, 89].includes(pid);
   const r = host.snapshot(h);
   assert.strictEqual(r.saved, true);
   const saved = JSON.parse(fs.readFileSync(path.join(h.stateDir, 'running.json'), 'utf8'));
-  assert.deepStrictEqual(saved.roots[base].map((e) => e.id).sort(), ['aaaa0001', 'aaaa0005']);
+  assert.deepStrictEqual(saved.roots[base].map((e: { id: string }) => e.id).sort(), ['aaaa0001', 'aaaa0005']);
 });
 
 test('the supervisor log gives each session its last event', (t) => {
   const { h, base } = rebooted(t);
-  const rec = host.lifecycle(h, { account: 'default', dir: base });
+  const rec = host.lifecycle(h, { account: 'default', dir: base, plain: true });
   assert.strictEqual(rec.sessions.aaaa0001.event, 'started');
   assert.strictEqual(rec.sessions.aaaa0002.event, 'killed');
 });
@@ -137,7 +143,7 @@ test('the supervisor log gives each session its last event', (t) => {
  * Four sessions in the snapshot, each ended a different way before the reboot: killed by a
  * supervisor shutdown, stopped by hand, parked by hand, and put to sleep by the supervisor.
  */
-function endedFourWays(t) {
+function endedFourWays(t: TestContext) {
   const home = tmpHome(t);
   dirs(home, ['.claude']);
   const base = path.join(home, '.claude');
@@ -190,12 +196,12 @@ test('boot respawns a session a supervisor shutdown killed, and not one stopped 
 test('a shutdown kill is respawned even when the job state says stopped', (t) => {
   const { h } = endedFourWays(t);
   write(path.join(h.home, '.claude/jobs/cccc0001/state.json'), { state: 'stopped', sessionId: 'cccc0001-full' });
-  assert.strictEqual(host.bootPlan(h).find((p) => p.id === 'cccc0001').skip, null);
+  assert.strictEqual(host.bootPlan(h).find((p) => p.id === 'cccc0001')?.skip, null);
 });
 
 test('under systemd each respawn runs in its own scope, so the supervisor outlives the unit', (t) => {
   const home = tmpHome(t);
-  const linux = (env) => host.context(hostDeps(home, { platform: 'linux', env }));
+  const linux = (env: Env) => host.context(hostDeps(home, { platform: 'linux', env }));
   assert.deepStrictEqual(host.respawnCommand(linux({}), 'aaaa0001'), ['claude', ['respawn', 'aaaa0001']]);
   assert.deepStrictEqual(host.respawnCommand(linux({ INVOCATION_ID: 'x' }), 'aaaa0001'), [
     'systemd-run',
@@ -226,6 +232,7 @@ test('boot: a job that keeps no name is respawned, and the log says how to name 
   write(path.join(home, 'state/running.json'), snap);
   const plan = host.boot(h).plan;
   const p = plan.find((x) => x.id === 'aaaa0006');
+  assert.ok(p);
   // One that already came back nameless ran under its id, which says nothing about its name.
   assert.deepStrictEqual(
     plan.filter((x) => x.id === 'aaaa0007').map((x) => [x.name, x.result]),

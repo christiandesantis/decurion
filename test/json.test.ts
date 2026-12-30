@@ -3,13 +3,15 @@
  * key is added to the lists below and to docs/json.md; anything else needs a new schema number.
  */
 
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import cp from 'node:child_process';
 import * as json from '../src/output/json.ts';
+import type { Session } from '../src/output/schema.ts';
+import type { Exec } from '../src/util/programs.ts';
 import {
   NODE,
   row,
@@ -63,11 +65,12 @@ const SUBAGENT = ['id', 'parent', 'parentKind', 'type', 'description', 'model', 
 const ABOUT = ['schema', 'ok', 'host', 'hostFlag', 'session'];
 
 const NOW = Date.parse('2026-11-30T20:00:00.000Z');
-const at = (hhmm) => `2026-11-30T${hhmm}:00.000Z`;
-const keys = (o, expected, what) => assert.deepStrictEqual(Object.keys(o), expected, what);
+const at = (hhmm: string) => `2026-11-30T${hhmm}:00.000Z`;
+const keys = (o: object, expected: readonly string[], what?: string) =>
+  assert.deepStrictEqual(Object.keys(o), expected, what);
 
 /** A machine with a session that waits for an answer and has two subagents, and one that sleeps. */
-function machine(t) {
+function machine(t: TestContext) {
   const home = tmpHome(t);
   dirs(home, ['.claude', 'code/webapp*']);
   const base = path.join(home, '.claude');
@@ -108,7 +111,7 @@ function machine(t) {
     output: { result: 'fixed' },
   });
   write(path.join(base, 'daemon.log'), `[${at('18:30')}] [bg] bg retire aaaa0002: settled, idle 60m\n`);
-  const line = (type, hhmm, text) =>
+  const line = (type: 'user' | 'assistant', hhmm: string, text: string) =>
     JSON.stringify({
       type,
       timestamp: at(hhmm),
@@ -126,7 +129,7 @@ function machine(t) {
   const talk = `${line('user', '17:00', 'add payments')}\n${line('assistant', '17:05', 'Which provider?')}\n`;
   write(path.join(slug, 'aaaa0001-full.jsonl'), talk);
   write(path.join(slug, 'aaaa0002-full.jsonl'), talk);
-  const sub = (id, meta) => {
+  const sub = (id: string, meta: object) => {
     write(path.join(slug, 'aaaa0001-full/subagents', `agent-${id}.meta.json`), {
       agentType: 'Explore',
       description: `look at ${id}`,
@@ -163,8 +166,8 @@ function machine(t) {
     },
   ];
   const fx = fakeExec({ home, agents: { [base]: agents }, logs: 'the screen of the session' });
-  const live = new Set([21]);
-  const exec = (bin, args, opts) => {
+  const live = new Set<number | null>([21]);
+  const exec: Exec = (bin, args, opts) => {
     if (args[0] === 'respawn') {
       write(path.join(base, 'sessions/31.json'), { pid: 31, kind: 'bg', jobId: args[1], sessionId: `${args[1]}-full` });
       live.add(31);
@@ -174,9 +177,9 @@ function machine(t) {
   };
   const d = hostDeps(home, { exec, now: () => NOW });
   d.isLive = (pid) => live.has(pid);
-  const run = async (...argv) => {
+  const run = async (...argv: string[]) => {
     const r = await cli([...argv, '--json'], { here: 'laptop', hostDeps: d, cwd, now: () => NOW });
-    assert.strictEqual(r.code, 0, r.error && r.error.message);
+    assert.strictEqual(r.code, 0, r.error?.message);
     const j = JSON.parse(r.stdout);
     assert.deepStrictEqual([j.schema, j.ok], [1, true]);
     if (j.session) keys(j.session, SESSION);
@@ -278,7 +281,7 @@ test('ls: the envelope, the hosts and every key of a session', async (t) => {
   });
   const plain = await run('ls');
   assert.deepStrictEqual(
-    plain.sessions.map((s) => [s.lastMessage, s.subagents]),
+    plain.sessions.map((s: Session) => [s.lastMessage, s.subagents]),
     [
       [null, null],
       [null, null],
@@ -393,7 +396,7 @@ test('stop, done, park and wake carry the session as it is afterwards', async (t
 test('send', async (t) => {
   const { socket, run } = machine(t);
   const server = net.createServer((c) => c.resume());
-  await new Promise((r) => {
+  await new Promise<void>((r) => {
     server.listen(socket, r);
   });
   t.after(() => server.close());
@@ -404,7 +407,7 @@ test('send', async (t) => {
 });
 
 test('activity: one word from what Claude Code reports', () => {
-  const live = (status, state) => json.activityOf({ running: true, status, state });
+  const live = (status: string, state: string | null) => json.activityOf({ running: true, status, state });
   assert.deepStrictEqual(
     [
       live('busy', 'working'),
@@ -422,12 +425,13 @@ test('activity: one word from what Claude Code reports', () => {
 
 test('a last message in a list is cut and says so', () => {
   const s = json.sessionOf('laptop', row({ lastMessage: { at: null, text: 'x'.repeat(json.PREVIEW_MAX + 1) } }));
+  assert.ok(s.lastMessage);
   assert.deepStrictEqual([s.lastMessage.text.length, s.lastMessage.truncated], [json.PREVIEW_MAX, true]);
 });
 
 test('the program itself: version with the schema, and a failure as JSON on stdout with its code and exit', (t) => {
   const home = tmpHome(t);
-  const run = (...argv) =>
+  const run = (...argv: string[]) =>
     cp.spawnSync(NODE, [path.join(import.meta.dirname, '..', 'dist', 'agents.js'), ...argv], {
       encoding: 'utf8',
       cwd: home,

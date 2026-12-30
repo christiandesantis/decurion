@@ -4,6 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { TestContext } from 'node:test';
+import type { Exec } from '../src/util/programs.ts';
 import * as host from './parts.ts';
 import { WINDOWS, tmpHome, write, dirs, fakeExec, hostDeps, cli } from './helpers.ts';
 
@@ -11,7 +13,7 @@ const FORMER = 'session-herd';
 
 test('the config is read where it was, until there is one in the new place', (t) => {
   const home = tmpHome(t);
-  for (const platform of ['linux', 'win32']) {
+  for (const platform of ['linux', 'win32'] as const) {
     const now = host.configPath(home, {}, platform);
     const before = path.join(path.dirname(path.dirname(now)), FORMER, 'config.json');
     assert.match(now, /decurion/);
@@ -36,7 +38,7 @@ test('marks and snapshots stay where they are, and a new machine starts under th
   };
   const { exec } = fakeExec({ home, agents });
   const state = path.join(home, 'state');
-  const run = async (...argv) =>
+  const run = async (...argv: string[]) =>
     cli([...argv, '--json'], {
       here: 'laptop',
       hostDeps: {
@@ -66,14 +68,14 @@ const onLinux = { skip: WINDOWS && 'systemd is Linux only' };
 const OLD_UNITS = [`${FORMER}-boot.service`, `${FORMER}-snapshot.service`, `${FORMER}-snapshot.timer`];
 
 /** A Linux machine on which 0.2.0 installed its units, run from `script`. */
-function installed(t, script) {
+function installed(t: TestContext, script: string) {
   const home = tmpHome(t);
   dirs(home, ['.claude']);
   const dir = path.join(home, '.config/systemd/user');
   for (const name of OLD_UNITS) write(path.join(dir, name), `[Service]\nExecStart="/usr/bin/node" "${script}" boot\n`);
-  const calls = [];
+  const calls: string[] = [];
   const claude = fakeExec({ home }).exec;
-  const exec = (bin, args, opts) => {
+  const exec: Exec = (bin, args, opts) => {
     if (!['systemctl', 'loginctl'].includes(bin)) return claude(bin, args, opts);
     calls.push(args.slice(1).join(' '));
     return { code: 0, stdout: args[1] === 'is-enabled' ? 'enabled\n' : '', stderr: '' };
@@ -84,14 +86,14 @@ function installed(t, script) {
 test('service install takes the old units over: never two that bring the same sessions back', onLinux, async (t) => {
   const { dir, calls, deps } = installed(t, '/gone/agents.js');
   const r = await cli(['service', 'install'], deps);
-  assert.strictEqual(r.code, 0, r.error && r.error.message);
+  assert.strictEqual(r.code, 0, r.error?.message);
   assert.deepStrictEqual(fs.readdirSync(dir).sort(), [
     'decurion-boot.service',
     'decurion-snapshot.service',
     'decurion-snapshot.timer',
   ]);
   assert.deepStrictEqual(
-    calls.filter((c) => /able/.test(c)),
+    calls.filter((c) => c.includes('able')),
     [
       'enable decurion-boot.service',
       'enable --now decurion-snapshot.timer',

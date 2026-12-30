@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import path from 'node:path';
+import type { TestContext } from 'node:test';
+import type { Host } from '../src/host/context.ts';
+import type { Failure } from '../src/util/errors.ts';
 import * as host from './parts.ts';
 import { WORK, tmpHome, write, dirs, fakeExec, hostDeps } from './helpers.ts';
 
-function setup(t) {
+/** A test may swap a part of a context after it is built. */
+type Open<T> = { -readonly [K in keyof T]: T[K] };
+
+function setup(t: TestContext) {
   const home = tmpHome(t);
   dirs(home, ['.claude', '.claude-work']);
   const base = path.join(home, '.claude');
@@ -101,7 +107,7 @@ function setup(t) {
   write(path.join(base, 'sessions/106.json'), { pid: 106, kind: 'interactive', sessionId: 'ffff6666-0000' });
   write(path.join(work, 'sessions/201.json'), { pid: 201, kind: 'bg', jobId: 'wwww0001', sessionId: 'wwww0001-0000' });
   const fx = fakeExec({ home, agents });
-  const h = host.context(
+  const h: Open<Host> = host.context(
     hostDeps(home, {
       exec: fx.exec,
       live: [101, 103, 106, 201],
@@ -133,7 +139,7 @@ test('stale pids: an exited interactive session is dropped, a background one sta
   const names = host.list(h).sessions.map((s) => s.name);
   assert.deepStrictEqual(names, ['in-terminal', 'bg-live', 'bg-stale-pid', 'bg-stopped', 'other-term', 'work-bg']);
   const stale = host.list(h).sessions.find((s) => s.name === 'bg-stale-pid');
-  assert.strictEqual(stale.running, false);
+  assert.strictEqual(stale?.running, false);
   assert.strictEqual(stale.pid, null);
   assert.strictEqual(stale.status, null);
 });
@@ -152,7 +158,7 @@ test('an account whose claude fails is reported and the rest still list', (t) =>
   const { home, h } = setup(t);
   const inner = h.exec;
   h.exec = (bin, args, opts) =>
-    args[0] === 'agents' && opts.env.CLAUDE_CONFIG_DIR
+    args[0] === 'agents' && opts?.env?.CLAUDE_CONFIG_DIR
       ? { code: 1, stdout: '', stderr: 'boom' }
       : inner(bin, args, opts);
   const r = host.list(h);
@@ -170,11 +176,11 @@ test('resolve: id prefix, exact name, part of a name; a running background copy 
   assert.strictEqual(host.resolve(h, 'stopped').session.id, 'eeee5555');
   assert.throws(
     () => host.resolve(h, 'bg-'),
-    (e) => e.code === 'ambiguous',
+    (e: Failure) => e.code === 'ambiguous',
   );
   assert.throws(
     () => host.resolve(h, 'zzz-unknown'),
-    (e) => e.code === 'not-found',
+    (e: Failure) => e.code === 'not-found',
   );
 });
 
@@ -182,7 +188,7 @@ test('stop refuses an interactive session', (t) => {
   const { h, calls } = setup(t);
   assert.throws(
     () => host.stop(h, { query: 'in-terminal' }),
-    (e) => e.code === 'refused' && /open in a terminal, not a background session/.test(e.message),
+    (e: Failure) => e.code === 'refused' && e.message.includes('open in a terminal, not a background session'),
   );
   assert.ok(!calls.some((c) => c.args[0] === 'stop'));
   const r = host.stop(h, { query: 'bg-live' });

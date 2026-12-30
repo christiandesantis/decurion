@@ -11,7 +11,7 @@ test("the argv of open and trust runs as it is, on the session's account, whatev
   const work = path.join(home, '.claude-work');
   json('new', '--name', 'here', 'go');
   assert.strictEqual(run(['new', '--path', client, '--name', 'there', 'go']).status, 0);
-  const attach = (name, configDir) => {
+  const attach = (name: string, configDir: string) => {
     const { argv } = json('open', name);
     const r = cp.spawnSync(argv[0], argv.slice(1), {
       encoding: 'utf8',

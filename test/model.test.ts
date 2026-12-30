@@ -1,16 +1,22 @@
 /** One model for every kind of session: where it comes from, its key, and that `can` says what the commands then do. */
 
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import type { Abilities } from '../src/harness/index.ts';
+import type { Session } from '../src/output/schema.ts';
+import type { Exec } from '../src/util/programs.ts';
 import { WORK, socketPath, writeKey, tmpHome, write, dirs, fakeExec, hostDeps, cli } from './helpers.ts';
 
 const NOW = Date.parse('2026-11-30T20:00:00.000Z');
-const uuid = (n) => `0000000${n.toString(16)}-1111-4222-8333-444444444444`;
+const uuid = (n: number) => `0000000${n.toString(16)}-1111-4222-8333-444444444444`;
 const NONE = { read: false, message: false, prompt: false, answer: false, attach: false, stop: false, wake: false };
-const can = (...names) => ({ ...NONE, ...Object.fromEntries(names.map((n) => [n, true])) });
+const can = (...names: (keyof Abilities)[]): Abilities => ({
+  ...NONE,
+  ...Object.fromEntries(names.map((n) => [n, true])),
+});
 const LOOKED_AT = can('read', 'message');
 
 // What each process says about how it was started, and what that makes it.
@@ -24,21 +30,29 @@ const STARTED = [
 ];
 
 /** A machine with a session of every kind, each with a conversation and one inbox that takes every message. */
-async function machine(t) {
+async function machine(t: TestContext) {
   const home = tmpHome(t);
   dirs(home, ['.claude', '.claude-work', 'code/shop*']);
   const base = path.join(home, '.claude');
   const cwd = path.join(home, 'code/shop');
-  const slug = (root) => path.join(root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
+  const slug = (root: string) => path.join(root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
   const socket = socketPath(home);
   const server = net.createServer((c) => c.resume());
-  await new Promise((r) => {
+  await new Promise<void>((r) => {
     server.listen(socket, r);
   });
   t.after(() => server.close());
-  const listed = [];
-  const live = new Set();
-  const talk = (n, { root = base, entrypoint = 'cli', extra = {}, title = null } = {}) =>
+  const listed: { id?: string; sessionId: string; [key: string]: unknown }[] = [];
+  const live = new Set<number | null>();
+  const talk = (
+    n: number,
+    {
+      root = base,
+      entrypoint = 'cli',
+      extra = {},
+      title = null,
+    }: { root?: string; entrypoint?: string; extra?: object; title?: string | null } = {},
+  ) =>
     write(
       path.join(slug(root), `${uuid(n)}.jsonl`),
       [
@@ -65,7 +79,7 @@ async function machine(t) {
         .map((e) => `${JSON.stringify(e)}\n`)
         .join(''),
     );
-  const runs = (pid, entry, { inbox = true } = {}) => {
+  const runs = (pid: number, entry: object, { inbox = true } = {}) => {
     live.add(pid);
     write(path.join(base, `sessions/${pid}.json`), {
       pid,
@@ -76,7 +90,12 @@ async function machine(t) {
     });
     writeKey(base, pid, socket, 'key');
   };
-  const process_ = (n, name, entrypoint, { host = entrypoint === 'claude-desktop', ...opts } = {}) => {
+  const process_ = (
+    n: number,
+    name: string,
+    entrypoint: string | undefined,
+    { host = entrypoint === 'claude-desktop', ...opts }: { host?: boolean; inbox?: boolean } = {},
+  ) => {
     listed.push({
       pid: 100 + n,
       kind: 'interactive',
@@ -98,7 +117,7 @@ async function machine(t) {
       opts,
     );
   };
-  const job = (n, name, { running = false, state = {} } = {}) => {
+  const job = (n: number, name: string, { running = false, state = {} } = {}) => {
     const id = uuid(n).slice(0, 8);
     listed.push({
       id,
@@ -120,14 +139,17 @@ async function machine(t) {
     if (running) runs(100 + n, { kind: 'bg', entrypoint: 'cli', jobId: id, sessionId: uuid(n), name });
   };
   const fx = fakeExec({ home, agents: { [base]: listed } });
-  const exec = (bin, args, opts) => {
-    if (args[0] === 'respawn')
-      runs(900, { kind: 'bg', jobId: args[1], sessionId: listed.find((s) => s.id === args[1]).sessionId });
+  const exec: Exec = (bin, args, opts) => {
+    if (args[0] === 'respawn') {
+      const woken = listed.find((s) => s.id === args[1]);
+      assert.ok(woken);
+      runs(900, { kind: 'bg', jobId: args[1], sessionId: woken.sessionId });
+    }
     return fx.exec(bin, args, opts);
   };
   const d = hostDeps(home, { exec, now: () => NOW, config: { accounts: [WORK], hosts: [{ name: 'hub' }] } });
   d.isLive = (pid) => live.has(pid);
-  const run = async (...argv) => {
+  const run = async (...argv: string[]) => {
     const r = await cli([...argv, '--json'], {
       here: 'laptop',
       hostDeps: d,
@@ -137,7 +159,7 @@ async function machine(t) {
     });
     return r.error ? { ok: false, code: r.error.code, error: r.error.message } : JSON.parse(r.stdout);
   };
-  const text = async (...argv) =>
+  const text = async (...argv: string[]) =>
     (
       await cli(argv, {
         here: 'laptop',
@@ -150,10 +172,11 @@ async function machine(t) {
   return { home, base, cwd, slug, socket, d, talk, process_, job, runs, run, text };
 }
 
-const byName = (j) => Object.fromEntries(j.sessions.map((s) => [s.name, s]));
+const byName = (j: { sessions: (Session & { name: string })[] }) =>
+  Object.fromEntries(j.sessions.map((s) => [s.name, s]));
 
 /** Do to a session what each ability names, by its key, and give which of them worked. */
-async function tried(run, key) {
+async function tried(run: Awaited<ReturnType<typeof machine>>['run'], key: string) {
   const worked = {
     read: (await run('search', key, 'till')).ok && (await run('read', key, '--turns', '1')).ok,
     message: (await run('send', key, 'hello')).ok,
@@ -218,14 +241,17 @@ test('can: what it says of each kind of session is what the commands do', async 
     'never prompted': can('prompt', 'answer', 'attach', 'wake'),
   };
   assert.deepStrictEqual(Object.fromEntries(Object.entries(s).map(([name, x]) => [name, x.can])), expected);
-  for (const [name, x] of Object.entries(s)) assert.deepStrictEqual(await tried(run, x.key), x.can, name);
+  for (const [name, x] of Object.entries(s)) {
+    assert.ok(x.key, name);
+    assert.deepStrictEqual(await tried(run, x.key), x.can, name);
+  }
 });
 
 test('a refusal says where the session is, in words that are true of it', async (t) => {
   const { process_, job, run, text } = await machine(t);
   STARTED.forEach(([origin, entrypoint], i) => process_(i + 1, origin, entrypoint));
   job(12, 'tail', { state: { template: 'exec' } });
-  const why = async (...argv) => (await run(...argv)).error;
+  const why = async (...argv: string[]) => (await run(...argv)).error;
   assert.match(await why('stop', 'desktop'), /belongs to the Claude Desktop app/);
   assert.match(await why('open', 'editor'), /is open in an editor/);
   assert.match(await why('wake', 'script'), /belongs to a script or program/);
@@ -244,6 +270,7 @@ test('a session that is just ending is not held by itself: it can be opened agai
   runs(101, { kind: 'bg', entrypoint: 'cli', jobId: uuid(1).slice(0, 8), sessionId: uuid(1) });
   const s = byName(await run('ls'))['just stopped'];
   assert.deepStrictEqual([s.heldElsewhere, s.can.attach, s.can.wake], [false, true, true]);
+  assert.ok(s.key);
   assert.strictEqual((await run('open', s.key)).ok, true);
 });
 
@@ -251,10 +278,10 @@ test('inside a session, a message to that session is not on offer', async (t) =>
   const { process_, talk, d, socket, run } = await machine(t);
   process_(1, 'me', 'claude-desktop');
   talk(1);
-  d.env.CLAUDE_CODE_MESSAGING_SOCKET = socket;
-  d.env.CLAUDE_PID = '101';
+  d.env = { ...d.env, CLAUDE_CODE_MESSAGING_SOCKET: socket, CLAUDE_PID: '101' };
   const { me } = byName(await run('ls'));
   assert.deepStrictEqual(me.can, can('read'));
+  assert.ok(me.key);
   assert.match((await run('send', me.key, 'hi')).error, /is the session sending the message/);
 });
 
@@ -266,7 +293,7 @@ test('key: host, account and conversation, unlike the short id never the same tw
   job(3, 'shop');
   talk(3);
   process_(3, 'shop', 'cli');
-  const { sessions } = await run('ls');
+  const { sessions }: { sessions: Session[] } = await run('ls');
   const keys = sessions.map((s) => s.key);
   assert.deepStrictEqual([...keys].sort(), [
     `laptop/default/${uuid(1)}`,
@@ -275,12 +302,15 @@ test('key: host, account and conversation, unlike the short id never the same tw
     `laptop/default/${uuid(3)}+103`,
   ]);
   assert.strictEqual(
-    sessions.find((s) => s.pid === 103).key,
+    sessions.find((s) => s.pid === 103)?.key,
     `laptop/default/${uuid(3)}+103`,
     'a second process on a conversation is told apart by its pid',
   );
   assert.strictEqual((await run('summary', 'same name')).code, 'ambiguous');
-  for (const key of keys) assert.strictEqual((await run('summary', key)).session.key, key);
+  for (const key of keys) {
+    assert.ok(key);
+    assert.strictEqual((await run('summary', key)).session.key, key);
+  }
   assert.strictEqual((await run('summary', 'shop')).session.id, uuid(3).slice(0, 8), 'names go on working');
   assert.strictEqual((await run('stop', 'laptop/default/00000003')).code, 'not-found', 'a key is whole or it is none');
 });
@@ -336,11 +366,11 @@ test('ls --ended: conversations no process has any more, marked as found, and on
   write(path.join(slug(base), `${uuid(6)}.jsonl`), '{"type":"mode","mode":"normal"}\n');
   fs.utimesSync(path.join(slug(base), `${uuid(3)}.jsonl`), new Date(NOW), new Date(NOW));
   assert.deepStrictEqual(
-    (await run('ls')).sessions.map((s) => s.found),
+    (await run('ls')).sessions.map((s: Session) => s.found),
     [false, false],
   );
   const j = await run('ls', '--ended');
-  const found = j.sessions.filter((s) => s.found);
+  const found: Session[] = j.sessions.filter((s: Session) => s.found);
   assert.deepStrictEqual(found.map((s) => [s.sessionId, s.origin, s.kind, s.name, s.account]).sort(), [
     [uuid(3), 'desktop', 'interactive', 'an older app session', 'default'],
     [uuid(4), 'background', 'background', 'removed from the list', 'default'],
@@ -348,18 +378,24 @@ test('ls --ended: conversations no process has any more, marked as found, and on
     [uuid(7), 'unknown', 'interactive', 'run by an app session', 'default'],
   ]);
   const one = found.find((s) => s.origin === 'desktop');
+  assert.ok(one);
   assert.deepStrictEqual(
     [one.id, one.running, one.activity, one.class, one.startedAt, one.elsewhere],
     [null, false, 'asleep', null, Date.parse('2026-11-30T10:00:00.000Z'), []],
   );
-  assert.deepStrictEqual([one.sleep.claim, one.sleep.since], ['ended', '2026-11-30T10:05:00.000Z']);
+  assert.deepStrictEqual([one.sleep?.claim, one.sleep?.since], ['ended', '2026-11-30T10:05:00.000Z']);
   assert.strictEqual(j.unfinished, 1, 'an ended one is not work that was left');
   for (const s of found) {
     assert.deepStrictEqual(s.can, can('read'));
+    assert.ok(s.key);
     assert.deepStrictEqual(await tried(run, s.key), s.can, s.origin);
   }
+  assert.ok(one.key);
   assert.match((await run('send', one.key, 'hi')).error, /has ended/);
-  assert.match((await run('done', found.find((s) => s.origin === 'background').key)).error, /has ended/);
+  const removed = found.find((s) => s.origin === 'background');
+  assert.ok(removed?.key);
+  assert.match((await run('done', removed.key)).error, /has ended/);
+  assert.ok(one.sessionId);
   assert.strictEqual(
     (await run('summary', one.sessionId)).lastMessage.text,
     'The till is mended.',
@@ -382,6 +418,6 @@ test('ls --origin keeps one kind', async (t) => {
   process_(2, 'term', 'cli');
   job(3, 'bg');
   const j = await run('ls', '--origin', 'desktop');
-  assert.deepStrictEqual([j.sessions.map((s) => s.name), j.unfinished], [['app'], 0]);
+  assert.deepStrictEqual([j.sessions.map((s: Session) => s.name), j.unfinished], [['app'], 0]);
   assert.strictEqual((await run('ls', '--origin', 'fridge')).code, 'usage');
 });

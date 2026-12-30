@@ -1,25 +1,30 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { searchView } from '../src/output/text.ts';
 import * as host from './parts.ts';
+import type { RootRef, Turn, TurnItem } from '../src/harness/types.ts';
+import type { Failure } from '../src/util/errors.ts';
 import { tmpHome, write, dirs, fakeExec, hostDeps } from './helpers.ts';
 
-const at = (n) => `2026-11-26T10:${String(n).padStart(2, '0')}:00.000Z`;
-const user = (n, content, extra = {}) => ({
+const at = (n: number) => `2026-11-26T10:${String(n).padStart(2, '0')}:00.000Z`;
+const user = (n: number, content: string | object[], extra: object = {}) => ({
   type: 'user',
   isSidechain: false,
   timestamp: at(n),
   message: { role: 'user', content },
   ...extra,
 });
-const said = (n, ...blocks) => ({
+const said = (n: number, ...blocks: object[]) => ({
   type: 'assistant',
   isSidechain: false,
   timestamp: at(n),
   message: { role: 'assistant', content: blocks },
 });
-const text = (t) => ({ type: 'text', text: t });
+const text = (t: string) => ({ type: 'text', text: t });
+// A tool call has no text of its own.
+const textOf = (i: TurnItem) => ('text' in i ? i.text : undefined);
 
 /** A conversation with one of every kind of entry a transcript holds. */
 const CONVERSATION = [
@@ -66,13 +71,13 @@ const CONVERSATION = [
   said(17, text('Hello phone.')),
 ];
 
-function writeTranscript(file, entries) {
+function writeTranscript(file: string, entries: readonly (string | object)[]) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, entries.map((e) => (typeof e === 'string' ? e : JSON.stringify(e))).join('\n') + '\n');
 }
 
 /** A host with the conversation as a background job (with job state) and as an interactive session. */
-function setup(t) {
+function setup(t: TestContext) {
   const home = tmpHome(t);
   dirs(home, ['.claude', 'code/k']);
   const base = path.join(home, '.claude');
@@ -107,7 +112,9 @@ function setup(t) {
 }
 
 test('entry kinds: what starts a turn and what belongs to one', () => {
-  const kinds = CONVERSATION.filter((e) => typeof e !== 'string' && e.type === 'user').map((e) => host.entryKind(e));
+  const kinds = CONVERSATION.filter((e) => typeof e !== 'string')
+    .filter((e) => e.type === 'user')
+    .map((e) => host.entryKind(e));
   assert.deepStrictEqual(kinds, [
     'user',
     'tool',
@@ -129,7 +136,7 @@ test('entry kinds: what starts a turn and what belongs to one', () => {
 
 test('turns: one per message from outside, numbered from 1; thinking, sidechains and compaction summaries never appear', (t) => {
   const { bgFile } = setup(t);
-  const turns = [];
+  const turns: Turn[] = [];
   const scan = host.scanTurns(bgFile, {}, (x) => turns.push(x));
   assert.deepStrictEqual(scan, { turns: 6, customTitle: 'my-job', aiTitle: 'Deploy pipeline', openCall: null });
   assert.deepStrictEqual(
@@ -144,14 +151,14 @@ test('turns: one per message from outside, numbered from 1; thinking, sidechains
     ],
   );
   assert.deepStrictEqual(
-    turns[0].items.map((i) => [i.type, i.text]),
+    turns[0].items.map((i) => [i.type, textOf(i)]),
     [
       ['text', 'Starting on it.'],
       ['text', 'Found two files.'],
     ],
   );
   assert.deepStrictEqual(
-    turns[2].items.map((i) => [i.type, i.text]),
+    turns[2].items.map((i) => [i.type, textOf(i)]),
     [['output', 'Set model to Opus']],
   );
   const all = JSON.stringify(turns);
@@ -166,15 +173,15 @@ test('turns with tools: tool calls, their results and meta lines are kept, resul
     ...CONVERSATION.slice(0, 6),
     user(18, [{ type: 'tool_result', tool_use_id: 't2', content: [text('x'.repeat(5000))] }]),
   ]);
-  const turns = [];
+  const turns: Turn[] = [];
   host.scanTurns(file, { tools: true }, (x) => turns.push(x));
   assert.deepStrictEqual(
     turns[0].items.map((i) => i.type),
     ['text', 'tool', 'result', 'text', 'meta', 'result'],
   );
   assert.deepStrictEqual(turns[0].items[1], { type: 'tool', name: 'Bash', input: 'ls /srv' });
-  assert.strictEqual(turns[0].items[2].text, 'file-a\nfile-b');
-  assert.match(turns[0].items[5].text, /^x{4000}\n\[cut at 4000 characters\]$/);
+  assert.strictEqual(textOf(turns[0].items[2]), 'file-a\nfile-b');
+  assert.match(textOf(turns[0].items[5]) ?? '', /^x{4000}\n\[cut at 4000 characters\]$/);
 });
 
 test('a line longer than a read chunk is still one line', (t) => {
@@ -186,9 +193,9 @@ test('a line longer than a read chunk is still one line', (t) => {
     said(2, text(long)),
     user(3, 'next', { origin: { kind: 'human' } }),
   ]);
-  const turns = [];
+  const turns: Turn[] = [];
   assert.strictEqual(host.scanTurns(file, {}, (x) => turns.push(x)).turns, 2);
-  assert.strictEqual(turns[0].items[0].text.length, long.length);
+  assert.strictEqual(textOf(turns[0].items[0])?.length, long.length);
 });
 
 test('summary of a background session: its job state, names, last prompts from a person and last message', (t) => {
@@ -260,12 +267,19 @@ test('search: every word, newest first, paginated, with a snippet from the part 
   assert.strictEqual(host.search(h, { query: 'my-job', words: ['compact-summary'] }).total, 0);
   assert.throws(
     () => host.search(h, { query: 'my-job', words: [] }),
-    (e) => e.code === 'usage',
+    (e: Failure) => e.code === 'usage',
   );
   assert.throws(
     () => host.search(h, { query: 'my-job', words: ['x'], limit: 0 }),
-    (e) => e.code === 'usage',
+    (e: Failure) => e.code === 'usage',
   );
+});
+
+test('search: a page after the last hit says that there is nothing on it', (t) => {
+  const { h } = setup(t);
+  const r = host.search(h, { query: 'my-job', words: ['deploy'], offset: 50 });
+  assert.deepStrictEqual([r.matches, r.next, r.total > 0], [[], null, true]);
+  assert.match(searchView({ ...r, host: 'laptop', hostFlag: '' }), /turns hold "deploy"; none after the first 50$/);
 });
 
 test('snippets are cut around the first word with dots on the cut sides, whitespace collapsed', () => {
@@ -298,7 +312,7 @@ test('read: one turn, a range, to the end; text only unless --tools', (t) => {
   assert.strictEqual(host.read(h, { query: 'my-job', turns: '5-99' }).to, 6);
   assert.throws(
     () => host.read(h, { query: 'my-job', turns: '9' }),
-    (e) => e.code === 'not-found' && /it has 6 turns/.test(e.message),
+    (e: Failure) => e.code === 'not-found' && e.message.includes('it has 6 turns'),
   );
 });
 
@@ -309,14 +323,14 @@ test('turn ranges: A, A-B, A-; nothing else', () => {
   for (const bad of ['', 'x', '0', '5-2', '-3', '1,2'])
     assert.throws(
       () => host.parseTurns(bad),
-      (e) => e.code === 'usage',
+      (e: Failure) => e.code === 'usage',
       bad,
     );
 });
 
 test("the transcript is found by the job's record, by its folder, or under any project folder", (t) => {
   const home = tmpHome(t);
-  const root = { account: 'default', dir: path.join(home, '.claude') };
+  const root: RootRef = { account: 'default', dir: path.join(home, '.claude'), plain: true };
   const elsewhere = path.join(root.dir, 'projects', '-shortened-name-abc123', 'sid-1.jsonl');
   writeTranscript(elsewhere, []);
   assert.strictEqual(host.transcriptFile(root, { sessionId: 'sid-1', cwd: '/very/long/folder' }, null), elsewhere);
@@ -347,10 +361,10 @@ test('no transcript: summary still answers, search and read say so', (t) => {
   assert.deepStrictEqual([r.transcript, r.turns, r.prompts, r.lastMessage], [null, 0, [], null]);
   assert.throws(
     () => host.search(h, { query: 'fresh', words: ['x'] }),
-    (e) => e.code === 'not-found',
+    (e: Failure) => e.code === 'not-found',
   );
   assert.throws(
     () => host.read(h, { query: 'fresh', turns: '1' }),
-    (e) => e.code === 'not-found',
+    (e: Failure) => e.code === 'not-found',
   );
 });

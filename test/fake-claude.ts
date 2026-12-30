@@ -12,24 +12,34 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
+/** A session's saved state, as this fake writes and reads it. */
+interface Job {
+  id: string;
+  state: string;
+  sessionId: string;
+  name: string | undefined;
+  cwd: string;
+  prompt: string | null;
+}
+
 const WINDOWS = process.platform === 'win32';
 const root = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const args = process.argv.slice(2);
-const file = (...p) => path.join(root, ...p);
-const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
-const write = (f, data) => {
+const file = (...p: string[]) => path.join(root, ...p);
+const read = (f: string) => JSON.parse(fs.readFileSync(f, 'utf8'));
+const write = (f: string, data: unknown) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, JSON.stringify(data));
 };
 /** A file in a list, or an empty one: a session that starts or ends right now is half written, locked or gone. */
-const readIfThere = (f) => {
+const readIfThere = (f: string) => {
   try {
     return [read(f)];
   } catch {
     return [];
   }
 };
-const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const jobs = () =>
   (fs.existsSync(file('jobs')) ? fs.readdirSync(file('jobs')) : []).map((id) => read(file('jobs', id, 'state.json')));
 const registered = () =>
@@ -37,7 +47,7 @@ const registered = () =>
     (f) => readIfThere(file('sessions', f)),
   );
 
-function until(what, answer) {
+function until(what: string, answer: () => boolean) {
   for (let n = 0; n < 200; n++) {
     if (answer()) return;
     sleep(50);
@@ -45,24 +55,30 @@ function until(what, answer) {
   throw new Error(`waited too long for ${what}`);
 }
 
+/** A variable the test sets for this program. */
+function given(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
 /** Start a session's process and wait until it is registered. FAKE_LAUNCHER is this program as the test runs it. */
-function launch(job) {
+function launch(job: Job) {
   if (WINDOWS)
-    cp.spawnSync(process.env.FAKE_LAUNCHER, ['detach', job.id], { cwd: job.cwd, stdio: 'ignore', windowsHide: true });
-  else
-    cp.spawn(process.env.FAKE_LAUNCHER, ['serve', job.id], { cwd: job.cwd, detached: true, stdio: 'ignore' }).unref();
+    cp.spawnSync(given('FAKE_LAUNCHER'), ['detach', job.id], { cwd: job.cwd, stdio: 'ignore', windowsHide: true });
+  else cp.spawn(given('FAKE_LAUNCHER'), ['serve', job.id], { cwd: job.cwd, detached: true, stdio: 'ignore' }).unref();
   until('the session', () => registered().some((e) => e.jobId === job.id));
 }
 
 /** A session's process: registered under the pid of the program that started this script on Windows, else its own. */
-function serve(id) {
+function serve(id: string) {
   const job = read(file('jobs', id, 'state.json'));
   const pid = WINDOWS ? process.ppid : process.pid;
   const socket = WINDOWS
     ? `\\\\.\\pipe\\LOCAL\\fake-${crypto.randomUUID()}`
     : path.join(os.tmpdir(), `fake-${pid}.sock`);
   const transcript = file('projects', job.cwd.replace(/[^A-Za-z0-9]/g, '-'), `${job.sessionId}.jsonl`);
-  const say = (entry) => {
+  const say = (entry: object) => {
     fs.mkdirSync(path.dirname(transcript), { recursive: true });
     fs.appendFileSync(transcript, `${JSON.stringify({ timestamp: new Date().toISOString(), ...entry })}\n`);
   };
@@ -74,7 +90,7 @@ function serve(id) {
     let text = '';
     c.on('error', () => {});
     c.on('data', (d) => {
-      text += d;
+      text += d.toString();
     });
     c.on('end', () => {
       const lines = text
@@ -83,7 +99,7 @@ function serve(id) {
         .map((l) => JSON.parse(l));
       const auth = lines[0].type === 'auth' ? lines.shift() : null;
       // As Claude Code does: Windows needs the key, and says nothing when it is wrong.
-      if (WINDOWS && (!auth || auth.token !== token)) return;
+      if (WINDOWS && auth?.token !== token) return;
       for (const m of lines)
         say({ type: 'user', isMeta: true, origin: { kind: 'peer', msg_id: m.msg_id }, message: m.message });
     });
@@ -119,7 +135,7 @@ function serve(id) {
   }, 50);
 }
 
-const commands = {
+const commands: Record<string, () => string> = {
   '--version': () => '2.1.358 (Claude Code)',
   auth: () => '{"loggedIn":true}',
   agents: () =>
@@ -141,7 +157,7 @@ const commands = {
   '--bg': () => {
     const id = crypto.randomUUID().slice(0, 8);
     const end = args.indexOf('--');
-    const job = {
+    const job: Job = {
       id,
       state: 'done',
       sessionId: `${id}-full`,
@@ -170,6 +186,6 @@ const commands = {
 if (args[0] === 'serve') serve(args[1]);
 else if (args.length) {
   // the test runner starts every file in this folder, this one too
-  fs.appendFileSync(process.env.FAKE_CALLS, `${JSON.stringify(args)}\n`);
+  fs.appendFileSync(given('FAKE_CALLS'), `${JSON.stringify(args)}\n`);
   process.stdout.write(`${commands[args[0]]()}\n`);
 }
