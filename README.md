@@ -7,11 +7,11 @@ read, message and bring back any of them. The tool is Decurion, the command you 
 $ agents ls
 HOST    ACCOUNT  NAME            ID        STATUS                      KIND        FOLDER
 devbox  default  payments        1c9e04ab  asleep 3h, waiting for you  background  ~/code/shop
-devbox  default  nightly-import  77b0d2f1  asleep 9h, interrupted      background  ~/code/import
+devbox  default  nightly-import  77b0d2f1  asleep 9h, interrupted      background  ~/import
 laptop  default  docs-rewrite    e2a4c610  busy, working               background  ~/code/docs
 laptop  default  try-things      5d20b7aa  idle                        terminal    ~/code/shop
-devbox  work     api-review      91c0de55  waiting: permission prompt  background  ~/client/api
-devbox  work     new-invoices    0b7714fe  busy                        desktop     ~/client/billing
+devbox  work     api-review      91c0de55  waiting: permission prompt  background  ~/api
+devbox  work     new-invoices    0b7714fe  busy                        desktop     ~/billing
 ```
 
 Claude Code's own list covers one account on one machine, and the Claude apps show the sessions of one
@@ -33,14 +33,14 @@ permission and keeps the conversation. Claude Code is one, Codex is another. Dec
 harness, and replaces none. It is the layer above: it knows where your sessions are and reaches them.
 
 ```mermaid
-flowchart TB
-    you["You, or a program of yours"] -->|"agents ls, new, send, ..."| here
+flowchart LR
+    you["You, or<br/>your program"] -->|agents| here
     subgraph laptop["Your laptop"]
-        here["Decurion"] --> lc["Claude Code<br/>default account"]
+        here["Decurion"] --> lc["Claude Code"]
     end
-    here -->|"ssh: the request, and the code that answers it"| there
+    here -->|"ssh"| there
     subgraph devbox["Another machine"]
-        there["Decurion, while the request runs"] --> dc["Claude Code<br/>default account"]
+        there["Decurion, only while<br/>it answers"] --> dc["Claude Code<br/>default account"]
         there --> dw["Claude Code<br/>work account"]
     end
 ```
@@ -168,7 +168,7 @@ nightly-import  77b0d2f1  on devbox, default account
 status   asleep 9h, interrupted
 asked    Import the March invoices and tell me what does not add up
 cut off  in Bash: npm run import -- --month 2026-03 (it may or may not have finished)
-folder   /home/ada/code/import
+folder   /home/ada/import
 turns    4; agents read --host devbox 77b0d2f1 --turns 3-4
 
 last message (turn 4, 2026-12-30 03:00 UTC):
