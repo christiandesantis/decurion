@@ -263,10 +263,10 @@ test('open without a terminal refuses and names --print, which prints the comman
 
 test('open refuses a session that is open in a terminal', async (t) => {
   const local = localHost(t);
-  const { ssh } = stubSsh({ devbox: () => found('name', row({ id: null, name: 'in-term', kind: 'interactive' })) });
+  const { ssh } = stubSsh({ devbox: () => found('name', row({ id: null, name: 'in-term', kind: 'interactive', origin: 'terminal' })) });
   const r = await cli(['open', 'in-term', '--host', 'devbox'], { here: 'laptop', ssh, hostDeps: local.hostDeps, tty: true, spawn: () => assert.fail('nothing to open') });
   assert.strictEqual(r.code, 4);
-  assert.match(r.error.message, /already open in a terminal/);
+  assert.match(r.error.message, /is open in a terminal/);
 });
 
 test('open with no name: a numbered list of background sessions, then the one picked is opened', async (t) => {

@@ -14,7 +14,8 @@ const cp = require('node:child_process');
 const json = require('../lib/json');
 const { localArgv, socketPath, writeKey, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli } = require('./helpers');
 
-const SESSION = ['host', 'account', 'id', 'sessionId', 'name', 'kind', 'activity', 'running', 'pid', 'status', 'state', 'waitingFor', 'needs', 'cwd', 'startedAt', 'rc', 'link', 'class', 'heldElsewhere', 'job', 'sleep', 'lastMessage', 'subagents'];
+const SESSION = ['host', 'account', 'id', 'sessionId', 'name', 'kind', 'activity', 'running', 'pid', 'status', 'state', 'waitingFor', 'needs', 'cwd', 'startedAt', 'rc', 'link', 'class', 'heldElsewhere', 'job', 'sleep', 'lastMessage', 'subagents', 'key', 'origin', 'can', 'elsewhere', 'found'];
+const CAN = ['read', 'message', 'prompt', 'answer', 'attach', 'stop', 'wake'];
 const JOB = ['state', 'tempo', 'detail', 'needs', 'suggestedReply', 'intent', 'updatedAt', 'result'];
 const SLEEP = ['claim', 'since', 'cause', 'state', 'needs', 'mark'];
 const MARK = ['mark', 'at', 'handoff', 'note', 'wokenAt', 'auto'];
@@ -92,8 +93,11 @@ test('ls: the envelope, the hosts and every key of a session', async (t) => {
       { id: 'one', parent: 'aaaa0001-full', parentKind: 'session', type: 'Explore', description: 'look at one', model: 'some-model', state: 'running', startedAt: at('17:01'), updatedAt: waiting.subagents[0].updatedAt },
       { id: 'two', parent: 'one', parentKind: 'subagent', type: 'Explore', description: 'look at two', model: 'some-model', state: 'finished', startedAt: at('17:02'), updatedAt: waiting.subagents[1].updatedAt },
     ],
+    key: 'laptop/default/aaaa0001-full', origin: 'background', can: { read: true, message: true, prompt: true, answer: true, attach: true, stop: true, wake: false },
+    elsewhere: [{ where: 'remote-control', link: 'https://claude.ai/code/session_01pay' }], found: false,
   });
   keys(waiting, SESSION);
+  keys(waiting.can, CAN);
   keys(waiting.job, JOB);
   keys(waiting.subagents[0], SUBAGENT);
   assert.strictEqual(asleep.activity, 'asleep');

@@ -22,7 +22,7 @@ function setup(t) {
     ],
     [work]: [{ pid: 201, id: 'wwww0001', kind: 'background', cwd: '/w/a', sessionId: 'wwww0001-0000', name: 'work-bg', status: 'idle', state: 'done', startedAt: 7 }],
   };
-  write(path.join(base, 'sessions/101.json'), { pid: 101, kind: 'interactive', sessionId: 'aaaa1111-0000', bridgeSessionId: 'session_01abc' });
+  write(path.join(base, 'sessions/101.json'), { pid: 101, kind: 'interactive', entrypoint: 'cli', sessionId: 'aaaa1111-0000', bridgeSessionId: 'session_01abc' });
   write(path.join(base, 'sessions/103.json'), { pid: 103, kind: 'bg', jobId: 'cccc3333', sessionId: 'cccc3333-0000', bridgeSessionId: 'session_01bg' });
   write(path.join(base, 'sessions/106.json'), { pid: 106, kind: 'interactive', sessionId: 'ffff6666-0000' });
   write(path.join(work, 'sessions/201.json'), { pid: 201, kind: 'bg', jobId: 'wwww0001', sessionId: 'wwww0001-0000' });
