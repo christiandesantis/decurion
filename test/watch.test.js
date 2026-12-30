@@ -41,6 +41,12 @@ test('every session first, then ready, then only what changed', async () => {
   assert.deepStrictEqual([...new Set(waits)], [2000]);
 });
 
+test('one conversation open in two terminals is two sessions to follow', async () => {
+  const open = (pid, key) => s(null, { sessionId: 'one', name: `pid ${pid}`, kind: 'interactive', pid, key, class: null });
+  const { events } = await follow({ laptop: [ok([open(1, 'default/one'), open(2, 'default/one+2')]), ok([open(1, 'default/one')])] });
+  assert.deepStrictEqual(events, ['added pid 1 idle', 'added pid 2 idle', 'ready', 'removed pid 2 idle']);
+});
+
 test('a host that stops answering keeps its sessions and is told once, and again when it is back', async () => {
   const { events, raw } = await follow({ laptop: [ok([s('a')]), down, down, ok([s('a')])] });
   assert.deepStrictEqual(events, ['added a idle', 'ready', 'host laptop false timed out', 'host laptop true null']);

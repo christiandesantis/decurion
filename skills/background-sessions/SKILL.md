@@ -13,6 +13,7 @@ work is long, needs its own follow-up, or is something the user will want to ste
 
 ```bash
 agents ls                                       # every session, possibly unfinished first
+agents ls --ended --origin desktop              # also ended ones, here of the Desktop app
 agents new "Read docs/spec.md and start on it" --name payments      # here; --path DIR elsewhere
 agents summary payments                         # what it does, needs, was asked; last message
 agents search payments deploy key               # turns that hold every word, newest first
@@ -29,6 +30,8 @@ agents wake payments                            # restart a sleeping one
 - Stop, park, finish, wake or message only sessions you started or the user named.
 - Never trust a folder for the user. When `new` is refused as untrusted, ask them to run the
   `agents trust` command it prints.
+- Sessions of a terminal, an editor or the Desktop app are listed too. You can read and message
+  those, nothing else; `can` in the `--json` output says it for each.
 - `agents open` and `agents trust` need the user's own terminal. Give them the command.
 - Put a long brief in a file and point the prompt at it. Give every session a `--name`: that is
   its address.

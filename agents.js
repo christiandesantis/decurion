@@ -22,23 +22,26 @@ const service = require('./lib/service');
 const watcher = require('./lib/watch');
 const { version } = require('./package.json');
 
-const RC_SETTINGS = '{"remoteControlAtStartup":true}';
 const NETWORK_WAIT_MS = 90000; // how long boot waits for the network before respawning anyway
 
 const HELP = `agents: Claude Code background sessions from the command line
 
   agents [--account A] [--host H]   open Claude Code's agent view
-  agents ls [--all] [--unfinished] [--last-message] [--subagents]
+  agents ls [--all] [--unfinished] [--ended] [--origin O] [--last-message] [--subagents]
                                     every session. Sleeping ones that may have work left come
                                     first, with how long they have slept and why; ones marked done
                                     only with --all. --unfinished lists only the first kind.
+                                    --ended adds the conversations of sessions that ended and that
+                                    Claude Code no longer lists. --origin keeps one of background,
+                                    terminal, desktop, editor, script, cloud and unknown.
                                     --last-message and --subagents add those to --json
   agents watch [--interval SECONDS] [--last-message] [--subagents]
                                     one JSON line for each change to a session, until stopped
   agents new [prompt] [--project P | --path DIR] [--name N] [--worktree W] [--model M]
              [--effort E] [--remote-control | --no-remote-control]
                                     start a background session, in this folder unless told
-                                    otherwise. A prompt that starts with a dash goes after --
+                                    otherwise, or in the config's defaultFolder when this one is the
+                                    home folder. A prompt that starts with a dash goes after --
   agents new --from <name|id> [prompt]
                                     a fresh session in the folder and account of a parked one, its
                                     first prompt pointing at that session's handoff
@@ -65,12 +68,15 @@ const HELP = `agents: Claude Code background sessions from the command line
                                     mark a session done and stop it; ls hides it
   agents wake <name|id>             restart a sleeping session without attaching
   agents service install | uninstall | status [--dry-run]
-                                    the systemd user units that bring sessions back after a reboot
+                                    what brings sessions back after a reboot: systemd user units, or
+                                    launch agents on macOS
   agents snapshot | boot [--dry-run]
-                                    what those units run
+                                    what those run
   agents version
 
-  Every command takes --json (README, "JSON output"), --account NAME and --host NAME; accounts
+  In place of <name|id> every command takes a session's key, which --json gives: host, account
+  and conversation, never the same for two. All take --json (README, "JSON output"), --account
+  NAME and --host NAME; accounts
   and hosts beyond this machine's own come from the config file. park and done take --self
   inside a session. A turn is a message that came into the conversation from outside (a prompt,
   another session's message, a notification, a slash command) and everything up to the next one;
@@ -104,16 +110,30 @@ function sid(s) {
   return s.id || (s.sessionId || '').slice(0, 8);
 }
 
+const KEY = /^(.+)\/([A-Za-z0-9][\w-]*\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\+\w+)?)$/;
+
+/** A session's key (README, "A session") as its host and the rest; null for a name or id. */
+function readKey(query, opts, deps) {
+  const [, name, rest] = KEY.exec(query) || [];
+  if (!name) return null;
+  if (!fleet.hostOrder(deps).includes(name)) throw new AgentsError(`no host ${name} here, which the key ${query} names; hosts are ${fleet.hostOrder(deps).join(', ')}`, 'not-found');
+  const [account] = rest.split('/');
+  const picked = fleet.pickHost(opts, deps);
+  if ((picked && picked !== name) || (opts.account && opts.account !== account)) throw new UsageError(`the key names the ${account} account on ${name}; leave out --host and --account, or give the ones it names`);
+  return { host: name, query: rest };
+}
+
 /**
- * The host and session a name or id means. With a host given, only there. Otherwise an id
+ * The host and session a key, name or id means. A key says which host. With a host given, only there. Otherwise an id
  * found here is taken at once; a name is looked for on every host at the same time, and the
  * best kind of match wins (an id over an exact name over part of a name). More than one is
  * refused with the matches, so the caller picks with --host, --account or the id.
  */
 async function findTarget(query, opts, deps) {
   if (!query) throw new UsageError('a session name or id is needed');
-  const req = { op: 'find', query, account: opts.account };
-  const chosen = fleet.pickHost(opts, deps);
+  const key = readKey(String(query), opts, deps);
+  const req = { op: 'find', query: key ? key.query : query, account: opts.account };
+  const chosen = key ? key.host : fleet.pickHost(opts, deps);
   let found;
   if (chosen) {
     found = [{ host: chosen, ...(await fleet.run(chosen, req, deps)) }];
@@ -127,11 +147,12 @@ async function findTarget(query, opts, deps) {
   const best = Math.min(...ok.map((r) => ranks.indexOf(r.result.by)));
   const hits = ok.filter((r) => ranks.indexOf(r.result.by) === best)
     .flatMap((r) => r.result.matches.map((m) => ({ host: r.host, session: m.session, root: m.root, claudeBin: r.result.claudeBin })));
+  if (hits.length === 1 && hits[0].session.reported) throw new AgentsError(`refused: ${fleet.onlyReports(hits[0].host, hits[0].session)}`, 'refused');
   if (hits.length === 1) return hits[0];
   const down = found.filter((r) => !r.ok && r.code === 'unreachable').map((r) => r.host);
   const downNote = down.length ? ` (not reachable: ${down.join(', ')})` : '';
   if (hits.length > 1) {
-    const lines = hits.map((t) => `  ${t.host}  ${t.root.account}  ${t.session.name || '(unnamed)'}  ${sid(t.session)}  ${t.session.kind}${t.session.running ? '' : ', stopped'}`);
+    const lines = hits.map((t) => `  ${t.host}  ${t.root.account}  ${t.session.name || '(unnamed)'}  ${sid(t.session)}  ${host.originText(t.session)}${t.session.running ? '' : ', stopped'}`);
     throw new AgentsError(`"${query}" matches ${hits.length} sessions; pick one with --host or --account, or give the id${downNote}:\n${lines.join('\n')}`, 'ambiguous');
   }
   const failed = found.find((r) => !r.ok && r.code !== 'unreachable');
@@ -143,7 +164,7 @@ async function findTarget(query, opts, deps) {
 
 /** Run an operation on the host a session is on, naming the session exactly; throws what it answers with when it fails. */
 async function onTarget(t, req, deps) {
-  const res = await fleet.run(t.host, { query: t.session.id || t.session.sessionId, account: t.root.account, ...req }, deps);
+  const res = await fleet.run(t.host, { query: t.session.key || t.session.id || t.session.sessionId, account: t.root.account, ...req }, deps);
   if (!res.ok) throw fail(res, t.host === deps.here ? null : t.host);
   return { host: t.host, hostFlag: fleet.hostFlag(t.host, deps), ...res.result };
 }
@@ -175,13 +196,13 @@ async function cmdView(parsed, deps) {
   const res = await fleet.run(target, req, deps);
   if (!res.ok) throw fail(res, target === deps.here ? null : target);
   const { dir, root, claudeBin, remoteControl } = res.result;
-  const [bin, ...args] = claudeArgv(target, root, claudeBin, ['agents', ...(remoteControl ? ['--settings', RC_SETTINGS] : [])], deps, dir);
+  const [bin, ...args] = claudeArgv(target, root, claudeBin, host.agentViewArgs(remoteControl), deps, dir);
   return deps.spawn(bin, args, target === deps.here ? { cwd: dir } : {});
 }
 
 /** What ls and watch ask each host for. */
 function listRequest(opts) {
-  return { op: 'list', lastMessage: Boolean(opts.lastMessage), subagents: Boolean(opts.subagents) };
+  return { op: 'list', lastMessage: Boolean(opts.lastMessage), subagents: Boolean(opts.subagents), ended: Boolean(opts.ended) };
 }
 
 function onAccount(res, account) {
@@ -193,12 +214,13 @@ function onAccount(res, account) {
 /** `ls`: every session on every host, the possibly unfinished ones first, done ones hidden unless --all. */
 async function cmdList(parsed, deps) {
   const { opts } = parsed;
+  if (opts.origin !== undefined && !host.ORIGINS.includes(opts.origin)) throw new UsageError(`--origin is one of ${host.ORIGINS.join(', ')}`);
   const chosen = fleet.pickHost(opts, deps);
   const names = chosen ? [chosen] : fleet.hostOrder(deps);
   const hosts = (await fleet.fanOut(names, listRequest(opts), deps)).map((h) => onAccount(h, opts.account));
   // A host among several is only noted; when the one host asked about cannot list, that is the answer.
   if (hosts.length === 1 && !hosts[0].ok && hosts[0].code !== 'unreachable') throw fail(hosts[0], names[0] === deps.here ? null : names[0]);
-  const sessions = hosts.filter((h) => h.ok).flatMap((h) => h.result.sessions.map((s) => ({ host: h.host, ...s })));
+  const sessions = hosts.filter((h) => h.ok).flatMap((h) => h.result.sessions.map((s) => ({ host: h.host, ...s }))).filter((s) => !opts.origin || s.origin === opts.origin);
   const now = (deps.now || Date.now)();
   const arranged = view.arrange(sessions, { all: Boolean(opts.all), unfinished: Boolean(opts.unfinished) });
   emit(opts, opts.unfinished ? view.unfinishedView(hosts, arranged, now) : view.listView(hosts, arranged, now), json.listJson(deps.here, hosts, arranged, now));
@@ -264,7 +286,7 @@ async function cmdNew(parsed, deps) {
   if (opts.from !== undefined) {
     if (opts.project !== undefined || opts.path !== undefined) throw new UsageError('--from starts in the earlier session\'s folder; give no --project or --path');
     const src = await findTarget(String(opts.from), opts, deps);
-    if (src.session.kind !== 'background') throw new AgentsError(`${src.session.name || src.session.sessionId} is not a background session; --from takes a parked one`, 'refused');
+    if (src.session.kind !== 'background' || src.session.found) throw new AgentsError(`${src.session.name || src.session.sessionId} is not a background session; --from takes a parked one`, 'refused');
     if (!src.session.cwd) throw new AgentsError(`${src.session.name || src.session.id} has no folder on record`, 'refused');
     const mark = src.session.sleep && src.session.sleep.mark;
     from = { id: src.session.id, name: src.session.name, handoff: (mark && mark.handoff) || null };
@@ -331,7 +353,7 @@ async function pickSession(parsed, deps) {
   const chosen = fleet.pickHost(parsed.opts, deps);
   const hosts = (await fleet.fanOut(chosen ? [chosen] : fleet.hostOrder(deps), { op: 'list' }, deps)).map((h) => onAccount(h, parsed.opts.account));
   if (hosts.length === 1 && !hosts[0].ok) throw fail(hosts[0], hosts[0].host === deps.here ? null : hosts[0].host);
-  const rows = hosts.filter((h) => h.ok).flatMap((h) => h.result.sessions.filter((s) => s.kind === 'background')
+  const rows = hosts.filter((h) => h.ok).flatMap((h) => h.result.sessions.filter((s) => s.kind === 'background' && !s.wontOpen && !s.reported)
     .map((s) => ({ host: h.host, session: s, root: h.result.roots.find((r) => r.account === s.account), claudeBin: h.result.claudeBin, home: h.result.home })));
   const down = hosts.filter((h) => !h.ok).map((h) => `${h.host}: ${h.code === 'unreachable' ? 'unreachable' : 'failed'} (${h.error})`);
   out(`${[rows.length ? view.pickView(rows) : 'no background sessions', ...(down.length ? ['', ...down] : [])].join('\n')}\n`);
@@ -359,8 +381,9 @@ async function cmdOpen(parsed, deps) {
     return 0;
   }
   const s = t.session;
-  if (s.kind !== 'background') throw new AgentsError(`refused: ${s.name || s.sessionId} on ${t.host} is already open in a terminal; only background sessions can be attached to`, 'refused');
-  const argv = claudeArgv(t.host, t.root, t.claudeBin, ['attach', s.id], deps);
+  const why = host.notOurs(s) || (s.wontOpen && `${s.name || s.id} ${s.wontOpen}`);
+  if (why) throw new AgentsError(`refused: ${why}, on ${t.host}; only background sessions can be attached to`, 'refused');
+  const argv = claudeArgv(t.host, t.root, t.claudeBin, host.attachArgs(s.id), deps);
   if (print) {
     emit(opts, host.commandLine(argv, deps.platform), json.answer({ host: t.host, session: json.sessionOf(t.host, s), argv }));
     return 0;
@@ -394,7 +417,7 @@ async function cmdMark(parsed, deps, mark) {
   const { opts } = parsed;
   const verb = mark === 'parked' ? 'park' : 'done';
   const env = deps.env || process.env;
-  const selfId = env.CLAUDE_CODE_SESSION_ID || null;
+  const selfId = host.selfSessionId(env);
   if (mark === 'done' && opts.handoff !== undefined) throw new UsageError('--handoff belongs to agents park');
   let t;
   if (opts.self) {
@@ -466,6 +489,7 @@ async function cmdSend(parsed, deps) {
   if (!body.trim()) throw new UsageError('the message is empty; give it after the session, or - to read it from stdin');
   const t = await findTarget(parsed.positional[0], opts, deps);
   const s = t.session;
+  if (s.found) throw new AgentsError(`refused: ${s.name || s.sessionId} on ${t.host} has ended, so nothing is listening`, 'refused');
   if (!s.running) {
     const wake = `agents wake ${[fleet.hostFlag(t.host, deps), s.id].filter(Boolean).join(' ')}`;
     throw new AgentsError(`refused: ${s.name || s.id} (${t.root.account} account) on ${t.host} is asleep, so nothing is listening; wake it with ${wake} (or agents open), then send again`, 'refused');

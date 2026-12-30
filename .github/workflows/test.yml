@@ -62,6 +62,33 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
   # The real Claude Code with a stand-in for its API: no account and no credential.
+  claude-elsewhere:
+    name: Claude Code on ${{ matrix.os }}, ${{ matrix.part }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        part: [sessions, messages, origins, boot, terminal]
+        include:
+          - { os: macos-latest, part: launchd }
+    env:
+      CLAUDE_VERSION: 2.1.358
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm install --global "@anthropic-ai/claude-code@$CLAUDE_VERSION"
+      - if: matrix.part == 'terminal'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pty" node-pty@1.1.0
+          # The package leaves out that this one is a program.
+          chmod +x "$RUNNER_TEMP"/pty/node_modules/node-pty/prebuilds/darwin-*/spawn-helper
+          echo "PTY_DIR=$RUNNER_TEMP/pty" >> "$GITHUB_ENV"
+      - run: node ci/real-claude.js ${{ matrix.part }}
+
   claude-on-windows:
     name: Claude Code from ${{ matrix.from }} on Windows, ${{ matrix.part }}
     runs-on: windows-latest
@@ -70,7 +97,7 @@ jobs:
       fail-fast: false
       matrix:
         from: [npm, its installer]
-        part: [signed-out, sessions, messages, accounts, boot, terminal]
+        part: [signed-out, sessions, messages, origins, accounts, boot, terminal]
     env:
       CLAUDE_VERSION: 2.1.358
     defaults:

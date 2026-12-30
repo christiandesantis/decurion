@@ -366,7 +366,7 @@ test('ls: a host that answers with an error is reachable but says so', async (t)
   const { hostDeps: d } = sleepers(t);
   const remote = stubSsh({ devbox: () => ({ ok: false, error: 'claude agents --json failed', code: 'failed' }) });
   const j = JSON.parse((await cli(['ls', '--unfinished', '--json'], { here: 'laptop', hostDeps: d, ssh: remote.ssh })).stdout);
-  assert.deepStrictEqual(j.hosts.find((h) => h.host === 'devbox'), { host: 'devbox', reachable: true, error: 'claude agents --json failed', roots: [], errors: [] });
+  assert.deepStrictEqual(j.hosts.find((h) => h.host === 'devbox'), { host: 'devbox', reachable: true, error: 'claude agents --json failed', roots: [], errors: [], away: false, reportedAt: null });
 });
 
 // --- marks: park and done -----------------------------------------------------------------
