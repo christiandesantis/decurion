@@ -91,19 +91,19 @@ export interface TranscriptFacts {
 export function transcriptFacts(file: string): TranscriptFacts | null {
   const entries = endsOf(file) ?? [];
   const said = entries.filter(
-    (e) => (e['type'] === 'user' || e['type'] === 'assistant') && Number.isFinite(toMs(e['timestamp'])),
+    (e) => (e.type === 'user' || e.type === 'assistant') && Number.isFinite(toMs(e.timestamp)),
   );
   const [first] = said;
   if (!first) return null;
   const last = (key: string, from = entries) => text(from.findLast((e) => e[key])?.[key]);
   // What the app sends says that a person wrote it; what a script is given does not.
-  const byApp = said.some((e) => e['clientPlatform'] === 'desktop_app' || fields(e['origin'])['kind'] === 'human');
+  const byApp = said.some((e) => e.clientPlatform === 'desktop_app' || fields(e.origin).kind === 'human');
   return {
-    origin: said.some((e) => e['sessionKind'] === 'bg') ? 'background' : originOf(last('entrypoint', said), byApp),
+    origin: said.some((e) => e.sessionKind === 'bg') ? 'background' : originOf(last('entrypoint', said), byApp),
     name: last('customTitle') ?? last('aiTitle'),
     cwd: last('cwd', said),
-    startedAt: toMs(first['timestamp']),
-    endedAt: isoOrNull(toMs(said.at(-1)?.['timestamp'])),
+    startedAt: toMs(first.timestamp),
+    endedAt: isoOrNull(toMs(said.at(-1)?.timestamp)),
   };
 }
 
@@ -137,15 +137,15 @@ export function lastMessage(file: string | null): Said | null {
   for (const line of tail.split('\n').reverse()) {
     if (!line.includes('"type":"assistant"')) continue;
     const e = fields(tryJson(line));
-    if (e['type'] !== 'assistant' || e['isSidechain']) continue;
-    const said = items(fields(e['message'])['content'])
+    if (e.type !== 'assistant' || e.isSidechain) continue;
+    const said = items(fields(e.message).content)
       .map(fields)
-      .flatMap((c) => (c['type'] === 'text' ? [text(c['text']) ?? ''] : []))
+      .flatMap((c) => (c.type === 'text' ? [text(c.text) ?? ''] : []))
       .filter(Boolean)
       .join('\n')
       .trim();
     if (!said) continue;
-    message = { at: text(e['timestamp']), text: said };
+    message = { at: text(e.timestamp), text: said };
     break;
   }
   lastMessages.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, message });
@@ -175,11 +175,11 @@ export function subagents(
     return [
       {
         id,
-        parent: text(meta['parentAgentId']),
-        type: text(meta['agentType']),
-        description: text(meta['description']),
-        model: text(meta['model']),
-        running: s.running && !meta['finished'] && changed !== null && changed >= (since ?? 0),
+        parent: text(meta.parentAgentId),
+        type: text(meta.agentType),
+        description: text(meta.description),
+        model: text(meta.model),
+        running: s.running && !meta.finished && changed !== null && changed >= (since ?? 0),
         startedAt: firstTimestamp(own),
         updatedAt: changed === null ? null : new Date(changed).toISOString(),
       },

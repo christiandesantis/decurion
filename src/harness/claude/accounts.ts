@@ -32,12 +32,10 @@ export function makeRoot(h: Machine, account: string, dir: string): Root {
 
 /** The environment that puts `claude` on an account; for `~/.claude` that is no CLAUDE_CONFIG_DIR at all. */
 export function rootEnv(h: Machine, root: RootRef): Env {
-  const env: NodeJS.Dict<string> = { ...h.env };
   // Windows takes any case of the name for the same variable, a copy of the environment does not.
-  for (const k of Object.keys(env))
-    if (k === 'CLAUDE_CONFIG_DIR' || (h.platform === 'win32' && k.toUpperCase() === 'CLAUDE_CONFIG_DIR')) delete env[k];
-  if (!root.plain) env.CLAUDE_CONFIG_DIR = root.dir;
-  return env;
+  const names = (k: string) => (h.platform === 'win32' ? k.toUpperCase() : k) === FOLDER_VAR;
+  const env = Object.fromEntries(Object.entries(h.env).filter(([k]) => !names(k)));
+  return root.plain ? env : { ...env, [FOLDER_VAR]: root.dir };
 }
 
 /** The same as a shell prefix for a command a person runs: empty for `~/.claude`. */
@@ -58,8 +56,8 @@ export function trusted(root: Root, dir: string): boolean | null {
   // On Windows it writes them with /, and the case of a path means nothing.
   const key = (p: string) => (process.platform === 'win32' ? p.replace(/\\/g, '/').toLowerCase() : p);
   const accepted = new Set(
-    Object.entries(fields(cfg['projects']))
-      .filter(([, v]) => Boolean(fields(v)['hasTrustDialogAccepted']))
+    Object.entries(fields(cfg.projects))
+      .filter(([, v]) => Boolean(fields(v).hasTrustDialogAccepted))
       .map(([p]) => key(p)),
   );
   // Claude Code records the real path, which differs under a linked folder.

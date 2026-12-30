@@ -4,6 +4,7 @@ import assert from 'node:assert';
 import cp from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { TestContext } from 'node:test';
 import { NODE, WINDOWS, tmpHome, write, dirs, trust } from './helpers.ts';
 
 export const AGENTS = path.join(import.meta.dirname, '..', 'dist', 'agents.js');
@@ -44,7 +45,7 @@ CALL :find_dp0\r
 `;
 
 /** Put a `claude` in `dir` the way npm does; gives the program behind it. */
-function installFake(dir) {
+function installFake(dir: string): string {
   if (!WINDOWS) {
     const file = path.join(dir, 'claude');
     write(file, '#!/bin/sh\nexec "$FAKE_NODE" "$FAKE_SCRIPT" "$@"\n');
@@ -55,14 +56,14 @@ function installFake(dir) {
   const source = path.join(dir, 'launcher.cs');
   write(source, LAUNCHER);
   fs.mkdirSync(path.dirname(exe), { recursive: true });
-  const csc = path.join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+  const csc = path.join(process.env.SystemRoot ?? '', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
   const r = cp.spawnSync(csc, ['/nologo', `/out:${exe}`, source], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stdout);
   write(path.join(dir, 'claude.cmd'), SHIM);
   return exe;
 }
 
-function running(pid) {
+function running(pid: number): boolean {
   try {
     return process.kill(pid, 0);
   } catch {
@@ -71,8 +72,8 @@ function running(pid) {
 }
 
 /** A home folder with a trusted project, a second account, and the fake on PATH. */
-export function machine(t) {
-  let home;
+export function machine(t: TestContext) {
+  let home = '';
   // No session outlives its test, whatever went wrong. Before tmpHome, whose removal has to come after.
   t.after(() => {
     const jobs = ['.claude', '.claude-work']
@@ -116,9 +117,11 @@ export function machine(t) {
     FAKE_LAUNCHER: claude,
     ...(WINDOWS ? { SystemRoot: process.env.SystemRoot, PATHEXT: process.env.PATHEXT } : {}),
   };
-  const run = (argv, { cwd = project, ...extra } = {}) =>
-    cp.spawnSync(NODE, [AGENTS, ...argv], { encoding: 'utf8', cwd, env: { ...env, ...extra } });
-  const json = (...argv) => {
+  const run = (
+    argv: readonly string[],
+    { cwd = project, ...extra }: { cwd?: string; [name: string]: string | undefined } = {},
+  ) => cp.spawnSync(NODE, [AGENTS, ...argv], { encoding: 'utf8', cwd, env: { ...env, ...extra } });
+  const json = (...argv: [string, ...string[]]) => {
     const r = run([argv[0], '--json', ...argv.slice(1)]);
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     return JSON.parse(r.stdout);

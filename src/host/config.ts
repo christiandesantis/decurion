@@ -119,7 +119,7 @@ function accountsIn(raw: unknown, home: string, kept: readonly string[]): Accoun
   return listOf(raw, '"accounts"').map((entry, i) => {
     const at = `accounts[${i}]`;
     const a = objectOf(entry, ACCOUNT_KEYS, at);
-    const name = a['name'];
+    const name = a.name;
     if (typeof name !== 'string' || !ACCOUNT_NAME.test(name))
       throw new Error(`${at} needs a "name" of letters, digits, - and _`);
     if (names.has(name))
@@ -129,8 +129,8 @@ function accountsIn(raw: unknown, home: string, kept: readonly string[]): Accoun
     names.add(name);
     return {
       name,
-      configDir: pathIn(home, a['configDir'], `${at}.configDir`),
-      folders: listOf(a['folders'], `${at}.folders`).map((f) => pathIn(home, f, `${at}.folders`)),
+      configDir: pathIn(home, a.configDir, `${at}.configDir`),
+      folders: listOf(a.folders, `${at}.folders`).map((f) => pathIn(home, f, `${at}.folders`)),
     };
   });
 }
@@ -172,13 +172,13 @@ function hostsIn(raw: unknown, home: string): HostConfig[] {
  */
 export function checkConfig(file: unknown, home: string): Config {
   const raw = objectOf(file, CONFIG_KEYS, 'the config');
-  const remoteControl = raw['remoteControl'];
+  const remoteControl = raw.remoteControl;
   if (remoteControl !== undefined && typeof remoteControl !== 'boolean')
     throw new Error('"remoteControl" must be true or false');
-  const days = raw['autoDoneAfterDays'] ?? null;
+  const days = raw.autoDoneAfterDays ?? null;
   if (days !== null && !(typeof days === 'number' && Number.isInteger(days) && days >= 1))
     throw new Error('"autoDoneAfterDays" must be a whole number of days, 1 or more, or null for off');
-  const defaultAccount = raw['defaultAccount'] === undefined ? DEFAULT_ACCOUNT : raw['defaultAccount'];
+  const defaultAccount = raw.defaultAccount === undefined ? DEFAULT_ACCOUNT : raw.defaultAccount;
   if (typeof defaultAccount !== 'string' || !ACCOUNT_NAME.test(defaultAccount))
     throw new Error('"defaultAccount" must be a name of letters, digits, - and _');
   const pathOr = <T>(key: string, otherwise: T, what?: string) =>
@@ -189,8 +189,8 @@ export function checkConfig(file: unknown, home: string): Config {
     projectsRoot: pathOr('projectsRoot', home),
     defaultFolder: pathOr('defaultFolder', null),
     defaultAccount,
-    accounts: accountsIn(raw['accounts'], home, [DEFAULT_ACCOUNT, defaultAccount]),
-    hosts: hostsIn(raw['hosts'], home),
+    accounts: accountsIn(raw.accounts, home, [DEFAULT_ACCOUNT, defaultAccount]),
+    hosts: hostsIn(raw.hosts, home),
     autoDoneAfterDays: days,
   };
 }

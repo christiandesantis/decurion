@@ -69,7 +69,7 @@ export async function watch({
     const known = new Map<string, Session>();
     let trouble: string | null = null;
     let first = true;
-    const every = 1000 * (seconds || (name === here ? LOCAL_SECONDS : REMOTE_SECONDS));
+    const every = 1000 * (seconds ?? (name === here ? LOCAL_SECONDS : REMOTE_SECONDS));
     do {
       const r = await list(name);
       const failing = r.ok ? r.result.errors : [];

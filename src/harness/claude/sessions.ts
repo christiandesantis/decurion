@@ -46,16 +46,16 @@ export function listed(h: Machine, root: RootRef): Listed[] {
   if (!Array.isArray(entries))
     throw new Failure(`claude agents --json printed something that is not JSON on the ${root.account} account`);
   return entries.filter(isFields).map((e) => ({
-    pid: count(e['pid']),
-    id: text(e['id']),
-    sessionId: text(e['sessionId']),
-    name: text(e['name']),
-    kind: e['kind'] === 'background' ? 'background' : 'interactive',
-    cwd: text(e['cwd']),
-    status: text(e['status']),
-    state: text(e['state']),
-    waitingFor: text(e['waitingFor']),
-    startedAt: count(e['startedAt']),
+    pid: count(e.pid),
+    id: text(e.id),
+    sessionId: text(e.sessionId),
+    name: text(e.name),
+    kind: e.kind === 'background' ? 'background' : 'interactive',
+    cwd: text(e.cwd),
+    status: text(e.status),
+    state: text(e.state),
+    waitingFor: text(e.waitingFor),
+    startedAt: count(e.startedAt),
   }));
 }
 
@@ -68,24 +68,24 @@ export function registry(root: RootRef): Registered[] {
   const files = namesIn(dir).filter((f) => f.endsWith('.json'));
   return files.flatMap((f) => {
     const e = fields(readJson(path.join(dir, f)));
-    const pid = count(e['pid']);
+    const pid = count(e.pid);
     if (pid === null) return [];
-    const background = e['kind'] === 'bg';
+    const background = e.kind === 'bg';
     return [
       {
         pid,
         background,
-        id: text(e['jobId']),
-        sessionId: text(e['sessionId']),
-        name: text(e['name']),
-        cwd: text(e['cwd']),
-        origin: background ? 'background' : originOf(text(e['entrypoint']), Boolean(e['hostSessionId'])),
-        status: text(e['status']),
-        statusAt: count(e['statusUpdatedAt']),
-        startedAt: count(e['startedAt']),
-        link: rcLink(text(e['bridgeSessionId'])),
-        socket: text(e['messagingSocketPath']),
-        protocol: count(e['peerProtocol']),
+        id: text(e.jobId),
+        sessionId: text(e.sessionId),
+        name: text(e.name),
+        cwd: text(e.cwd),
+        origin: background ? 'background' : originOf(text(e.entrypoint), Boolean(e.hostSessionId)),
+        status: text(e.status),
+        statusAt: count(e.statusUpdatedAt),
+        startedAt: count(e.startedAt),
+        link: rcLink(text(e.bridgeSessionId)),
+        socket: text(e.messagingSocketPath),
+        protocol: count(e.peerProtocol),
       },
     ];
   });
@@ -108,20 +108,20 @@ export function jobIn(st: unknown): JobState | null {
   if (!isFields(st)) return null;
   const reaped = REAPED_KEYS.map((k) => toMs(st[k])).filter(Number.isFinite);
   return {
-    state: text(st['state']),
-    tempo: text(st['tempo']),
-    detail: text(st['detail']),
-    needs: text(st['needs']),
-    suggestedReply: text(st['suggestedReply']),
-    intent: text(st['intent']),
-    updatedAt: text(st['updatedAt']),
-    result: text(fields(st['output'])['result']),
-    sessionId: text(st['sessionId']),
-    name: text(st['name']),
-    cwd: text(st['cwd']),
-    link: rcLink(text(st['bridgeSessionId'])),
-    transcript: text(st['linkScanPath']),
-    shell: st['template'] === 'exec',
+    state: text(st.state),
+    tempo: text(st.tempo),
+    detail: text(st.detail),
+    needs: text(st.needs),
+    suggestedReply: text(st.suggestedReply),
+    intent: text(st.intent),
+    updatedAt: text(st.updatedAt),
+    result: text(fields(st.output).result),
+    sessionId: text(st.sessionId),
+    name: text(st.name),
+    cwd: text(st.cwd),
+    link: rcLink(text(st.bridgeSessionId)),
+    transcript: text(st.linkScanPath),
+    shell: st.template === 'exec',
     reapedAt: reaped.length ? Math.max(...reaped) : null,
   };
 }
@@ -143,7 +143,7 @@ export function jobIds(root: RootRef): string[] {
 /** The background sessions a supervisor that has died still had running. */
 export function strandedIds(h: Machine, root: RootRef): string[] {
   const roster = fields(readJson(path.join(root.dir, 'daemon', 'roster.json')));
-  return h.isLive(count(roster['supervisorPid'])) ? [] : Object.keys(fields(roster['workers']));
+  return h.isLive(count(roster.supervisorPid)) ? [] : Object.keys(fields(roster.workers));
 }
 
 /**

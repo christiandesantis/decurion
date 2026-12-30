@@ -38,6 +38,7 @@ test('a process is ended nowhere else, and never by a program for it', () => {
       (f) =>
         /\.(c|m)?[jt]s$|\.(sh|ps1|ya?ml)$/.test(f) &&
         !/(^|\/)(node_modules|\.git|dist)\//.test(f) &&
+        f !== 'eslint.config.js' &&
         !f.startsWith('test/'),
     );
   assert.ok(files.includes('ci/real-claude.ts') && files.includes('install.sh'));

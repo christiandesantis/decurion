@@ -24,5 +24,5 @@
     "allowUnusedLabels": false,
     "skipLibCheck": true
   },
-  "include": ["src", "scripts", "eslint.config.ts"]
+  "include": ["src", "scripts"]
 }

@@ -35,7 +35,7 @@ export function startBackground(h: Machine, root: RootRef, dir: string, asked: S
   if (prompt) args.push('--', prompt);
   const r = onRoot(h, root, args, { cwd: dir, timeout: 90000 });
   const out = stripAnsi(`${r.stdout}\n${r.stderr}`);
-  if (/Workspace not trusted/.test(out)) return { untrusted: true };
+  if (out.includes('Workspace not trusted')) return { untrusted: true };
   const m =
     /backgrounded · ([0-9a-f]{6,}) · ([^\n]+)/.exec(out) ?? /backgrounded · ([0-9a-f]{6,})( \([^\n]*)?/.exec(out);
   const [, id, rest = ''] = m ?? [];
@@ -66,7 +66,7 @@ export function screenText(raw: string, lines = 15): string {
   for (const line of stripAnsi(plain).split('\n')) {
     const t = line.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').replace(/\s+$/, '');
     // Spinner frames and redrawn counters are fragments of a few characters.
-    if ((t.match(/[A-Za-z0-9]/g) || []).length < 4) continue;
+    if (t.replace(/[^A-Za-z0-9]/g, '').length < 4) continue;
     if (out.length && out[out.length - 1] === t) continue;
     out.push(t);
   }

@@ -52,7 +52,7 @@ export function errorText(e: unknown): string {
 
 /** The `code` that Node gives an error of the system, such as ENOENT; null without one. */
 export function errorCode(e: unknown): string | null {
-  return text(fields(e)['code']);
+  return text(fields(e).code);
 }
 
 /** Says whether a value has a form, and tells the compiler. */
@@ -62,9 +62,8 @@ export type Guard<T> = (v: unknown) => v is T;
 export type Guarded<G> = G extends Guard<infer T> ? T : never;
 
 type Guards = Readonly<Record<string, Guard<unknown>>>;
-type Shape<R extends Guards, O extends Guards> = { [K in keyof R]: Guarded<R[K]> } & {
-  [K in keyof O]?: Guarded<O[K]> | undefined;
-};
+type Needed<R extends Guards> = { [K in keyof R]: Guarded<R[K]> };
+type Optional<O extends Guards> = { [K in keyof O]?: Guarded<O[K]> | undefined };
 
 export const isText: Guard<string> = (v) => typeof v === 'string';
 export const isNumber: Guard<number> = (v) => typeof v === 'number';
@@ -88,12 +87,11 @@ export function either<A, B>(a: Guard<A>, b: Guard<B>): Guard<A | B> {
 }
 
 /** An object with these keys, and any others: a newer version may add some. */
-export function shape<R extends Guards, O extends Guards = Record<never, never>>(
-  required: R,
-  optional?: O,
-): Guard<Shape<R, O>> {
-  return (v): v is Shape<R, O> =>
+export function shape<R extends Guards>(required: R): Guard<Needed<R>>;
+export function shape<R extends Guards, O extends Guards>(required: R, optional: O): Guard<Needed<R> & Optional<O>>;
+export function shape(required: Guards, optional: Guards = {}): Guard<Fields> {
+  return (v): v is Fields =>
     isFields(v) &&
     Object.entries(required).every(([key, guard]) => guard(v[key])) &&
-    Object.entries(optional ?? {}).every(([key, guard]) => v[key] === undefined || guard(v[key]));
+    Object.entries(optional).every(([key, guard]) => v[key] === undefined || guard(v[key]));
 }

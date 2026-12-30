@@ -30,7 +30,7 @@ export function runProgram(bin: string, args: readonly string[], opts: RunOption
     cwd: opts.cwd,
     env: opts.env,
     encoding: 'utf8',
-    timeout: opts.timeout || 30000,
+    timeout: opts.timeout ?? 30000,
     stdio: ['ignore', 'pipe', 'pipe'],
     maxBuffer: 32 * 1024 * 1024,
     windowsHide: true,

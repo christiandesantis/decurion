@@ -52,7 +52,7 @@ export function statusText(s: Row, now = Date.now()): string {
   if (s.kind === 'background' && !s.running && s.sleep) {
     const d = slept(s, now);
     if (s.class === 'parked' || s.class === 'done')
-      return `${s.class}${s.sleep.mark && s.sleep.mark.auto ? ' (auto)' : ''}${d ? ` ${d} ago` : ''}`;
+      return `${s.class}${s.sleep.mark?.auto ? ' (auto)' : ''}${d ? ` ${d} ago` : ''}`;
     return `asleep${d ? ` ${d}` : ''}, ${s.sleep.claim}`;
   }
   if (s.kind === 'background' && !s.running)
@@ -97,7 +97,7 @@ function hostNotes(hosts: readonly HostReply<'list'>[], now: number): string[] {
       notes.push(`${h.host}: as it reported ${ago(now - Date.parse(h.result.reportedAt))} ago`);
     else if (!h.ok && h.away && h.code === 'unreachable') notes.push(`${h.host}: away`);
     else if (!h.ok) notes.push(`${h.host}: ${h.code === 'unreachable' ? 'unreachable' : 'failed'} (${h.error})`);
-    else for (const e of h.result.errors || []) notes.push(`${h.host}: ${e.account} account: ${e.error}`);
+    else for (const e of h.result.errors) notes.push(`${h.host}: ${e.account} account: ${e.error}`);
   }
   return notes;
 }
@@ -265,7 +265,7 @@ export function wakeView(r: On<Answers['wake']>): string {
       `remote   ${r.link || 'not connected yet'}${r.link && r.oldLink ? (r.sameLink ? ' (same link)' : ` (was ${r.oldLink})`) : ''}`,
     );
   lines.push(`open     agents open ${r.hostFlag ? `${r.hostFlag} ` : ''}${s.id}`);
-  for (const n of r.notes || []) lines.push(`note     ${n}`);
+  for (const n of r.notes) lines.push(`note     ${n}`);
   return lines.join('\n');
 }
 
@@ -274,7 +274,7 @@ export function startView(r: Begun): string {
   const lines = [`started  ${s.name}  (id ${s.id}) on ${r.host}, ${s.account} account`, `folder   ${s.cwd}`];
   if (s.link || r.remoteControl) lines.push(`remote   ${s.link || 'not connected yet'}`);
   lines.push(`open     agents open ${r.hostFlag ? `${r.hostFlag} ` : ''}${s.id}`);
-  for (const n of r.notes || []) lines.push(`note     ${n}`);
+  for (const n of r.notes) lines.push(`note     ${n}`);
   return lines.join('\n');
 }
 
@@ -319,15 +319,11 @@ function cut(text: string, max: number, full: boolean): string {
 }
 
 function when(iso: string | null): string {
-  return iso
-    ? String(iso)
-        .replace('T', ' ')
-        .replace(/:\d\d(\.\d+)?Z$/, ' UTC')
-    : '';
+  return iso ? iso.replace('T', ' ').replace(/:\d\d(\.\d+)?Z$/, ' UTC') : '';
 }
 
 function indent(text: string, pad = '  '): string {
-  return String(text)
+  return text
     .split('\n')
     .map((l) => (l ? pad + l : l))
     .join('\n');
@@ -367,7 +363,7 @@ export function summaryView(r: On<Answers['summary']>, { full = false } = {}): s
     lines.push('', 'last prompts:');
     for (const p of r.prompts) lines.push(`  turn ${p.turn}, ${when(p.at)}:`, indent(cut(p.text, 500, full), '    '));
   }
-  if (r.subagents && r.subagents.some((a) => a.running)) {
+  if (r.subagents.some((a) => a.running)) {
     lines.push('', 'running subagents:');
     for (const a of r.subagents.filter((x) => x.running))
       lines.push(
@@ -410,11 +406,9 @@ export function readView(r: On<Answers['read']>): string {
     lines.push('', `=== turn ${t.turn} (${t.from}, ${when(t.at)})`);
     if (t.prompt) lines.push(indent(t.prompt));
     for (const i of t.items) {
-      if (i.type === 'text') lines.push('', '--- assistant', indent(i.text));
-      else if (i.type === 'output') lines.push('', '--- output', indent(i.text));
-      else if (i.type === 'meta') lines.push('', '--- meta', indent(i.text));
-      else if (i.type === 'tool') lines.push('', `--- tool ${i.name}: ${i.input}`);
+      if (i.type === 'tool') lines.push('', `--- tool ${i.name}: ${i.input}`);
       else if (i.type === 'result') lines.push(`--- ${i.error ? 'error' : 'result'}`, indent(i.text));
+      else lines.push('', `--- ${i.type === 'text' ? 'assistant' : i.type}`, indent(i.text));
     }
   }
   return lines.join('\n');
@@ -437,7 +431,7 @@ export function sendView(r: Sent): string {
   const lines = [
     `delivered to ${s.name || '(unnamed)'} (${s.id || (s.sessionId || '').slice(0, 8)}), ${s.account} account on ${r.host}, msg_id ${r.msgId}${seen}`,
   ];
-  for (const n of r.notes || []) lines.push(`note: ${n}`);
+  for (const n of r.notes) lines.push(`note: ${n}`);
   return lines.join('\n');
 }
 

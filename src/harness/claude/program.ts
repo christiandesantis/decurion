@@ -127,7 +127,7 @@ export function requireProgram(h: Machine): void {
 export function signedIn(h: Machine, root: RootRef): boolean | null {
   const r = onRoot(h, root, ['auth', 'status'], { timeout: 30000 });
   if (r.code === 0) return true;
-  return fields(tryJson(r.stdout))['loggedIn'] === false ? false : null;
+  return fields(tryJson(r.stdout)).loggedIn === false ? false : null;
 }
 
 /** What a person runs to sign in to an account. */

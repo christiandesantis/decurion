@@ -39,7 +39,7 @@ type Saved = { saved: false; file: string; reason: string } | { saved: true; fil
 export function snapshot(h: Host): Saved {
   const file = snapshotFile(h);
   const prev = readSnapshot(h);
-  const booted = count(fields(readJson(path.join(h.stateDir, 'boot.json')))['at']);
+  const booted = count(fields(readJson(path.join(h.stateDir, 'boot.json'))).at);
   const since = bootTime(h);
   if (prev && prev.savedAt < since && !(booted !== null && booted >= since)) {
     return { saved: false, file, reason: 'the list predates this boot and boot has not run yet' };

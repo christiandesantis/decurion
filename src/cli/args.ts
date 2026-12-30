@@ -55,9 +55,8 @@ type ValueFlag = keyof typeof VALUE_FLAGS;
 type BoolFlag = keyof typeof BOOL_FLAGS;
 
 /** The flags of a command line. `letters` are the one-letter flags of hosts. */
-export type Options = { [K in (typeof VALUE_FLAGS)[ValueFlag]]?: string | undefined } & {
-  [K in (typeof BOOL_FLAGS)[BoolFlag]]?: true | undefined;
-} & { letters?: string[] };
+export type Options = Partial<Record<(typeof VALUE_FLAGS)[ValueFlag], string | undefined>> &
+  Partial<Record<(typeof BOOL_FLAGS)[BoolFlag], true | undefined>> & { letters?: string[] };
 
 /** A command line, taken apart. Everything after `--` is in `after`, as it was. */
 export interface CommandLine {

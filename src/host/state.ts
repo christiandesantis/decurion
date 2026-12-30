@@ -137,20 +137,20 @@ export function readMark(h: Host, account: string, id: string | null): StoredMar
 export function markIn(saved: unknown, account: string, id: string): StoredMark | null {
   const m = fields(saved);
   const { mark } = m;
-  const at = text(m['at']);
+  const at = text(m.at);
   if (!isMarkName(mark) || at === null) return null;
   return {
     mark,
     at,
     id,
-    sessionId: text(m['sessionId']),
-    name: text(m['name']),
+    sessionId: text(m.sessionId),
+    name: text(m.name),
     account,
-    cwd: text(m['cwd']),
-    handoff: text(m['handoff']),
-    note: text(m['note']),
-    auto: m['auto'] === true,
-    wokenAt: text(m['wokenAt']),
+    cwd: text(m.cwd),
+    handoff: text(m.handoff),
+    note: text(m.note),
+    auto: m.auto === true,
+    wokenAt: text(m.wokenAt),
   };
 }
 
@@ -193,13 +193,13 @@ export function snapshotFile(h: Host): string {
 export function readSnapshot(h: Host): Snapshot | null {
   const saved = readJson(snapshotFile(h));
   if (!isFields(saved)) return null;
-  const snap: Snapshot = { savedAt: count(saved['savedAt']) ?? 0, roots: {} };
-  for (const [dir, list] of Object.entries(fields(saved['roots'])))
+  const snap: Snapshot = { savedAt: count(saved.savedAt) ?? 0, roots: {} };
+  for (const [dir, list] of Object.entries(fields(saved.roots)))
     snap.roots[dir] = items(list)
       .map(fields)
       .flatMap((e) => {
-        const id = text(e['id']);
-        return id ? [{ id, sessionId: text(e['sessionId']), name: text(e['name']) }] : [];
+        const id = text(e.id);
+        return id ? [{ id, sessionId: text(e.sessionId), name: text(e.name) }] : [];
       });
   return snap;
 }

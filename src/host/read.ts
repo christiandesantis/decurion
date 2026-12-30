@@ -1,7 +1,7 @@
 /** Reading a session: its state, its screen, and its conversation turn by turn. */
 
 import * as harness from '../harness/index.ts';
-import type { JobState, Root, ToolCall, Turn } from '../harness/index.ts';
+import type { JobState, Root, Turn } from '../harness/index.ts';
 import { Failure } from '../util/errors.ts';
 import { notOurs, resolve } from './find.ts';
 import type { Host } from './context.ts';
@@ -73,7 +73,7 @@ export function summary(h: Host, req: Asked['summary']): Answers['summary'] {
     : { turns: 0, customTitle: null, aiTitle: null, openCall: null };
   const job = harness.jobFields(st);
   const since = harness.registry(account).find((e) => e.pid === s.pid)?.startedAt ?? null;
-  const cutOff: ToolCall | null = s.running || s.heldElsewhere ? null : scan.openCall;
+  const cutOff = s.running || s.heldElsewhere ? null : scan.openCall;
   return {
     ...about(t),
     name: s.name ?? st?.name ?? scan.customTitle,

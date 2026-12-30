@@ -23,8 +23,7 @@ export function sanitizeName(s: string | null, max = NAME_MAX): string {
   return cut || 'unnamed';
 }
 
-const isPermissionClass = oneOf(['bypass', 'prompting']);
-export type PermissionClass = Guarded<typeof isPermissionClass>;
+export type PermissionClass = 'bypass' | 'prompting';
 
 /**
  * The permission class the receiver weighs a message by: `bypass` for a sender in
@@ -96,7 +95,7 @@ export function frame({ msgId, content, from }: { msgId: string; content: string
  */
 export function pipeAuth(root: RootRef, pid: number, socket: string): string | null {
   const name = crypto.createHash('sha256').update(socket.toLowerCase()).digest('hex');
-  const token = text(fields(readJson(path.join(root.dir, 'sessions', `${pid}.${name}.key`)))['peerToken']);
+  const token = text(fields(readJson(path.join(root.dir, 'sessions', `${pid}.${name}.key`))).peerToken);
   return token === null ? null : JSON.stringify({ type: 'auth', token });
 }
 

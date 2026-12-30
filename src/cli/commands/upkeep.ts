@@ -20,12 +20,11 @@ import type { VersionAnswer } from '../../output/schema.ts';
 import * as view from '../../output/text.ts';
 import * as services from '../../service/index.ts';
 
-const VERSION =
-  text(fields(readJson(fileURLToPath(new URL('../../../package.json', import.meta.url))))['version']) ?? '';
+const VERSION = text(fields(readJson(fileURLToPath(new URL('../../../package.json', import.meta.url)))).version) ?? '';
 const AGENTS = partOf(import.meta.url, '../../agents'); // what the service files run
 const NETWORK_WAIT_MS = 90000; // how long boot waits for the network before respawning anyway
 
-export async function service(parsed: CommandLine, deps: Deps): Promise<number> {
+export function service(parsed: CommandLine, deps: Deps): number {
   const verb = parsed.positional[0] || 'status';
   if (pickHost(parsed.opts, deps)) throw usage('agents service works on this host only; run it on the other one');
   const h = context(deps.hostDeps);

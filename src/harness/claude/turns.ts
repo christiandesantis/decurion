@@ -24,7 +24,7 @@ function blockText(content: unknown): string {
   if (typeof content === 'string') return content;
   return items(content)
     .map(fields)
-    .map((c) => (c['type'] === 'text' ? text(c['text']) : c['type'] === 'image' ? '[image]' : null))
+    .map((c) => (c.type === 'text' ? text(c.text) : c.type === 'image' ? '[image]' : null))
     .filter(Boolean)
     .join('\n');
 }
@@ -39,18 +39,18 @@ function blockText(content: unknown): string {
  * belong to none.
  */
 export function entryKind(e: Fields): TurnFrom | 'output' | 'meta' | 'tool' | 'skip' {
-  if (e['isSidechain'] || e['isCompactSummary'] || e['isVisibleInTranscriptOnly']) return 'skip';
-  const c = fields(e['message'])['content'];
-  if (items(c).some((x) => fields(x)['type'] === 'tool_result')) return 'tool';
+  if (e.isSidechain || e.isCompactSummary || e.isVisibleInTranscriptOnly) return 'skip';
+  const c = fields(e.message).content;
+  if (items(c).some((x) => fields(x).type === 'tool_result')) return 'tool';
   const said = blockText(c);
-  const origin = isFields(e['origin']) ? e['origin']['kind'] : e['origin'];
+  const origin = isFields(e.origin) ? e.origin.kind : e.origin;
   if (origin === 'human' || origin === 'channel') return 'user';
   if (origin === 'peer') return 'peer';
   if (origin === 'task-notification' || origin === 'plugin') return 'notification';
   if (/^\s*<command-name>/.test(said)) return 'command';
   if (/^\s*<local-command-(stdout|stderr)>/.test(said)) return 'output';
   // Claude Code writes this when a turn is stopped; nobody typed it.
-  if (e['isMeta'] || /^\[Request interrupted by user/.test(said)) return 'meta';
+  if (e.isMeta || said.startsWith('[Request interrupted by user')) return 'meta';
   if (origin) return 'notification';
   return 'user';
 }
@@ -106,34 +106,34 @@ export function scanTurns(file: string, { tools = false } = {}, onTurn: (turn: T
   const user = (e: Fields): void => {
     const kind = entryKind(e);
     if (kind === 'skip' || (kind === 'meta' && !tools)) return;
-    const content = fields(e['message'])['content'];
+    const content = fields(e.message).content;
     if (kind === 'tool') {
       const results = items(content).map(fields);
-      for (const r of results) open.delete(r['tool_use_id']);
+      for (const r of results) open.delete(r.tool_use_id);
       if (!tools || !state.turn) return;
-      for (const r of results.filter((x) => x['type'] === 'tool_result'))
-        state.turn.items.push({ type: 'result', error: Boolean(r['is_error']), text: cut(blockText(r['content'])) });
+      for (const r of results.filter((x) => x.type === 'tool_result'))
+        state.turn.items.push({ type: 'result', error: Boolean(r.is_error), text: cut(blockText(r.content)) });
       return;
     }
     const said = cleanText(kind, blockText(content));
     if (kind === 'output' || kind === 'meta') {
-      const turn = turnAt(e['timestamp']);
+      const turn = turnAt(e.timestamp);
       if (said) turn.items.push({ type: kind, text: kind === 'meta' ? cut(said) : said });
       return;
     }
     open.clear(); // whoever wrote after it knew
-    begin(kind, e['timestamp'], said);
+    begin(kind, e.timestamp, said);
   };
 
   const assistant = (e: Fields): void => {
-    if (e['isSidechain']) return;
-    for (const b of items(fields(e['message'])['content']).map(fields)) {
-      const said = b['type'] === 'text' ? text(b['text'])?.trim() : null;
-      if (said) turnAt(e['timestamp']).items.push({ type: 'text', at: text(e['timestamp']), text: said });
-      if (b['type'] !== 'tool_use') continue;
-      const call = { tool: text(b['name']) ?? '', input: toolInput(b['input']) };
-      open.set(b['id'], call);
-      if (tools) turnAt(e['timestamp']).items.push({ type: 'tool', name: call.tool, input: call.input });
+    if (e.isSidechain) return;
+    for (const b of items(fields(e.message).content).map(fields)) {
+      const said = b.type === 'text' ? text(b.text)?.trim() : null;
+      if (said) turnAt(e.timestamp).items.push({ type: 'text', at: text(e.timestamp), text: said });
+      if (b.type !== 'tool_use') continue;
+      const call = { tool: text(b.name) ?? '', input: toolInput(b.input) };
+      open.set(b.id, call);
+      if (tools) turnAt(e.timestamp).items.push({ type: 'tool', name: call.tool, input: call.input });
     }
   };
 
@@ -141,10 +141,10 @@ export function scanTurns(file: string, { tools = false } = {}, onTurn: (turn: T
     // Most lines are neither, and reading one as JSON costs more than looking for these.
     if (!KINDS.some((kind) => line.includes(kind))) return;
     const e = fields(tryJson(line));
-    if (e['type'] === 'custom-title') scan.customTitle = text(e['customTitle']) ?? scan.customTitle;
-    else if (e['type'] === 'ai-title') scan.aiTitle = text(e['aiTitle']) ?? scan.aiTitle;
-    else if (e['type'] === 'user') user(e);
-    else if (e['type'] === 'assistant') assistant(e);
+    if (e.type === 'custom-title') scan.customTitle = text(e.customTitle) ?? scan.customTitle;
+    else if (e.type === 'ai-title') scan.aiTitle = text(e.aiTitle) ?? scan.aiTitle;
+    else if (e.type === 'user') user(e);
+    else if (e.type === 'assistant') assistant(e);
   });
   if (state.turn) onTurn(state.turn);
   scan.openCall = [...open.values()].at(-1) ?? null;

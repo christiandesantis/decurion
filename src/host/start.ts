@@ -50,7 +50,7 @@ export function start(h: Host, req: Asked['start']): Answers['start'] {
       'no Remote Control link yet; `agents ls` shows it once it connects. Remote Control needs a claude.ai subscription login',
     );
   const listed = safeRows(h, root).find((s) => s.id === id);
-  const session = { ...(listed || newRow(root, id, dir)), ...(link ? { link } : {}) };
+  const session = { ...(listed ?? newRow(root, id, dir)), ...(link ? { link } : {}) };
   // The list can lag a moment behind the start.
   if (!session.name || session.name === id) session.name = name;
   session.sessionId ??= sessionId;

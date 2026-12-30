@@ -29,14 +29,14 @@ const isMarkName = oneOf(MARKS);
 function jobIn(v: unknown): JobFields | null {
   if (!isFields(v)) return null;
   return {
-    state: text(v['state']),
-    tempo: text(v['tempo']),
-    detail: text(v['detail']),
-    needs: text(v['needs']),
-    suggestedReply: text(v['suggestedReply']),
-    intent: text(v['intent']),
-    updatedAt: text(v['updatedAt']),
-    result: text(v['result']),
+    state: text(v.state),
+    tempo: text(v.tempo),
+    detail: text(v.detail),
+    needs: text(v.needs),
+    suggestedReply: text(v.suggestedReply),
+    intent: text(v.intent),
+    updatedAt: text(v.updatedAt),
+    result: text(v.result),
   };
 }
 
@@ -67,21 +67,21 @@ function saidIn(v: unknown): Said | null {
 function subagentsIn(v: unknown): Subagent[] | null {
   if (!Array.isArray(v)) return null;
   return v.map(fields).map((a) => ({
-    id: text(a['id']) ?? '',
-    parent: a['parentKind'] === 'subagent' ? text(a['parent']) : null,
-    type: text(a['type']),
-    description: text(a['description']),
-    model: text(a['model']),
-    running: a['state'] === 'running',
-    startedAt: text(a['startedAt']),
-    updatedAt: text(a['updatedAt']),
+    id: text(a.id) ?? '',
+    parent: a.parentKind === 'subagent' ? text(a.parent) : null,
+    type: text(a.type),
+    description: text(a.description),
+    model: text(a.model),
+    running: a.state === 'running',
+    startedAt: text(a.startedAt),
+    updatedAt: text(a.updatedAt),
   }));
 }
 
 function elsewhereIn(v: unknown): Elsewhere[] {
   return items(v)
     .map(fields)
-    .flatMap((e) => elsewhere(e['where'] === 'remote-control' ? text(e['link']) : null));
+    .flatMap((e) => elsewhere(e.where === 'remote-control' ? text(e.link) : null));
 }
 
 /**
@@ -90,35 +90,35 @@ function elsewhereIn(v: unknown): Elsewhere[] {
  * true over there; from here it can only be looked at.
  */
 function reportedRow(s: Fields, account: string, here: string): Row {
-  const key = text(s['key']);
+  const key = text(s.key);
   return {
     account,
-    id: text(s['id']),
-    sessionId: text(s['sessionId']),
-    name: text(s['name']),
+    id: text(s.id),
+    sessionId: text(s.sessionId),
+    name: text(s.name),
     key: key?.startsWith(`${here}/${account}/`) ? `${account}/${key.slice(here.length + account.length + 2)}` : null,
-    kind: s['kind'] === 'background' ? 'background' : 'interactive',
-    origin: isOrigin(s['origin']) ? s['origin'] : 'unknown',
-    running: s['running'] === true,
-    pid: count(s['pid']),
-    status: text(s['status']),
-    state: text(s['state']),
-    waitingFor: text(s['waitingFor']),
-    needs: text(s['needs']),
-    cwd: text(s['cwd']),
-    startedAt: count(s['startedAt']),
-    rc: s['rc'] === true,
-    link: text(s['link']),
-    job: jobIn(s['job']),
-    class: isClass(s['class']) ? s['class'] : null,
-    heldElsewhere: s['heldElsewhere'] === true,
-    sleep: sleepIn(s['sleep']),
-    found: s['found'] === true,
+    kind: s.kind === 'background' ? 'background' : 'interactive',
+    origin: isOrigin(s.origin) ? s.origin : 'unknown',
+    running: s.running === true,
+    pid: count(s.pid),
+    status: text(s.status),
+    state: text(s.state),
+    waitingFor: text(s.waitingFor),
+    needs: text(s.needs),
+    cwd: text(s.cwd),
+    startedAt: count(s.startedAt),
+    rc: s.rc === true,
+    link: text(s.link),
+    job: jobIn(s.job),
+    class: isClass(s.class) ? s.class : null,
+    heldElsewhere: s.heldElsewhere === true,
+    sleep: sleepIn(s.sleep),
+    found: s.found === true,
     wontOpen: null,
-    elsewhere: elsewhereIn(s['elsewhere']),
+    elsewhere: elsewhereIn(s.elsewhere),
     can: abilities(),
-    lastMessage: saidIn(s['lastMessage']),
-    subagents: subagentsIn(s['subagents']),
+    lastMessage: saidIn(s.lastMessage),
+    subagents: subagentsIn(s.subagents),
     reported: true,
   };
 }
@@ -140,8 +140,8 @@ function reportIn(source: string): Report | null {
   const time = toMs(at);
   if (schema !== 1 || ok !== true || !Array.isArray(sessions) || !Number.isFinite(time)) return null;
   const rows = sessions.map(fields).flatMap((s) => {
-    const account = text(s['account']);
-    return account && typeof here === 'string' && s['host'] === here ? [reportedRow(s, account, here)] : [];
+    const account = text(s.account);
+    return account && typeof here === 'string' && s.host === here ? [reportedRow(s, account, here)] : [];
   });
   return { sessions: rows, reportedAt: new Date(time).toISOString() };
 }

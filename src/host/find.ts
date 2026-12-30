@@ -28,7 +28,7 @@ type By = Answers['find']['by'];
 /** The rows of a list that a key, an id or a name can mean, and by which of these it was found (see find). */
 export function matching(all: readonly Row[], q: string, account?: string): { by: By; hits: Row[] } {
   const sessions = account ? all.filter((s) => s.account === account) : all;
-  const isId = (id: string | null) => id === q || (q.length >= 6 && id !== null && id.startsWith(q));
+  const isId = (id: string | null) => id === q || (q.length >= 6 && (id?.startsWith(q) ?? false));
   const ways: [Exclude<By, null>, (s: Row) => boolean][] = [
     ['id', (s) => s.key === q],
     ['id', (s) => isId(s.id) || isId(s.sessionId)],
