@@ -130,12 +130,13 @@ export function createGate({
       outcome = why;
       over.abort();
     };
+    let saying = false; // a piece that is on its way is a sign of life itself
     const signs = setInterval(() => {
-      if (allowed())
+      if (!allowed()) end('changed');
+      else if (!saying)
         say('{"alive":true}').catch(() => {
           end('gone');
         });
-      else end('changed');
     }, alive);
     try {
       const { name, rights, accounts } = peer;
@@ -143,7 +144,9 @@ export function createGate({
         for (const piece of piecesOf(line)) {
           if (!allowed()) end('changed');
           if (over.signal.aborted) break;
+          saying = true;
           await say(piece);
+          saying = false;
         }
         if (over.signal.aborted) break;
         told = true;

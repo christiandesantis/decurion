@@ -11,7 +11,7 @@ import { callBody, RIGHTS } from '../src/gate/calls.ts';
 import { openRequest, signAnswer, signRequest } from '../src/gate/envelope.ts';
 import { createGate, type From } from '../src/gate/gate.ts';
 import { loadKey } from '../src/gate/keys.ts';
-import { firstLine } from '../src/gate/lines.ts';
+import { firstLine, writeLine } from '../src/gate/lines.ts';
 import { savePeer, removePeer } from '../src/gate/peers.ts';
 import { createJoiner, piecesOf } from '../src/gate/pieces.ts';
 import { createClient } from '../src/link/client.ts';
@@ -72,15 +72,15 @@ test('a list of the free relay is there in seconds, and no more than it has to b
 });
 
 test('a long answer may take longer than the silence that a client bears, because it comes in pieces', async (t) => {
-  const talk = crypto.randomBytes(60000).toString('hex');
+  const talk = crypto.randomBytes(80000).toString('hex');
   const { gate, own, roadTo } = await machine(t, { talk });
-  const client = createClient(own, { silent: 600 });
+  const client = createClient(own, { silent: 1200 });
   const began = Date.now();
   const answer = await client.call({ key: gate.id, open: roadTo(FREE_RELAY).open }, 'read', {
     query: 'task 0',
     turns: '1',
   });
-  assert.ok(Date.now() - began > 1200, 'it was slow');
+  assert.ok(Date.now() - began > 1400, 'it was slow');
   assert.strictEqual(answer.ok && answer.result.turns[0].prompt, talk);
 });
 
@@ -188,4 +188,12 @@ test('while nobody is paired, nobody gets as much as an answer', async (t) => {
   removePeer(folder, own.id);
   const answer = await createClient(own).call({ key: gate.id, open: roadTo().open }, 'list', {});
   assert.match(answer.ok ? 'an answer' : answer.error, /^it hung up without an answer/);
+});
+
+test('waiting for room leaves nothing behind on the stream', async () => {
+  const stream = await pretendRoad(() => {}, { perSecond: 1e8 }).open();
+  const listeners = () => stream.eventNames().reduce((n, name) => n + stream.listenerCount(name), 0);
+  const before = listeners();
+  for (let i = 0; i < 20; i++) await writeLine(stream, 'x'.repeat(100000), 1000);
+  assert.strictEqual(listeners(), before);
 });
