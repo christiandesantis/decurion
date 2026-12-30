@@ -19,7 +19,7 @@ import { handleAs } from '../host/index.ts';
 import type { Answers } from '../host/protocol.ts';
 import { Failure } from '../util/errors.ts';
 import { isFields, isText, listOf, oneOf, orNull, shape, tryJson, type Guarded } from '../util/unknown.ts';
-import { isMessage, isWatch, PLAIN, type Delivered, type Message } from './calls.ts';
+import { isMessage, isWatch, PLAIN, type Delivered } from './calls.ts';
 import { createWatchers } from './watchers.ts';
 import { withoutTalk } from './view.ts';
 
@@ -45,26 +45,13 @@ function sameToken(a: string, b: string): boolean {
   return x !== undefined && y !== undefined && crypto.timingSafeEqual(x, y);
 }
 
-/**
- * The message as the session gets it. It says which machine it is from by the name this machine gave
- * it, claims no permission mode and offers no address, and cannot end its own wrapper.
- */
-function frameOf({ text, from }: Message, peer: Asker): harness.Frame {
-  const body = text.replace(/<(\/?cross-session-message)/gi, '&lt;$1').trim();
-  if (!body) throw new Failure('the message is empty', 'usage');
-  const fromName = `${harness.sanitizeName(from)} (${harness.sanitizeName(peer.name)})`;
-  const note = `This came from another machine, ${harness.sanitizeName(peer.name)}, and not from the person here.`;
-  const content = harness.wrapper({ from: null, fromName, fromMode: null, body: `${body}\n\n${note}` });
-  return harness.frame({ msgId: crypto.randomUUID(), content, from: null });
-}
-
 export interface Worker {
   close: () => void;
 }
 
 /**
- * Start it; `every` is how often the list is looked at while somebody follows it, in milliseconds. With `shared` the group of the folder may reach it: that is how a gate that runs as another
- * user does.
+ * Start it. `every` is how often the list is looked at while somebody follows it, in milliseconds. With
+ * `shared` the group of the folder may reach it: that is how a gate that runs as another user does.
  */
 export async function startWorker(
   folder: string,
@@ -91,8 +78,9 @@ export async function startWorker(
       );
     } else if (op === 'message') {
       if (!isMessage(ask)) throw new Failure('a message that this version cannot read', 'usage');
-      const { query, account, verify } = ask;
-      const frame = frameOf(ask, peer);
+      const { query, account, verify, text, from } = ask;
+      if (!text.trim()) throw new Failure('the message is empty', 'usage');
+      const frame = harness.foreignFrame({ text, from, machine: peer.name });
       const { msgId, seen } = await handleAs('send', { query, account, verify, frame }, here);
       const result: Delivered = { msgId, seen };
       await say({ ok: true, result });

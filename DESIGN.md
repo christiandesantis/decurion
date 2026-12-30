@@ -107,6 +107,8 @@ to a group that both are in, and the worker is started with `--shared`. `ci/two-
   list for who may not read. A peer can be limited to accounts; it is not told of others.
 - **Nothing starts or steers,** and a call that is not known needs a right that nobody has. The worker has a
   list of its own and looks at the right again.
+- **What goes over it** is the call, the key of a session and what it can: nothing of how Claude Code does
+  something. How a message reaches a session is up to the harness on that machine.
 - **A message** says which machine it is from by the name this machine gave it, claims no permission mode,
   and says that it is not the person's. Nothing in it can end its own wrapper.
 - **Taking a peer off** ends what it has open: the list is read again before every line that goes out. One

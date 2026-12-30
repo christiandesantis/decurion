@@ -4,7 +4,7 @@ import type { Answers, Row } from '../host/protocol.ts';
 
 /**
  * A row without anything that comes from its conversation. The status line of a job, what it was asked
- * and what it needs are Claude's words or the person's, and a mark's note is the person's too.
+ * and what it needs are the session's words or the person's, and a mark's note is the person's too.
  */
 function unread(s: Row): Row {
   const { lastMessage, subagents, ...row } = s;

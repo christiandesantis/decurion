@@ -12,7 +12,10 @@ export const PLAIN = ['check', 'list', 'find', 'resolve', 'summary', 'search', '
 
 export type Plain = (typeof PLAIN)[number];
 
-/** A message to a session. `from` is what the sender calls itself; which machine it is, the gate knows. */
+/**
+ * A message to a session: its words. How it is handed over is up to the harness there. `from` is what
+ * the sender calls itself; which machine it is, the gate knows.
+ */
 export const isMessage = shape({ query: isText, text: isText, from: isText }, { account: isText, verify: isFlag });
 
 export type Message = Guarded<typeof isMessage>;

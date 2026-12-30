@@ -146,6 +146,10 @@ test('with every right a machine gets what the commands here get', async (t) => 
   const ask = { query: 'payments', turns: '1-' };
   const talk = await client.call(machine, 'read', ask);
   assert.deepStrictEqual(talk, { ok: true, result: plain(await handle({ op: 'read', ...ask }, deps)) });
+  // The key that a list gives names the session in every call.
+  const { key } = here.sessions[0];
+  assert.ok(key);
+  assert.deepStrictEqual(await client.call(machine, 'read', { ...ask, query: key }), talk);
   const none = await client.call(machine, 'summary', { query: 'no such session' });
   assert.deepStrictEqual([none.ok, !none.ok && none.code], [false, 'not-found']);
 });

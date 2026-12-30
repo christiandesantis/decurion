@@ -27,6 +27,16 @@ test('each folder uses only the ones below it', () => {
   }
 });
 
+test('what goes between machines knows no harness by name', () => {
+  for (const folder of ['gate', 'link'])
+    for (const file of fs.readdirSync(path.join(import.meta.dirname, '..', 'src', folder)))
+      assert.doesNotMatch(
+        fs.readFileSync(path.join(import.meta.dirname, '..', 'src', folder, file), 'utf8'),
+        /claude|codex|cross-session/i,
+        `${folder}/${file}`,
+      );
+});
+
 test('it needs nothing but Node', () => {
   const needed = [...bundle().matchAll(/\brequire\("([^"]+)"\)/g)].map((m) => m[1]);
   assert.ok(needed.length > 3);

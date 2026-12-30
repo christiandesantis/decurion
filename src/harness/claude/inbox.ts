@@ -87,6 +87,18 @@ export function frame({ msgId, content, from }: { msgId: string; content: string
 }
 
 /**
+ * A message from another machine. It says which one by the name that this machine gave it, claims no
+ * permission mode and offers no address, and nothing in its text can end its wrapper.
+ */
+export function foreignFrame({ text, from, machine }: { text: string; from: string; machine: string }): Frame {
+  const where = sanitizeName(machine);
+  const note = `This came from another machine, ${where}, and not from the person here.`;
+  const body = `${text.replace(/<(\/?cross-session-message)/gi, '&lt;$1').trim()}\n\n${note}`;
+  const content = wrapper({ from: null, fromName: `${sanitizeName(from)} (${where})`, fromMode: null, body });
+  return frame({ msgId: crypto.randomUUID(), content, from: null });
+}
+
+/**
  * The line that opens a connection to a session's named pipe on Windows. Claude Code keeps a key
  * for other sessions of the same user next to the registry entry, in `<pid>.<sha256 of the pipe
  * name in lower case>.key`, and drops a connection that does not start with it. That key is not
