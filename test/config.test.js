@@ -44,8 +44,8 @@ test('a full config is read, with ~ as the home folder', () => {
 });
 
 test('the file is AGENTS_CONFIG, else in XDG_CONFIG_HOME, else in ~/.config', (t) => {
-  assert.strictEqual(host.configPath(HOME, {}, 'linux'), path.join(HOME, '.config/session-herd/config.json'));
-  assert.strictEqual(host.configPath(HOME, { XDG_CONFIG_HOME: '/x' }), path.join('/x/session-herd/config.json'));
+  assert.strictEqual(host.configPath(HOME, {}, 'linux'), path.join(HOME, '.config/decurion/config.json'));
+  assert.strictEqual(host.configPath(HOME, { XDG_CONFIG_HOME: '/x' }), path.join('/x/decurion/config.json'));
   const home = tmpHome(t);
   const file = path.join(home, 'mine.json');
   write(file, { remoteControl: true });

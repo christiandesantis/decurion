@@ -49,17 +49,44 @@ jobs:
       run:
         shell: ${{ matrix.shell }} -NoProfile -Command ". '{0}'"
     env:
-      SESSION_HERD_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-      SESSION_HERD_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+      AGENTS_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+      AGENTS_REF: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - name: The version before, under its former name
+        run: npm.cmd install --global https://github.com/christiandesantis/session-herd/archive/v0.2.0.tar.gz
       - run: Get-Content -Raw install.ps1 | Invoke-Expression
       - run: |
           agents version --json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  install-sh:
+    name: install.sh over 0.2.0
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      AGENTS_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+      AGENTS_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: The version before, under its former name
+        run: |
+          npm install --global https://github.com/christiandesantis/session-herd/archive/v0.2.0.tar.gz
+          test "$(agents version)" = 0.2.0
+      - run: sh install.sh
+      - run: |
+          test "$(agents version)" = "$(node -p 'require("./package.json").version')"
+          test ! -e "$(npm root --global)/session-herd"
 
   # The real Claude Code with a stand-in for its API: no account and no credential.
   claude-elsewhere:

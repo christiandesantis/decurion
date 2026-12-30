@@ -31,7 +31,7 @@ function writeKey(root, pid, socket, token) {
  * @param {import('node:test').TestContext} t
  */
 function tmpHome(t) {
-  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'herd-')));
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'agents-')));
   t.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   return home;
 }

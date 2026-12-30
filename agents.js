@@ -223,7 +223,7 @@ async function cmdList(parsed, deps) {
   const sessions = hosts.filter((h) => h.ok).flatMap((h) => h.result.sessions.map((s) => ({ host: h.host, ...s }))).filter((s) => !opts.origin || s.origin === opts.origin);
   const now = (deps.now || Date.now)();
   const arranged = view.arrange(sessions, { all: Boolean(opts.all), unfinished: Boolean(opts.unfinished) });
-  emit(opts, opts.unfinished ? view.unfinishedView(hosts, arranged, now) : view.listView(hosts, arranged, now), json.listJson(deps.here, hosts, arranged, now));
+  emit(opts, opts.unfinished ? view.unfinishedView(hosts, arranged, now) : view.listView(hosts, arranged, now, opts.json ? null : service.broken(host.context(deps.hostDeps))), json.listJson(deps.here, hosts, arranged, now));
   return 0;
 }
 

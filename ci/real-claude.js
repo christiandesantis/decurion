@@ -17,7 +17,7 @@ const { ANSWER, start } = require('./stand-in-api');
 
 const WINDOWS = process.platform === 'win32';
 const AGENTS = path.join(__dirname, '..', 'agents.js');
-const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'herd-real-')));
+const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'agents-real-')));
 const project = path.join(home, 'code', 'my shop_1');
 const base = path.join(home, '.claude');
 const slashed = (p) => p.split(path.sep).join('/');

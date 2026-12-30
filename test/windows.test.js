@@ -17,11 +17,11 @@ const onWindows = { skip: !WINDOWS && 'needs Windows' };
 test('the config and state folders are the ones Windows gives a program', () => {
   const home = path.resolve('/home/sam');
   const env = { APPDATA: path.resolve('/r'), LOCALAPPDATA: path.resolve('/l') };
-  assert.strictEqual(host.configPath(home, env, 'win32'), path.join(env.APPDATA, 'session-herd', 'config.json'));
-  assert.strictEqual(host.statePath(home, env, 'win32'), path.join(env.LOCALAPPDATA, 'session-herd'));
-  assert.strictEqual(host.configPath(home, {}, 'win32'), path.join(home, 'AppData', 'Roaming', 'session-herd', 'config.json'));
-  assert.strictEqual(host.statePath(home, {}, 'win32'), path.join(home, 'AppData', 'Local', 'session-herd'));
-  assert.strictEqual(host.statePath(home, { ...env, XDG_STATE_HOME: path.resolve('/x') }, 'win32'), path.join(path.resolve('/x'), 'session-herd'));
+  assert.strictEqual(host.configPath(home, env, 'win32'), path.join(env.APPDATA, 'decurion', 'config.json'));
+  assert.strictEqual(host.statePath(home, env, 'win32'), path.join(env.LOCALAPPDATA, 'decurion-agents'));
+  assert.strictEqual(host.configPath(home, {}, 'win32'), path.join(home, 'AppData', 'Roaming', 'decurion', 'config.json'));
+  assert.strictEqual(host.statePath(home, {}, 'win32'), path.join(home, 'AppData', 'Local', 'decurion-agents'));
+  assert.strictEqual(host.statePath(home, { ...env, XDG_STATE_HOME: path.resolve('/x') }, 'win32'), path.join(path.resolve('/x'), 'decurion'));
 });
 
 test('a live session is a live pid whose program is Claude Code', () => {
@@ -120,7 +120,7 @@ test('send refuses, before connecting, a session on Windows whose key is missing
   const agents = { [base]: [{ pid: 21, id: 'aaaa0001', kind: 'background', cwd: home, sessionId: 'aaaa0001-full', name: 'one', status: 'idle' }] };
   const deps = hostDeps(home, { exec: fakeExec({ home, agents }).exec, live: [21], platform: 'win32' });
   const refused = (e) => e.code === 'refused' && /left no key/.test(e.message);
-  for (const [address, withKey] of [['\\\\.\\pipe\\herd-none', false], ['\\\\elsewhere\\pipe\\herd-none', true]]) {
+  for (const [address, withKey] of [['\\\\.\\pipe\\agents-none', false], ['\\\\elsewhere\\pipe\\agents-none', true]]) {
     write(path.join(base, 'sessions/21.json'), { ...reg, messagingSocketPath: address });
     if (withKey) write(path.join(base, 'sessions', `21.${crypto.createHash('sha256').update(address.toLowerCase()).digest('hex')}.key`), { peerToken: 'x' });
     await assert.rejects(host.handle({ op: 'send', query: 'one', frame: {} }, deps), refused, address);
