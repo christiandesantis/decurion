@@ -1,7 +1,7 @@
 /**
  * Builds the package into dist: agents.js, which is the whole command, the two scripts that it has
- * others run (remote.cjs is what is sent to another machine, see src/reach/bundle.ts), and index.js
- * with the types of the JSON.
+ * others run (remote.cjs is what is sent to another machine, see src/reach/bundle.ts), index.js with
+ * the types of the JSON, and gate.js and worker.js, the two halves of the link.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -9,7 +9,7 @@ import { rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { build, type BuildOptions } from 'esbuild';
+import { build, type BuildOptions, type Metafile } from 'esbuild';
 
 const root = path.join(import.meta.dirname, '..');
 rmSync(path.join(root, 'dist'), { recursive: true, force: true });
@@ -28,14 +28,29 @@ const common: BuildOptions = {
 
 await build({
   ...common,
-  entryPoints: { agents: 'src/agents.ts', index: 'src/index.ts', 'on-account': 'src/harness/claude/on-account.ts' },
+  entryPoints: {
+    agents: 'src/agents.ts',
+    index: 'src/index.ts',
+    'on-account': 'src/harness/claude/on-account.ts',
+    worker: 'src/link/main.ts',
+  },
   outdir: 'dist',
   format: 'esm',
   sourcemap: true,
   sourcesContent: false,
 });
 
-const { metafile } = await build({
+const gate = await build({
+  ...common,
+  entryPoints: ['src/gate/main.ts'],
+  outfile: 'dist/gate.js',
+  format: 'esm',
+  sourcemap: true,
+  sourcesContent: false,
+  metafile: true,
+});
+
+const remote = await build({
   ...common,
   entryPoints: ['src/host/main.ts'],
   outfile: 'dist/remote.cjs',
@@ -44,5 +59,12 @@ const { metafile } = await build({
   metafile: true,
 });
 
-const foreign = Object.keys(metafile.inputs).filter((file) => !/^src\/(host|harness|util)\//.test(file));
-if (foreign.length) throw new Error(`these are not for another machine: ${foreign.join(', ')}`);
+/** These two stand alone on purpose: one goes to another machine, one guards this one. */
+function madeOf(metafile: Metafile, folders: RegExp): void {
+  const foreign = Object.keys(metafile.inputs).filter((file) => !folders.test(file));
+  if (foreign.length)
+    throw new Error(`${foreign.join(', ')} must not be in ${Object.keys(metafile.outputs).join(', ')}`);
+}
+
+madeOf(remote.metafile, /^src\/(host|harness|util)\//);
+madeOf(gate.metafile, /^src\/(gate|util)\//);

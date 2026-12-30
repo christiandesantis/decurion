@@ -20,6 +20,7 @@ export interface Host extends Machine {
   readonly sleep: (ms: number) => void;
   readonly spawnDetached: typeof spawnDetached;
   readonly uid: number; // the user, as launchd and loginctl want it
+  readonly only: readonly string[] | null; // the accounts it knows of, for one who may see no other; null for all
 }
 
 /** What a test replaces. `config` is a config as its file has it, to use instead of the file. */
@@ -51,6 +52,7 @@ export function context(deps: HostDeps = {}): Host {
     uptime: deps.uptime ?? os.uptime,
     sleep: deps.sleep ?? sleep,
     spawnDetached: deps.spawnDetached ?? spawnDetached,
+    only: deps.only ?? null,
     uid: deps.uid ?? process.getuid?.() ?? -1,
   };
 }

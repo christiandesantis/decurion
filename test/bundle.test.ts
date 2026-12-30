@@ -9,7 +9,7 @@ import { bundle } from '../src/reach/bundle.ts';
 import { NODE, tmpHome, write } from './helpers.ts';
 
 // From the command line down (DESIGN.md, "The map").
-const FOLDERS = ['cli', 'output', 'service', 'reach', 'host', 'harness', 'util'];
+const FOLDERS = ['cli', 'output', 'service', 'reach', 'link', 'host', 'harness', 'gate', 'util'];
 
 test('each folder uses only the ones below it', () => {
   const src = path.join(import.meta.dirname, '..', 'src');

@@ -8,8 +8,9 @@ import os from 'node:os';
 import type { HostConfig } from '../host/config.ts';
 import type { HostDeps } from '../host/context.ts';
 import { handle } from '../host/index.ts';
-import { isAnswer, type Answers, type FarOp, type Request } from '../host/protocol.ts';
-import { Failure, isCode, usage, type Code } from '../util/errors.ts';
+import { isAnswer } from '../host/protocol.ts';
+import type { Answers, FarOp, Reply as AnyReply, Request } from '../host/protocol.ts';
+import { Failure, isCode, usage } from '../util/errors.ts';
 import type { Env } from '../util/programs.ts';
 import { fields, text, tryJson } from '../util/unknown.ts';
 import { bundle } from './bundle.ts';
@@ -39,14 +40,8 @@ export interface Reach extends Fleet {
   hostDeps?: HostDeps | undefined;
 }
 
-export interface Refused {
-  ok: false;
-  error: string;
-  code: Code;
-}
-
-/** What a host answered, or why it did not. */
-export type Reply<O extends FarOp> = { ok: true; result: Answers[O] } | Refused;
+/** What a host answered to an operation, or why it did not. */
+export type Reply<O extends FarOp> = AnyReply<Answers[O]>;
 
 /** The same, with the host's name and whether it is often away. */
 export type HostReply<O extends FarOp> = Reply<O> & { host: string; away: boolean };

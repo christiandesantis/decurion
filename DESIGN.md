@@ -15,8 +15,10 @@ it.
 | `src/output` | what they get back | `json` picks every key by name, `text` is for people, `watch` compares one list with the next |
 | `src/service` | what brings sessions back after a reboot | `systemd`, `launchd` |
 | `src/reach` | a request to a machine: this one directly, another over ssh, or from the list it sent | `index`, `ssh`, `bundle`, `report` |
+| `src/link` | one machine asking another without ssh: not in use yet, see [below](#the-link) | `worker` answers, `watchers` tells of changes, `view` hides what was said, `client` asks, `calls` is what both know |
 | `src/host` | answering a request on the machine it is about | `index` takes it, `context` is this machine, `config`, `folders` (which folder, which account), `list`, `find`, `start`, `steer`, `read`, `reboot`, `autodone`, `check`, and `state`, which holds what Decurion itself remembers |
 | `src/harness` | all that is known of the harness | `claude/`: `program`, `accounts`, `sessions`, `control`, `transcripts`, `turns`, `supervisor` (its log), `inbox` (messages), `on-account` (Windows only) |
+| `src/gate` | who may ask this machine for what; knows nothing of sessions | `gate` decides, `envelope` signs, `keys`, `peers`, `calls` (which right each needs), `worker` (the way there), `lines`, `listen`, `log` |
 | `src/util` | files, programs, text, errors; knows nothing of all this | |
 
 `src/agents.ts` only starts `src/cli/main.ts`. `test/bundle.test.ts` holds the folders to this order.
@@ -78,6 +80,47 @@ calls today is what `src/harness/claude/index.ts` gives, and this is what anothe
 | `send` | how a session takes a message that is marked as another session's |
 
 What it cannot do, it says in `can`.
+
+## The link
+
+Not in use yet: no command starts it, and there is no road between machines. What is there is the part that
+decides, in two programs, and a socket on this machine to try them with.
+
+```
+another machine ── any road ──> gate ── socket ──> worker ──> src/host
+                                key, peers,         as the user whose
+                                rights, log         sessions these are
+```
+
+**The gate** (`dist/gate.js`, made of `src/gate` and `src/util` alone, so that it can be read in one sitting)
+takes one signed line, decides, and passes the call on. **The worker** (`dist/worker.js`) does it. They are
+two programs so that they can be two users: then nobody who can run something as the worker, which every
+agent can, is able to let a machine in, read the gate's key or change its log. The worker's folder belongs
+to a group that both are in, and the worker is started with `--shared`. `ci/two-users.ts` tries that.
+
+- **A machine is its key,** Ed25519, whatever road leads to it. Each call and each answer is signed, so the
+  two sides do not have to trust the road for more than hiding the content.
+- **A call is good once:** for one minute by the gate's clock, and only for that run of the gate. A caller
+  that does not know the time and the run is told them, signed, and asks again.
+- **Rights** are given for each peer: `list` (that a session is there, its name, state and folder), `read`
+  (whatever was said) and `message`. None holds another. What Claude or a person wrote is taken out of a
+  list for who may not read. A peer can be limited to accounts; it is not told of others.
+- **Nothing starts or steers,** and a call that is not known needs a right that nobody has. The worker has a
+  list of its own and looks at the right again.
+- **A message** says which machine it is from by the name this machine gave it, claims no permission mode,
+  and says that it is not the person's. Nothing in it can end its own wrapper.
+- **Taking a peer off** ends what it has open: the list is read again before every line that goes out. One
+  that has not called for 30 days is off by itself.
+- **Versions:** both sides name the oldest and the newest they speak. Without a common one, the answer says
+  which to update. Within one, keys are only added.
+- **Following the list:** the whole of it once, then changes. The worker looks once for everybody and only
+  while somebody follows. A sign of life every five seconds tells silence from a machine that is gone.
+- **The log** (`calls.log`) has who, what, which session and how it ended; never what was said or searched
+  for. Strangers get one line in a minute together.
+
+Some of this follows how [T3 Code](https://github.com/pingdotgg/t3code) links machines: that a road is only
+a hint, that each call names the right it needs, that links go one way and end when they are not used. No
+code was taken.
 
 ## What it relies on
 
