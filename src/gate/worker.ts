@@ -10,6 +10,7 @@ import net from 'node:net';
 import path from 'node:path';
 
 import type { Fields } from '../util/unknown.ts';
+import { PROTOCOL } from './envelope.ts';
 import { linesOf } from './lines.ts';
 import type { Peer } from './peers.ts';
 
@@ -19,7 +20,7 @@ export const MAX_ANSWER = 8 * 1024 * 1024; // of one line; a longer conversation
 export function workerSocket(folder: string): string {
   if (process.platform !== 'win32') return path.join(folder, 'worker.sock');
   const name = crypto.createHash('sha256').update(path.resolve(folder).toLowerCase()).digest('hex');
-  return `\\\\.\\pipe\\decurion-${name.slice(0, 32)}`;
+  return `\\\\.\\pipe\\${PROTOCOL}-${name.slice(0, 32)}`;
 }
 
 export function tokenFile(folder: string): string {

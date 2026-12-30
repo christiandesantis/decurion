@@ -216,7 +216,7 @@ export async function send(parsed: CommandLine, deps: Deps): Promise<number> {
   const { message, native } = build({ sender, target, body });
   const verify = opts.verify ?? false;
   const res = await onTarget(t, (which) => ({ op: 'send', ...which, message, verify }), deps);
-  const way = native ? harnessOf(s).ownWay?.(s.name || s.sessionId || '') : undefined;
+  const way = native && sender.kind === 'session' ? harnessOf(sender).ownWay?.(s.name || s.sessionId || '') : undefined;
   const notes = [...(way ? [`${way}: same account and host`] : []), ...res.notes];
   const { from, note: replyHint } = message;
   const r = { ...res, fromName: from.name, from: from.address, fromMode: from.mode, replyHint, notes };

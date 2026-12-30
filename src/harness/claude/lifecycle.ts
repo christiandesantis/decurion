@@ -4,7 +4,7 @@
  */
 
 import { readJson, writeJsonAtomic } from '../../util/files.ts';
-import { either, fields, isFields, isNumber, isText, oneOf, shape, type Guard } from '../../util/unknown.ts';
+import { either, fields, isFields, isNumber, isText, oneOf, shape, type Form } from '../../util/unknown.ts';
 import type { Machine } from '../contract.ts';
 import type { Lifecycle, LogPosition, RootRef, SessionEvent } from '../types.ts';
 import { jobIds, registry } from './sessions.ts';
@@ -20,10 +20,10 @@ function recordOf(h: Machine, root: RootRef): string {
   return h.recordFile('lifecycle', root.account);
 }
 
-const isLogPosition: Guard<LogPosition> = shape({ ino: isNumber, headLen: isNumber, head: isText, offset: isNumber });
+const isLogPosition: Form<LogPosition> = shape({ ino: isNumber, headLen: isNumber, head: isText, offset: isNumber });
 const isShutdown = shape({ cause: isText, at: isText });
 const START = { startedAt: isText };
-const isSessionEvent: Guard<SessionEvent> = either(
+const isSessionEvent: Form<SessionEvent> = either(
   either(
     shape({ event: oneOf(['started', 'killed']), at: isText }, START),
     shape({ event: oneOf(['ended']), at: isText, reason: isText }, START),

@@ -1,0 +1,756 @@
+{
+  "check": {
+    "harness": {
+      "name": "Claude Code",
+      "program": "claude",
+      "version": "2.1.358",
+      "minimum": "2.1.299"
+    },
+    "accounts": [
+      {
+        "account": "default",
+        "dir": "/home/sam/.claude",
+        "signedIn": true,
+        "login": "claude auth login"
+      }
+    ],
+    "config": null,
+    "state": "/home/sam/state"
+  },
+  "list": {
+    "home": "/home/sam",
+    "platform": "linux",
+    "program": "claude",
+    "roots": [
+      {
+        "account": "default",
+        "dir": "/home/sam/.claude",
+        "plain": true
+      }
+    ],
+    "sessions": [
+      {
+        "account": "default",
+        "id": "aaaa0001",
+        "sessionId": "00000001-1111-4222-8333-444444444444",
+        "name": "flaky",
+        "key": "default/00000001-1111-4222-8333-444444444444",
+        "state": "blocked",
+        "cwd": "/code/shop",
+        "startedAt": 1796025600000,
+        "found": false,
+        "kind": "background",
+        "origin": "background",
+        "running": true,
+        "pid": 21,
+        "status": "waiting",
+        "waitingFor": "permission prompt",
+        "needs": "which time zone?",
+        "rc": true,
+        "link": "https://claude.ai/code/session_01",
+        "job": {
+          "state": "blocked",
+          "tempo": "idle",
+          "detail": "looks at the clock",
+          "needs": "which time zone?",
+          "suggestedReply": "UTC",
+          "intent": "find the flaky test",
+          "updatedAt": "2026-11-30T11:00:00.000Z",
+          "result": "found it"
+        },
+        "class": "running",
+        "heldElsewhere": false,
+        "sleep": null,
+        "wontOpen": null,
+        "elsewhere": [
+          {
+            "where": "remote-control",
+            "link": "https://claude.ai/code/session_01"
+          }
+        ],
+        "can": {
+          "read": true,
+          "message": true,
+          "prompt": true,
+          "answer": true,
+          "attach": true,
+          "stop": true,
+          "wake": false
+        },
+        "lastMessage": {
+          "at": "2026-11-30T10:00:00.000Z",
+          "text": "It is the clock."
+        },
+        "subagents": [
+          {
+            "id": "a1",
+            "parent": null,
+            "type": "Explore",
+            "description": "look around",
+            "model": null,
+            "running": true,
+            "startedAt": "2026-11-30T10:00:00.000Z",
+            "updatedAt": "2026-12-30T08:26:46.921Z"
+          }
+        ]
+      },
+      {
+        "account": "default",
+        "id": "aaaa0002",
+        "sessionId": "00000002-1111-4222-8333-444444444444",
+        "name": "invoices",
+        "key": "default/00000002-1111-4222-8333-444444444444",
+        "state": "done",
+        "cwd": "/code/shop",
+        "startedAt": 1796025600000,
+        "found": false,
+        "kind": "background",
+        "origin": "background",
+        "running": false,
+        "pid": null,
+        "status": null,
+        "waitingFor": null,
+        "needs": "which time zone?",
+        "rc": false,
+        "link": null,
+        "job": {
+          "state": "done",
+          "tempo": "idle",
+          "detail": "looks at the clock",
+          "needs": "which time zone?",
+          "suggestedReply": "UTC",
+          "intent": "find the flaky test",
+          "updatedAt": "2026-11-30T11:00:00.000Z",
+          "result": "found it"
+        },
+        "class": "parked",
+        "heldElsewhere": false,
+        "sleep": {
+          "claim": "parked",
+          "since": "2026-11-30T20:00:00.000Z",
+          "cause": null,
+          "state": "done",
+          "needs": "which time zone?",
+          "mark": {
+            "mark": "parked",
+            "at": "2026-11-30T20:00:00.000Z",
+            "handoff": "/home/sam/notes.md",
+            "note": "later",
+            "wokenAt": null,
+            "auto": false
+          }
+        },
+        "wontOpen": null,
+        "elsewhere": [],
+        "can": {
+          "read": true,
+          "message": false,
+          "prompt": true,
+          "answer": true,
+          "attach": true,
+          "stop": false,
+          "wake": true
+        },
+        "lastMessage": {
+          "at": "2026-11-30T10:00:00.000Z",
+          "text": "It is the clock."
+        },
+        "subagents": []
+      },
+      {
+        "account": "default",
+        "id": "aaaa0003",
+        "sessionId": "00000003-1111-4222-8333-444444444444",
+        "name": "imports",
+        "key": "default/00000003-1111-4222-8333-444444444444",
+        "state": "blocked",
+        "cwd": "/code/shop",
+        "startedAt": 1796025600000,
+        "found": false,
+        "kind": "background",
+        "origin": "background",
+        "running": false,
+        "pid": null,
+        "status": null,
+        "waitingFor": null,
+        "needs": "which time zone?",
+        "rc": false,
+        "link": null,
+        "job": {
+          "state": "blocked",
+          "tempo": "idle",
+          "detail": "looks at the clock",
+          "needs": "which time zone?",
+          "suggestedReply": "UTC",
+          "intent": "find the flaky test",
+          "updatedAt": "2026-11-30T11:00:00.000Z",
+          "result": "found it"
+        },
+        "class": "asleep-waiting-for-you",
+        "heldElsewhere": false,
+        "sleep": {
+          "claim": "waiting for you",
+          "since": "2026-11-30T11:00:00.000Z",
+          "cause": "blocked",
+          "state": "blocked",
+          "needs": "which time zone?",
+          "mark": null
+        },
+        "wontOpen": null,
+        "elsewhere": [],
+        "can": {
+          "read": true,
+          "message": false,
+          "prompt": true,
+          "answer": true,
+          "attach": true,
+          "stop": false,
+          "wake": true
+        },
+        "lastMessage": {
+          "at": "2026-11-30T10:00:00.000Z",
+          "text": "It is the clock."
+        },
+        "subagents": []
+      },
+      {
+        "account": "default",
+        "id": null,
+        "sessionId": "00000004-1111-4222-8333-444444444444",
+        "name": "docs",
+        "key": "default/00000004-1111-4222-8333-444444444444",
+        "state": null,
+        "cwd": "/code/shop",
+        "startedAt": 1796025600000,
+        "found": false,
+        "kind": "interactive",
+        "origin": "terminal",
+        "running": true,
+        "pid": 24,
+        "status": "busy",
+        "waitingFor": null,
+        "needs": null,
+        "rc": true,
+        "link": "https://claude.ai/code/session_04",
+        "job": null,
+        "class": null,
+        "heldElsewhere": false,
+        "sleep": null,
+        "wontOpen": null,
+        "elsewhere": [
+          {
+            "where": "remote-control",
+            "link": "https://claude.ai/code/session_04"
+          }
+        ],
+        "can": {
+          "read": true,
+          "message": true,
+          "prompt": false,
+          "answer": false,
+          "attach": false,
+          "stop": false,
+          "wake": false
+        },
+        "lastMessage": {
+          "at": "2026-11-30T10:00:00.000Z",
+          "text": "It is the clock."
+        },
+        "subagents": []
+      },
+      {
+        "pid": null,
+        "status": null,
+        "state": null,
+        "waitingFor": null,
+        "needs": null,
+        "rc": false,
+        "link": null,
+        "job": null,
+        "heldElsewhere": false,
+        "wontOpen": null,
+        "account": "default",
+        "id": null,
+        "sessionId": "00000005-1111-4222-8333-444444444444",
+        "name": null,
+        "key": "default/00000005-1111-4222-8333-444444444444",
+        "kind": "interactive",
+        "origin": "editor",
+        "running": false,
+        "cwd": "/code/shop",
+        "startedAt": 1796029200000,
+        "class": null,
+        "sleep": {
+          "claim": "ended",
+          "since": "2026-11-30T10:00:00.000Z",
+          "cause": null,
+          "state": null,
+          "needs": null,
+          "mark": null
+        },
+        "found": true,
+        "elsewhere": [],
+        "can": {
+          "read": true,
+          "message": false,
+          "prompt": false,
+          "answer": false,
+          "attach": false,
+          "stop": false,
+          "wake": false
+        },
+        "lastMessage": {
+          "at": "2026-11-30T10:00:00.000Z",
+          "text": "It is the clock."
+        },
+        "subagents": []
+      }
+    ],
+    "errors": []
+  },
+  "find": {
+    "by": "id",
+    "matches": [
+      {
+        "session": {
+          "account": "default",
+          "id": "aaaa0001",
+          "sessionId": "00000001-1111-4222-8333-444444444444",
+          "name": "flaky",
+          "key": "default/00000001-1111-4222-8333-444444444444",
+          "state": "blocked",
+          "cwd": "/code/shop",
+          "startedAt": 1796025600000,
+          "found": false,
+          "kind": "background",
+          "origin": "background",
+          "running": true,
+          "pid": 21,
+          "status": "waiting",
+          "waitingFor": "permission prompt",
+          "needs": "which time zone?",
+          "rc": true,
+          "link": "https://claude.ai/code/session_01",
+          "job": {
+            "state": "blocked",
+            "tempo": "idle",
+            "detail": "looks at the clock",
+            "needs": "which time zone?",
+            "suggestedReply": "UTC",
+            "intent": "find the flaky test",
+            "updatedAt": "2026-11-30T11:00:00.000Z",
+            "result": "found it"
+          },
+          "class": "running",
+          "heldElsewhere": false,
+          "sleep": null,
+          "wontOpen": null,
+          "elsewhere": [
+            {
+              "where": "remote-control",
+              "link": "https://claude.ai/code/session_01"
+            }
+          ],
+          "can": {
+            "read": true,
+            "message": true,
+            "prompt": true,
+            "answer": true,
+            "attach": true,
+            "stop": true,
+            "wake": false
+          }
+        },
+        "root": {
+          "account": "default",
+          "dir": "/home/sam/.claude",
+          "plain": true
+        }
+      }
+    ],
+    "program": "claude",
+    "home": "/home/sam"
+  },
+  "resolve": {
+    "session": {
+      "account": "default",
+      "id": "aaaa0001",
+      "sessionId": "00000001-1111-4222-8333-444444444444",
+      "name": "flaky",
+      "key": "default/00000001-1111-4222-8333-444444444444",
+      "state": "blocked",
+      "cwd": "/code/shop",
+      "startedAt": 1796025600000,
+      "found": false,
+      "kind": "background",
+      "origin": "background",
+      "running": true,
+      "pid": 21,
+      "status": "waiting",
+      "waitingFor": "permission prompt",
+      "needs": "which time zone?",
+      "rc": true,
+      "link": "https://claude.ai/code/session_01",
+      "job": {
+        "state": "blocked",
+        "tempo": "idle",
+        "detail": "looks at the clock",
+        "needs": "which time zone?",
+        "suggestedReply": "UTC",
+        "intent": "find the flaky test",
+        "updatedAt": "2026-11-30T11:00:00.000Z",
+        "result": "found it"
+      },
+      "class": "running",
+      "heldElsewhere": false,
+      "sleep": null,
+      "wontOpen": null,
+      "elsewhere": [
+        {
+          "where": "remote-control",
+          "link": "https://claude.ai/code/session_01"
+        }
+      ],
+      "can": {
+        "read": true,
+        "message": true,
+        "prompt": true,
+        "answer": true,
+        "attach": true,
+        "stop": true,
+        "wake": false
+      }
+    },
+    "root": {
+      "account": "default",
+      "dir": "/home/sam/.claude",
+      "plain": true
+    },
+    "program": "claude",
+    "home": "/home/sam"
+  },
+  "summary": {
+    "session": {
+      "account": "default",
+      "id": "aaaa0001",
+      "sessionId": "00000001-1111-4222-8333-444444444444",
+      "name": "flaky",
+      "key": "default/00000001-1111-4222-8333-444444444444",
+      "state": "blocked",
+      "cwd": "/code/shop",
+      "startedAt": 1796025600000,
+      "found": false,
+      "kind": "background",
+      "origin": "background",
+      "running": true,
+      "pid": 21,
+      "status": "waiting",
+      "waitingFor": "permission prompt",
+      "needs": "which time zone?",
+      "rc": true,
+      "link": "https://claude.ai/code/session_01",
+      "job": {
+        "state": "blocked",
+        "tempo": "idle",
+        "detail": "looks at the clock",
+        "needs": "which time zone?",
+        "suggestedReply": "UTC",
+        "intent": "find the flaky test",
+        "updatedAt": "2026-11-30T11:00:00.000Z",
+        "result": "found it"
+      },
+      "class": "running",
+      "heldElsewhere": false,
+      "sleep": null,
+      "wontOpen": null,
+      "elsewhere": [
+        {
+          "where": "remote-control",
+          "link": "https://claude.ai/code/session_01"
+        }
+      ],
+      "can": {
+        "read": true,
+        "message": true,
+        "prompt": true,
+        "answer": true,
+        "attach": true,
+        "stop": true,
+        "wake": false
+      }
+    },
+    "root": {
+      "account": "default",
+      "dir": "/home/sam/.claude",
+      "plain": true
+    },
+    "program": "claude",
+    "home": "/home/sam",
+    "name": "flaky",
+    "title": null,
+    "job": {
+      "state": "blocked",
+      "tempo": "idle",
+      "detail": "looks at the clock",
+      "needs": "which time zone?",
+      "suggestedReply": "UTC",
+      "intent": "find the flaky test",
+      "updatedAt": "2026-11-30T11:00:00.000Z",
+      "result": "found it"
+    },
+    "intent": "find the flaky test",
+    "intentFrom": "job",
+    "turns": 1,
+    "cutOff": null,
+    "prompts": [
+      {
+        "turn": 1,
+        "at": "2026-11-30T09:00:00.000Z",
+        "text": "find the flaky test"
+      }
+    ],
+    "lastMessage": {
+      "turn": 1,
+      "at": "2026-11-30T10:00:00.000Z",
+      "text": "It is the clock."
+    },
+    "subagents": [
+      {
+        "id": "a1",
+        "parent": null,
+        "type": "Explore",
+        "description": "look around",
+        "model": null,
+        "running": true,
+        "startedAt": "2026-11-30T10:00:00.000Z",
+        "updatedAt": "2026-12-30T08:26:46.921Z"
+      }
+    ],
+    "transcript": "/home/sam/.claude/projects/-code-shop/00000001-1111-4222-8333-444444444444.jsonl"
+  },
+  "search": {
+    "session": {
+      "account": "default",
+      "id": "aaaa0001",
+      "sessionId": "00000001-1111-4222-8333-444444444444",
+      "name": "flaky",
+      "key": "default/00000001-1111-4222-8333-444444444444",
+      "state": "blocked",
+      "cwd": "/code/shop",
+      "startedAt": 1796025600000,
+      "found": false,
+      "kind": "background",
+      "origin": "background",
+      "running": true,
+      "pid": 21,
+      "status": "waiting",
+      "waitingFor": "permission prompt",
+      "needs": "which time zone?",
+      "rc": true,
+      "link": "https://claude.ai/code/session_01",
+      "job": {
+        "state": "blocked",
+        "tempo": "idle",
+        "detail": "looks at the clock",
+        "needs": "which time zone?",
+        "suggestedReply": "UTC",
+        "intent": "find the flaky test",
+        "updatedAt": "2026-11-30T11:00:00.000Z",
+        "result": "found it"
+      },
+      "class": "running",
+      "heldElsewhere": false,
+      "sleep": null,
+      "wontOpen": null,
+      "elsewhere": [
+        {
+          "where": "remote-control",
+          "link": "https://claude.ai/code/session_01"
+        }
+      ],
+      "can": {
+        "read": true,
+        "message": true,
+        "prompt": true,
+        "answer": true,
+        "attach": true,
+        "stop": true,
+        "wake": false
+      }
+    },
+    "root": {
+      "account": "default",
+      "dir": "/home/sam/.claude",
+      "plain": true
+    },
+    "program": "claude",
+    "home": "/home/sam",
+    "words": ["clock"],
+    "total": 1,
+    "offset": 0,
+    "limit": 10,
+    "next": null,
+    "turns": 1,
+    "matches": [
+      {
+        "turn": 1,
+        "from": "user",
+        "at": "2026-11-30T09:00:00.000Z",
+        "part": "reply",
+        "snippet": "It is the clock."
+      }
+    ]
+  },
+  "read": {
+    "session": {
+      "account": "default",
+      "id": "aaaa0001",
+      "sessionId": "00000001-1111-4222-8333-444444444444",
+      "name": "flaky",
+      "key": "default/00000001-1111-4222-8333-444444444444",
+      "state": "blocked",
+      "cwd": "/code/shop",
+      "startedAt": 1796025600000,
+      "found": false,
+      "kind": "background",
+      "origin": "background",
+      "running": true,
+      "pid": 21,
+      "status": "waiting",
+      "waitingFor": "permission prompt",
+      "needs": "which time zone?",
+      "rc": true,
+      "link": "https://claude.ai/code/session_01",
+      "job": {
+        "state": "blocked",
+        "tempo": "idle",
+        "detail": "looks at the clock",
+        "needs": "which time zone?",
+        "suggestedReply": "UTC",
+        "intent": "find the flaky test",
+        "updatedAt": "2026-11-30T11:00:00.000Z",
+        "result": "found it"
+      },
+      "class": "running",
+      "heldElsewhere": false,
+      "sleep": null,
+      "wontOpen": null,
+      "elsewhere": [
+        {
+          "where": "remote-control",
+          "link": "https://claude.ai/code/session_01"
+        }
+      ],
+      "can": {
+        "read": true,
+        "message": true,
+        "prompt": true,
+        "answer": true,
+        "attach": true,
+        "stop": true,
+        "wake": false
+      }
+    },
+    "root": {
+      "account": "default",
+      "dir": "/home/sam/.claude",
+      "plain": true
+    },
+    "program": "claude",
+    "home": "/home/sam",
+    "from": 1,
+    "to": 1,
+    "total": 1,
+    "turns": [
+      {
+        "turn": 1,
+        "from": "user",
+        "at": "2026-11-30T09:00:00.000Z",
+        "prompt": "find the flaky test",
+        "items": [
+          {
+            "type": "tool",
+            "name": "Bash",
+            "input": "npm test"
+          },
+          {
+            "type": "result",
+            "error": false,
+            "text": "1 failed"
+          },
+          {
+            "type": "text",
+            "at": "2026-11-30T10:00:00.000Z",
+            "text": "It is the clock."
+          }
+        ]
+      }
+    ]
+  },
+  "peek": {
+    "session": {
+      "account": "default",
+      "id": "aaaa0001",
+      "sessionId": "00000001-1111-4222-8333-444444444444",
+      "name": "flaky",
+      "key": "default/00000001-1111-4222-8333-444444444444",
+      "state": "blocked",
+      "cwd": "/code/shop",
+      "startedAt": 1796025600000,
+      "found": false,
+      "kind": "background",
+      "origin": "background",
+      "running": true,
+      "pid": 21,
+      "status": "waiting",
+      "waitingFor": "permission prompt",
+      "needs": "which time zone?",
+      "rc": true,
+      "link": "https://claude.ai/code/session_01",
+      "job": {
+        "state": "blocked",
+        "tempo": "idle",
+        "detail": "looks at the clock",
+        "needs": "which time zone?",
+        "suggestedReply": "UTC",
+        "intent": "find the flaky test",
+        "updatedAt": "2026-11-30T11:00:00.000Z",
+        "result": "found it"
+      },
+      "class": "running",
+      "heldElsewhere": false,
+      "sleep": null,
+      "wontOpen": null,
+      "elsewhere": [
+        {
+          "where": "remote-control",
+          "link": "https://claude.ai/code/session_01"
+        }
+      ],
+      "can": {
+        "read": true,
+        "message": true,
+        "prompt": true,
+        "answer": true,
+        "attach": true,
+        "stop": true,
+        "wake": false
+      }
+    },
+    "root": {
+      "account": "default",
+      "dir": "/home/sam/.claude",
+      "plain": true
+    },
+    "program": "claude",
+    "home": "/home/sam",
+    "detail": "which time zone?",
+    "result": "found it",
+    "lastMessage": {
+      "at": "2026-11-30T10:00:00.000Z",
+      "text": "It is the clock."
+    },
+    "screen": "the screen",
+    "where": null
+  }
+}

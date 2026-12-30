@@ -8,7 +8,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { callBody, RIGHTS, type Right } from '../src/gate/calls.ts';
-import { openAnswer, signRequest } from '../src/gate/envelope.ts';
+import { openAnswer, PROTOCOL, signRequest } from '../src/gate/envelope.ts';
 import { createGate } from '../src/gate/gate.ts';
 import { loadKey, type OwnKey } from '../src/gate/keys.ts';
 import { linesOf } from '../src/gate/lines.ts';
@@ -26,7 +26,7 @@ const SECRET = 'the deploy key is under the mat';
 
 /** Where something listens for a test: a socket in a folder, or on Windows a pipe. */
 const roadIn = (folder: string) =>
-  WINDOWS ? `\\\\.\\pipe\\decurion-test-${crypto.randomUUID()}` : path.join(folder, 'road.sock');
+  WINDOWS ? `\\\\.\\pipe\\agents-link-test-${crypto.randomUUID()}` : path.join(folder, 'road.sock');
 
 /** `devbox`, with a session on each of two accounts, behind a gate. */
 async function devbox(t: TestContext) {
@@ -351,7 +351,7 @@ test('whoever is not known, not meant or not genuine gets nothing', async (t) =>
     '{}',
     'GET / HTTP/1.1',
     'null',
-    JSON.stringify({ v: 'decurion-1', from: own.id }),
+    JSON.stringify({ v: PROTOCOL, from: own.id }),
     'x'.repeat(300000),
   ])
     assert.deepStrictEqual(await raw(machine, junk), [], junk.slice(0, 20));
@@ -401,8 +401,8 @@ test('versions: no common one names the side to update', async (t) => {
   const { machine, caller } = await devbox(t);
   const { own } = caller(RIGHTS);
   const body = (oldest: number, newest: number) => JSON.stringify({ op: 'list', ask: {}, oldest, newest });
-  assert.match((await ask(machine, own, body(2, 3))).error, /update Decurion on that machine/);
-  assert.match((await ask(machine, own, body(0, 0))).error, /update Decurion on this machine/);
+  assert.match((await ask(machine, own, body(2, 3))).error, /update agents on that machine/);
+  assert.match((await ask(machine, own, body(0, 0))).error, /update agents on this machine/);
   assert.strictEqual((await ask(machine, own, body(0, 7))).ok, true);
 });
 

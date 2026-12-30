@@ -10,7 +10,7 @@ import { openAnswer, signRequest } from '../gate/envelope.ts';
 import type { OwnKey } from '../gate/keys.ts';
 import { linesOf, writeLine } from '../gate/lines.ts';
 import { MAX_ANSWER } from '../gate/worker.ts';
-import { isAnswer, type Answers, type Asked, type Refused, type Reply } from '../host/protocol.ts';
+import { answers, type Answers, type Asked, type Refused, type Reply } from '../host/protocol.ts';
 import {
   errorText,
   fields,
@@ -20,7 +20,7 @@ import {
   text,
   tryJson,
   type Fields,
-  type Guard,
+  type Form,
 } from '../util/unknown.ts';
 import { isCode } from '../util/errors.ts';
 import { isDelivered, isUpdate, updated, type Delivered, type Message, type Plain, type Watch } from './calls.ts';
@@ -90,11 +90,12 @@ export function createClient(own: OwnKey, now: () => number = Date.now): Client 
     }
   }
 
-  async function one<T>(machine: Machine, op: string, what: object, isResult: Guard<T>): Promise<Reply<T>> {
+  async function one<T>(machine: Machine, op: string, what: object, form: Form<T>): Promise<Reply<T>> {
     try {
       for await (const said of ask(machine, op, what)) {
         if (said.ok !== true) return refusedIn(said);
-        if (isResult(said.result)) return { ok: true, result: said.result };
+        const result = form.read(said.result);
+        if (result !== undefined) return { ok: true, result };
         return { ok: false, error: `it answered ${op} with something that this version cannot read`, code: 'failed' };
       }
       return lost('it hung up without an answer');
@@ -111,7 +112,8 @@ export function createClient(own: OwnKey, now: () => number = Date.now): Client 
           yield refusedIn(said);
           return;
         }
-        list = isUpdate(said.result) ? updated(list, said.result) : null;
+        const update = isUpdate.read(said.result);
+        list = update ? updated(list, update) : null;
         if (!list) {
           yield { ok: false, error: 'it sent a list that this version cannot read', code: 'failed' };
           return;
@@ -125,7 +127,7 @@ export function createClient(own: OwnKey, now: () => number = Date.now): Client 
   }
 
   return {
-    call: (machine, op, what) => one(machine, op, what, isAnswer[op]),
+    call: (machine, op, what) => one(machine, op, what, answers[op]),
     message: (machine, message) => one(machine, 'message', message, isDelivered),
     watch,
   };

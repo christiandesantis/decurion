@@ -6,7 +6,9 @@ added by npm.
 
 ## A version
 
-1. In a pull request: the version in `package.json`, and what changed in `CHANGELOG.md`.
+1. In a pull request: the version in `package.json`, what changed in `CHANGELOG.md`, and what this version
+   answers, for the later ones to be held against:
+   `node test/recorded/record.ts > test/recorded/<version>.json`.
 2. After the merge, on `main`: `git tag v0.3.0 && git push origin v0.3.0`. That starts
    `.github/workflows/publish.yml`. It can also be started by hand; choose the tag there, not a branch.
 3. Look at what is waiting, and let it out:

@@ -7,12 +7,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { errorCode, fields, parseJson } from '../util/unknown.ts';
+import { errorCode, fields, parseJson, textLike } from '../util/unknown.ts';
 
 /** A public key as it is written everywhere: 32 bytes in base64url. */
-export function isKey(v: unknown): v is string {
-  return typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v);
-}
+export const isKey = textLike(/^[A-Za-z0-9_-]{43}$/);
 
 export interface OwnKey {
   readonly id: string; // the public half

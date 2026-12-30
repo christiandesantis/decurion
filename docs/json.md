@@ -43,7 +43,7 @@ removed, renamed or given another meaning raises the number.
 | `job` | null, or `state`, `tempo`, `detail` (its one-line status), `needs`, `suggestedReply`, `intent` (what it was asked), `updatedAt`, `result` |
 | `class` | `running`, `parked`, `done`, `asleep-says-finished`, `asleep-waiting-for-you`, `asleep-stuck`, `interrupted`, `stopped-by-hand` or `asleep-other`; null for an interactive one |
 | `sleep` | null unless asleep: `claim` (the class in words, or `ended`), `since`, `cause`, `state`, `needs`, and `mark`: null, or `mark` (`parked` or `done`), `at`, `handoff`, `note`, `wokenAt`, `auto`. The mark stays there to be read after the session ran again; it counts only while `class` says the same as it |
-| `harness` | the program that keeps it: `claude`, or `codex`, which is [a preview](codex.md). `id`, `job`, `state` and most of `class` are Claude Code's own and empty for others |
+| `harness` | the program that keeps it: `claude`, `codex`, which is [a preview](codex.md), or `unknown`, on a machine whose version knows one more. `id`, `job`, `state` and most of `class` are Claude Code's own and empty for others |
 | `rest` | null while something runs for it, or `state` (`asleep`: its harness brings it back; `ended`: only the conversation is left), `why` and `since`: see [Why nothing runs](#why-nothing-runs) |
 | `since` | since when it does what `activity` says, or null when that is not known |
 | `formerKey` | the key it had when it began, when its conversation is another now: `/clear` in its terminal starts one. Null for most, and always for one that is not in the background: what Claude Code writes down of it there comes late and is documented nowhere. A background session keeps its `id` all its life, so host, account and `id` together find it again too |
@@ -110,7 +110,7 @@ host) and `session`.
 | `new` | about, `id`, `name`, `sessionId`, `dir`, `account`, `link`, `from` (null, or `id`, `name`, `handoff`), `notes` |
 | `summary` | about, `name`, `title`, `job`, `intent`, `intentFrom`, `turns`, `prompts` (`turn`, `at`, `text`), `lastMessage` (`turn`, `at`, `text`, whole), `subagents`, `transcript`, `cutOff` (null, or the `tool` and `input` of the step it was in when its process ended) |
 | `wait` | about |
-| `read` | about, `from`, `to`, `total`, `turns` (`turn`, `from`, `at`, `prompt`, `items`). An item has a `type`: `text` (with `at`), `output`, `meta` or `result` (with `error`), each with `text`; or `tool` with `name` and `input` |
+| `read` | about, `from`, `to`, `total`, `turns` (`turn`, `from`, `at`, `prompt`, `items`). `from` is `user`, `peer`, `notification`, `command` or, from a later version, `unknown`. An item has a `type`: `text` (with `at`), `output`, `meta` or `result` (with `error`), each with `text`; or `tool` with `name` and `input` |
 | `search` | about, `words`, `total`, `offset`, `limit`, `next`, `turns`, `matches` (`turn`, `from`, `at`, `part`, `snippet`) |
 | `peek` | about, `detail`, `result`, `lastMessage` (text), `screen`, `where` |
 | `send` | about, `account`, `msgId`, `fromName`, `from`, `fromMode`, `replyHint`, `seen` (true or false with `--verify`, else null), `notes` |

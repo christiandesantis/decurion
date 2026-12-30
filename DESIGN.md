@@ -34,7 +34,8 @@ kind is looked at in one place, with the tools of `src/util/unknown.ts`:
 | what a Codex server says, and its config file | `src/harness/codex`, in the same way |
 | the config file | `src/host/config.ts`: refused with the name of the key that is wrong |
 | what Decurion saved itself, perhaps in another version | `src/host/state.ts` |
-| a request, and what another machine answers | `src/host/protocol.ts`: exactly that form, or it is refused. The types come from there |
+| a request | `src/host/protocol.ts`: exactly that form, or it is refused. The types come from there |
+| what another machine answers | the same forms, but read: see [Two versions](#two-versions) |
 | the list a machine reports | `src/reach/report.ts` |
 
 The types of the JSON are in `src/output/schema.ts` and go out with the package.
@@ -124,11 +125,31 @@ to a group that both are in, and the worker is started with `--shared`. `ci/two-
 - **Taking a peer off** ends what it has open: the list is read again before every line that goes out. One
   that has not called for 30 days is off by itself.
 - **Versions:** both sides name the oldest and the newest they speak. Without a common one, the answer says
-  which to update. Within one, keys are only added.
+  which to update. Within one, keys are only added, and [each reads the other](#two-versions).
+- **`agents-link-1`** is what the two speak. It stands in every signature and in the name of the pipe on
+  Windows, and is no name of this tool.
 - **Following the list:** the whole of it once, then changes. The worker looks once for everybody and only
   while somebody follows. A sign of life every five seconds tells silence from a machine that is gone.
 - **The log** (`calls.log`) has who, what, which session and how it ended; never what was said or searched
   for. Strangers get one line in a minute together.
+
+### Two versions
+
+Over ssh the other machine runs the version that asks. Over the link each has its own. So an answer is read
+and not only checked (`Form` in `src/util/unknown.ts`):
+
+- A key that is missing gets its empty value, and a missing ability means no.
+- A word that is not known becomes `unknown`, or the word that its list has for all others. Where there is
+  none, only that thing is left out, such as a mark of a new kind.
+- Keys that are not known are dropped, so nothing of them reaches the output.
+- A session without so much as an account is left out, and the list says how many were. A search for one
+  session is refused instead: with one of two matches gone, the other would look like the only one.
+- What ends up in a command to paste (accounts, ids, keys) has to be a plain word.
+
+A request is never read in this way. One that is half understood could do something else.
+
+`test/versions.test.ts` holds this against answers of an earlier version and an invented later one, and
+spoils every value of an answer once. Before a release, `test/recorded/record.ts` keeps what it answers.
 
 Some of this follows how [T3 Code](https://github.com/pingdotgg/t3code) links machines: that a road is only
 a hint, that each call names the right it needs, that links go one way and end when they are not used. No

@@ -18,10 +18,13 @@ test('an answer that is not what was asked for is a failure, and never half a se
     return reply.ok ? reply.result.matches.length : [reply.code, reply.error];
   };
   const whole = { by: 'id', matches: [{ session: row(), root }], program: 'claude', home: '/home/sam' };
+  const unreadable = ['failed', 'it answered find with something that this version cannot read'];
   assert.strictEqual(await ask({ ok: true, result: whole }), 1);
   assert.strictEqual(await ask({ ok: true, result: { ...whole, later: 'a key of a newer version' } }), 1);
-  const unreadable = ['failed', 'it answered find with something that this version cannot read'];
-  const wrong = [null, [], {}, { ...whole, by: 'chance' }, { ...whole, matches: [{ session: { id: 'x' }, root }] }];
+  // One of two that cannot be read would leave the other as the only match.
+  const two = { ...whole, matches: [...whole.matches, { session: { ...row(), account: 7 }, root }] };
+  assert.deepStrictEqual(await ask({ ok: true, result: two }), unreadable);
+  const wrong = [null, [], {}, { ...whole, matches: [{ session: { id: 'x' }, root }] }];
   for (const result of [...wrong, { ...whole, matches: [{ session: row(), root: null }] }])
     assert.deepStrictEqual(await ask({ ok: true, result }), unreadable, JSON.stringify(result));
   assert.deepStrictEqual(await ask({ ok: false, error: 'no', code: 'refused' }), ['refused', 'no']);
