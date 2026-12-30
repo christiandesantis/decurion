@@ -310,12 +310,15 @@ test('a message goes over the link, says so, and claims no way to answer', async
     /the build is green[^]*This came from another machine, laptop, and not from the person here/,
   );
   assert.strictEqual(laptop.ssh.length, 0);
+  // The gate writes a call down once it is over, which is a moment after its answer.
+  const last = async () => JSON.parse((await devbox.run(['link', '--json'])).stdout).peers[0].last;
+  while ((await last()).op !== 'message') await new Promise((r) => setTimeout(r, 10));
+  assert.deepStrictEqual([(await last()).about, (await last()).outcome], [`default/${PAYMENTS.sessionId}`, 'done']);
   const long = await laptop.run(['send', 'payments', 'x'.repeat(300000)]);
   assert.deepStrictEqual(
     [long.error?.code, long.error?.message],
     ['usage', 'devbox: that is too long to send over the link'],
   );
-  assert.match((await devbox.run(['link'])).stdout, /last asked 0m ago, \w+ default\/00000001-[\w-]+: done/);
 });
 
 test('watch follows a paired machine, and again after the way broke off', async (t) => {
