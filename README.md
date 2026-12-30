@@ -107,21 +107,7 @@ compares. It runs with the real Claude Code too, where the app and the editor ar
 You need Node 20 or later and Claude Code 2.1.299 or later, on Linux, macOS or
 [Windows](docs/windows.md).
 
-```bash
-npm install -g decurion
-agents check
-```
-
-```
-laptop  ok  Claude Code 2.1.358 at /home/ada/.local/bin/claude
-        default  signed in
-```
-
-Up to 0.2.0 it was called session-herd. If you have that,
-[remove it first](docs/configuration.md#coming-from-session-herd).
-
-<details>
-<summary>Straight from GitHub, or where npm's global folder belongs to root</summary>
+**It is not on npm yet.** A package of this name there would not be ours, so install it from here:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/christiandesantis/decurion/main/install.sh | sh
@@ -133,9 +119,19 @@ In PowerShell on Windows:
 irm https://raw.githubusercontent.com/christiandesantis/decurion/main/install.ps1 | iex
 ```
 
+Then see whether all is there:
+
+```
+$ agents check
+laptop  ok  Claude Code 2.1.358 at /home/ada/.local/bin/claude
+        default  signed in
+```
+
+Up to 0.2.0 it was called session-herd. If you have that,
+[remove it first](docs/configuration.md#coming-from-session-herd).
+
 When npm's global folder is not yours to write to, `install.sh` installs into `~/.local`. Run either
 again to update.
-</details>
 
 To let Claude Code use the command itself, copy the skill that comes with it:
 
