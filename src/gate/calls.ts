@@ -26,6 +26,12 @@ const NEEDS: ReadonlyMap<string, (ask: Fields) => Right> = new Map([
   ['message', () => 'message'],
 ]);
 
+/** What the gate does itself, for anybody who is paired: be taken off its list. */
+export const LEAVE = 'leave';
+
+/** What the gate does itself for a machine that is not on its list yet: see pairing.ts. */
+export const PAIR = 'pair';
+
 /** The right that a call needs; null for a call that is not known here, for which there is none. */
 export function rightFor(op: string, ask: Fields): Right | null {
   return NEEDS.get(op)?.(ask) ?? null;
@@ -43,6 +49,11 @@ export function callIn(body: string): Call | null {
 
 export function callBody(op: string, ask: object): string {
   return JSON.stringify({ op, ask, ...SPEAKS });
+}
+
+/** The body of an answer that says no. */
+export function refusal(error: string, code = 'refused', more: Fields = {}): string {
+  return JSON.stringify({ ok: false, error, code, ...more });
 }
 
 /** Which side of a call has to be updated before the two understand each other; null when they do. */

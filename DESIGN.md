@@ -15,10 +15,10 @@ it.
 | `src/output` | what they get back | `json` picks every key by name, `text` is for people, `watch` compares one list with the next |
 | `src/service` | what brings sessions back after a reboot | `systemd`, `launchd` |
 | `src/reach` | a request to a machine: this one directly, another over ssh, or from the list it sent | `index`, `ssh`, `bundle`, `report` |
-| `src/link` | one machine asking another without ssh: not in use yet, see [below](#the-link) | `worker` answers, `watchers` tells of changes, `view` names what is shown to who may not read, `client` asks, `calls` is what both know |
+| `src/link` | one machine asking another without ssh: not in use yet, see [below](#the-link) | `worker` answers, `watchers` tells of changes, `view` names what is shown to who may not read, `client` asks and `join` gets this machine let in, both through `talk`, `calls` is what both know |
 | `src/host` | answering a request on the machine it is about | `index` takes it, `context` is this machine, `config`, `folders` (which folder, which account), `list`, `find`, `start`, `steer`, `read`, `reboot`, `autodone`, `check`, and `state`, which holds what Decurion itself remembers |
 | `src/harness` | all that is known of the harnesses | `contract` is what one has to answer, `types` and `can` its words, and in `claude/` are `index` (the answers), `program`, `accounts`, `sessions`, `list`, `act` (start, stop, wake, message), `control` (its commands), `transcripts`, `turns`, `supervisor` and `lifecycle` (its log, and what we keep of it), `revive` (after a reboot), `inbox`, `on-account` (Windows only). In `codex/` are `index` (the answers), `program`, `wire` and `client` (the way to its server), `threads`, `turns`, `asks` (questions and answers), `trust` |
-| `src/gate` | who may ask this machine for what; knows nothing of sessions | `gate` decides, `envelope` signs, `keys`, `peers`, `calls` (which right each needs), `worker` (the way there), `lines`, `pieces` (long answers), `limits` (strangers), `listen`, `log` |
+| `src/gate` | who may ask this machine for what; knows nothing of sessions | `gate` decides, `envelope` signs, `keys`, `peers`, `pairing` lets a machine in, with `invitation` (the text) and `compare` (the number), `calls` (which right each needs), `worker` (the way there), `lines`, `pieces` (long answers), `limits` (strangers), `listen`, `log` |
 | `src/util` | files, programs, text, errors; knows nothing of all this | |
 
 `src/agents.ts` only starts `src/cli/main.ts`. `test/bundle.test.ts` holds the folders to this order.
@@ -140,6 +140,36 @@ to a group that both are in, and the worker is started with `--shared`. `ci/two-
   while somebody follows. A sign of life every five seconds tells silence from a machine that is gone.
 - **The log** (`calls.log`) has who, what, which session and how it ended; never what was said or searched
   for. Strangers get one line in a minute together.
+
+### Pairing
+
+A machine is let in by a person, in one direction, with a text that is pasted on the other machine:
+
+```
+agents-pair-1.<key of the machine that invites>.<code>[.<relay>].<check sum>
+```
+
+| Step | What for |
+|---|---|
+| The text names the key | so only that machine can answer, whoever is on the way. The check sum finds half a copy, nothing more |
+| The other machine proves that it has the code, by an HMAC over both keys and the number of its request | the code itself does not travel, and a copied proof is worth nothing |
+| Both make a number of six digits | the person sees that the machine which asks is the one where the text was pasted |
+| The person says yes, and to which rights | only then it is on the list |
+
+- **The code** has 12 signs, 60 bits. It holds for five minutes and for one machine. A wrong one uses nothing
+  up, but an address has 30 tries in a minute.
+- **Two machines with the same code** mean that somebody else has seen the text. Then neither gets in, and the
+  person who invited is told so, also when the first one had asked already.
+- **The number** is the Numeric Comparison of Bluetooth's Secure Simple Pairing ([Core Specification
+  5.4](https://www.bluetooth.com/specifications/specs/core-specification-5-4/), Vol 2, Part H, 7.2.1), with its
+  functions f1 and g (7.7.1, 7.7.2). The machine that invites sends a commitment first, then the other one
+  its random number, and only then the first shows its own. So each is bound to its key and its number before
+  it can know the digits, and nobody can search for a key that shows the same ones. Different from Bluetooth:
+  the keys are the lasting Ed25519 keys of the two machines, and each shows that it holds its own by signing
+  every line. `test/pairing.test.ts` holds the functions against the samples of the specification.
+- **One way only.** The machine that was let in has let nobody in. Its own gate answers nobody for as long as
+  its list is empty.
+- **Leaving:** a machine may take itself off the list of another. That needs no right.
 
 ### Two versions
 
