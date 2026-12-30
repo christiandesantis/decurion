@@ -292,7 +292,7 @@ jobs:
       - uses: ./.github/actions/setup
       - run: npm run build
       - run: npm install --global --no-audit --no-fund ./package/decurion.tgz ./package/decurion-link.tgz
-      - run: LINK_AGENTS="$(npm root --global)/decurion/dist/agents.js" node --test ci/link.ts
+      - run: LINK_AGENTS="$(npm root --global)/decurion/dist/agents.js" node --test --test-timeout=240000 ci/link.ts
 
   networks:
     name: Two machines behind two routers
