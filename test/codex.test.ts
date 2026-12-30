@@ -9,11 +9,12 @@ import path from 'node:path';
 
 import { askId, askOf, answerable, answerTo } from '../src/harness/codex/asks.ts';
 import { connect } from '../src/harness/codex/client.ts';
-import { foundOf, type Seen } from '../src/harness/codex/threads.ts';
+import { foundOf, openThreads, type Seen } from '../src/harness/codex/threads.ts';
 import { trusted, trustIn } from '../src/harness/codex/trust.ts';
 import { createTurns } from '../src/harness/codex/turns.ts';
 import { frame, overSocket, reader } from '../src/harness/codex/wire.ts';
 import type { Mark, Root, Turn } from '../src/harness/types.ts';
+import { context } from '../src/host/context.ts';
 import { refOf, shortRef } from '../src/host/find.ts';
 import type { Exec } from '../src/util/programs.ts';
 import { cli, dirs, fakeExec, hostDeps, tmpHome, WINDOWS, write } from './helpers.ts';
@@ -365,5 +366,26 @@ test(
     assert.deepStrictEqual((await run('ls')).hosts[0].errors, []);
     assert.deepStrictEqual(calls, ['--version']);
     assert.deepStrictEqual(fs.readdirSync(path.join(home, '.codex')), []);
+  },
+);
+
+test(
+  'a lock file that a killed program left behind holds no session',
+  { skip: WINDOWS && 'Codex is refused there' },
+  (t) => {
+    const home = tmpHome(t);
+    const dir = path.join(home, '.codex', 'thread-writer-locks');
+    const other = ID.replace(/.$/, '1');
+    for (const id of [ID, other]) write(path.join(dir, `${id}.lock`), '');
+    const at = { ...root, dir: path.join(home, '.codex') };
+    const onMac = (r: { code: number; stdout: string; missing?: boolean }) =>
+      openThreads({ ...context(hostDeps(home)), platform: 'darwin', exec: () => ({ stderr: '', ...r }) }, at);
+    assert.deepStrictEqual([...onMac({ code: 1, stdout: `p7\nf12\nn/private${dir}/${other}.lock\n` })], [other]);
+    assert.deepStrictEqual([...onMac({ code: 1, stdout: '' })], []);
+    assert.strictEqual(
+      onMac({ code: 1, stdout: '', missing: true }).size,
+      2,
+      'when nothing can tell, it is taken for open',
+    );
   },
 );

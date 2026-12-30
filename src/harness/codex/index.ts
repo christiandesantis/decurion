@@ -161,7 +161,7 @@ function sessionsOf(h: Machine, root: Root, memory: Memory): Sessions {
   return {
     list: async ({ ended = false, lastMessage: withLast = false, subagents = false }) => {
       const shared = await running();
-      const open = openThreads(root, h.platform);
+      const open = openThreads(h, root);
       const loaded = shared ? items((await shared.ask('thread/loaded/list')).data).flatMap((id) => text(id) ?? []) : [];
       const ids = [...new Set([...loaded, ...open, ...startedIds()])];
       const isListed = new Set(ids);
@@ -186,7 +186,7 @@ function sessionsOf(h: Machine, root: Root, memory: Memory): Sessions {
       const client = await looking();
       const [thread] = await threads(client, { includedThreadIds: [conversation] });
       if (!thread) return null;
-      return sessionOf(client, thread, (await running()) !== null, openThreads(root, h.platform), false);
+      return sessionOf(client, thread, (await running()) !== null, openThreads(h, root), false);
     },
     read: async (s, asked, onTurn) => read(await looking(), s, asked, onTurn),
     lastMessage: async (s) => lastMessage(await looking(), s),

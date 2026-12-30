@@ -7,6 +7,7 @@ import { namesIn } from '../../util/files.ts';
 import { toMs } from '../../util/text.ts';
 import { fields, isNumber, items, text, type Fields } from '../../util/unknown.ts';
 import { abilities } from '../can.ts';
+import type { Machine } from '../contract.ts';
 import type { Ask, Found, Mark, Origin, Reason, Root, Sleep } from '../types.ts';
 import { timeOf } from './turns.ts';
 
@@ -121,30 +122,37 @@ const LOCKS = 'thread-writer-locks';
 
 /**
  * The threads that some program has open, the shared server's among them. Codex locks a file for each while
- * it does and removes it afterwards; one that was left behind by a crash is told by the lock where the
- * system says who holds one.
+ * it does, and removes it afterwards unless it is killed. So a file alone says nothing where the system can be
+ * asked who has it.
  */
-export function openThreads(root: Root, platform: NodeJS.Platform): Set<string> {
+export function openThreads(h: Machine, root: Root): Set<string> {
   const dir = path.join(root.dir, LOCKS);
   const files = namesIn(dir).filter((f) => /^[0-9a-f-]{36}\.lock$/.test(f));
   if (!files.length) return new Set();
-  const locked = platform === 'linux' ? lockedFiles() : null;
-  const isOpen = (file: string) => {
-    if (!locked) return true;
-    const stat = fs.statSync(path.join(dir, file), { throwIfNoEntry: false });
-    return stat !== undefined && locked.has(stat.ino);
-  };
-  return new Set(files.filter(isOpen).map((f) => f.slice(0, -'.lock'.length)));
+  const held = (h.platform === 'darwin' ? heldOnMac(h, dir, files) : heldOnLinux(dir, files)) ?? files;
+  return new Set(held.map((f) => f.slice(0, -'.lock'.length)));
 }
 
-/** The files that are locked on this machine, by inode; null when the system does not say. */
-function lockedFiles(): Set<number> | null {
+/** Which of the files are locked, from the kernel's own list; null when there is none to read. */
+function heldOnLinux(dir: string, files: readonly string[]): string[] | null {
   try {
     const lines = fs.readFileSync('/proc/locks', 'utf8').split('\n');
-    return new Set(
-      lines.flatMap((l) => Number(/ FLOCK .* [0-9a-f]+:[0-9a-f]+:(\d+) /.exec(l)?.[1] ?? NaN)).filter(Number.isFinite),
-    );
+    const locked = new Set(lines.map((l) => / FLOCK .* [0-9a-f]+:[0-9a-f]+:(\d+) /.exec(l)?.[1]));
+    return files.filter((f) => {
+      const stat = fs.statSync(path.join(dir, f), { throwIfNoEntry: false });
+      return stat !== undefined && locked.has(String(stat.ino));
+    });
   } catch {
     return null;
   }
+}
+
+/** Which of the files a process has open; null without the program that tells. */
+function heldOnMac(h: Machine, dir: string, files: readonly string[]): string[] | null {
+  const asked = files.map((f) => path.join(dir, f));
+  // It ends with 1 as soon as nobody has one of them.
+  const r = h.exec('/usr/sbin/lsof', ['-F', 'n', '--', ...asked], { cwd: h.home, env: h.env, timeout: 10000 });
+  if (r.missing || (r.code !== 0 && r.code !== 1)) return null;
+  const open = new Set(r.stdout.split('\n').flatMap((l) => (l.startsWith('n') ? [path.basename(l)] : [])));
+  return files.filter((f) => open.has(f));
 }

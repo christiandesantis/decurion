@@ -322,7 +322,7 @@ documented:
 | list, read, start, speak, answer, interrupt | calls of the server (documented) |
 | a message of another session | `turn/start` with a `toolOutput` of the kind `delegation` and no input; Codex keeps it apart from what a person says (in its schema) |
 | what a session asks | the server repeats its open questions to whoever joins the session (seen), so `ls` joins the ones that wait |
-| which sessions another program has open | a file for each in `thread-writer-locks`, locked while it is (seen). Linux says who holds a lock; elsewhere the file has to do |
+| which sessions another program has open | a file for each in `thread-writer-locks`, locked while it is (seen). One that was left by a crash is told apart by `/proc/locks` on Linux and by `lsof` on macOS |
 | trust | `trust_level` in its `config.toml` (documented). Read only: starting a session in a folder writes a yes there by itself (seen), so nothing is started where nobody was asked |
 | who a command runs in | `CODEX_THREAD_ID` in its environment (seen) |
 
