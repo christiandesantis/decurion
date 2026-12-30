@@ -60,7 +60,7 @@ export function writeJsonAtomic(file: string, data: unknown): void {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
   try {
-    whenFree(() => fs.renameSync(tmp, file), 25);
+    whenFree(() => fs.renameSync(tmp, file), 55);
   } catch (e) {
     fs.rmSync(tmp, { force: true });
     throw e;
