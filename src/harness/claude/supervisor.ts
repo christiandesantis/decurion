@@ -81,8 +81,11 @@ export function applyLogEvent(rec: Lifecycle, e: LogEvent): void {
     rec.sessions[e.id] = { event: 'started', at: e.at };
     return;
   }
+  const prev = rec.sessions[e.id];
+  const last = prev?.event === 'started' ? prev.at : prev?.startedAt;
+  const start = last === undefined ? {} : { startedAt: last };
   if (e.kind === 'retire') {
-    rec.sessions[e.id] = { event: 'retired', at: e.at, cause: e.cause, idle: e.idle };
+    rec.sessions[e.id] = { event: 'retired', at: e.at, cause: e.cause, idle: e.idle, ...start };
     return;
   }
   if (e.reason === 'killed') {
@@ -90,16 +93,15 @@ export function applyLogEvent(rec: Lifecycle, e: LogEvent): void {
     const gap = sd ? Date.parse(e.at) - Date.parse(sd.at) : NaN;
     rec.sessions[e.id] =
       sd && gap >= 0 && gap <= SHUTDOWN_KILL_WINDOW_MS
-        ? { event: 'killed-by-shutdown', at: e.at, cause: sd.cause }
-        : { event: 'killed', at: e.at };
+        ? { event: 'killed-by-shutdown', at: e.at, cause: sd.cause, ...start }
+        : { event: 'killed', at: e.at, ...start };
     return;
   }
-  const prev = rec.sessions[e.id];
   if (prev?.event === 'retired') {
     prev.settled = e.reason;
     return;
   }
-  rec.sessions[e.id] = { event: 'ended', at: e.at, reason: e.reason };
+  rec.sessions[e.id] = { event: 'ended', at: e.at, reason: e.reason, ...start };
 }
 
 /**
@@ -168,16 +170,28 @@ const REASON_OF: Record<Exclude<SessionClass, 'running'>, Reason> = {
 };
 
 /** The class of a sleeping session in the words that fit any kind of session. */
-export function reasonOf(c: Pick<Classified, 'class' | 'state'>): Reason {
+export function reasonOf(c: Pick<Classified, 'class' | 'state' | 'needs'>): Reason {
   if (c.class === 'running') return 'unknown';
+  // Claude Code calls it blocked too when it only waits for the next prompt.
+  if (c.class === 'asleep-waiting-for-you' && !c.needs) return 'idle';
   const why = REASON_OF[c.class];
   return why === 'unknown' && c.state === 'failed' ? 'failed' : why;
+}
+
+const STARTING_MS = 10000; // from the line in the log until the session has a process that is listed
+
+const OVER = new Set(['done', 'failed', 'stopped']); // the states of a job that has come to an end
+
+/** Whether a session began or woke a moment ago, so that it only has no process yet. */
+export function starting(ev: SessionEvent | null | undefined, state: string | null, now: number): boolean {
+  return ev?.event === 'started' && now - toMs(ev.at) < STARTING_MS && !OVER.has(state ?? '');
 }
 
 /** Whether a mark still holds: not woken through `agents`, and the session has not started again since. */
 export function markHolds(mark: Mark | null, ev: SessionEvent | null | undefined): mark is Mark {
   if (!mark || mark.wokenAt) return false;
-  return !(ev?.event === 'started' && Date.parse(ev.at) > Date.parse(mark.at));
+  const started = ev?.event === 'started' ? ev.at : ev?.startedAt;
+  return !(started !== undefined && Date.parse(started) > Date.parse(mark.at));
 }
 
 interface Asleep {

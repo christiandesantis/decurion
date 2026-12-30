@@ -92,13 +92,14 @@ possible from here, and tells you and your programs:
 | `prompt` it: you type, and it counts as your word | yes | no | your keyboard, after `open` |
 | `answer` its questions and permission prompts | yes | no | your keyboard, after `open` |
 | `stop` it, `wake` it | yes | no | `stop`, `wake` |
+| mark it `done`, or parked | yes, asleep too | no | `done`, `park` |
 | `take` it on in the background | it is there already | once it has ended | `take` |
 
 There are exceptions, so the answer comes with every session in the JSON, here for one of the app:
 
 ```json
 {"key":"devbox/work/0b7714fe-3c1d-4c55-9d0e-6a4be2f1c077","name":"new-invoices","origin":"desktop","activity":"working",
- "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"wake":false,"take":false},
+ "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"done":false,"wake":false,"take":false},
  "elsewhere":[{"where":"remote-control","link":"https://claude.ai/code/session_01example"}]}
 ```
 

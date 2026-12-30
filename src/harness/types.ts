@@ -114,11 +114,12 @@ export const CLASSES = ['running', ...MARKS, ...UNFINISHED] as const;
 export type SessionClass = (typeof CLASSES)[number];
 
 /** The last thing that happened to a background session, from the log of its supervisor. */
-export type SessionEvent =
+export type SessionEvent = (
   | { event: 'started' | 'killed'; at: string }
   | { event: 'retired'; at: string; cause: string; idle: string; settled?: string }
   | { event: 'killed-by-shutdown'; at: string; cause: string }
-  | { event: 'ended'; at: string; reason: string };
+  | { event: 'ended'; at: string; reason: string }
+) & { startedAt?: string | undefined }; // when it last started before that, where the log told
 
 /** How far a log was read. */
 export interface LogPosition {
@@ -146,7 +147,7 @@ export interface Classified {
   mark: Mark | null;
 }
 
-export const REASONS = ['finished', 'asked', 'interrupted', 'stopped', 'failed', 'restart', 'unknown'] as const;
+export const REASONS = ['finished', 'idle', 'asked', 'interrupted', 'stopped', 'failed', 'restart', 'unknown'] as const;
 
 /** Why nothing runs for a conversation. `unknown` is an ordinary answer: most programs leave no reason. */
 export type Reason = (typeof REASONS)[number];
@@ -169,6 +170,7 @@ export interface Abilities {
   readonly answer: boolean; // a question of the session, there too
   readonly attach: boolean;
   readonly stop: boolean;
+  readonly done: boolean; // can be marked done or parked, asleep too
   readonly wake: boolean;
   readonly take: boolean; // go on with it as a background session, once it has ended
 }

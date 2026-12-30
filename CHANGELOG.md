@@ -14,6 +14,7 @@ New:
 - `agents take` goes on in the background with a session of the Desktop app, a terminal, an editor or a script
   that has ended, such as one that a restart of the machine cut off. It keeps its conversation and its key.
   `can.take` says when it works.
+- `can.done` says that a session can be marked done or parked, also while it sleeps.
 - `harness` names the program that keeps a session.
 - `formerKey` names the conversation a session began with, when `/clear` has given it another.
 
@@ -21,6 +22,8 @@ Put right:
 
 - A background session that was cleared with `/clear` showed its old conversation, under the old key, while
   it slept.
+- A session marked done or parked that was opened in Claude Code itself counted as marked again once it slept.
+- In the first seconds after `agents new` or `wake` a session could be called cut off.
 - The README said that Claude Code has no way to answer a session that is not in the background. A hook can.
 
 ## 0.3.0

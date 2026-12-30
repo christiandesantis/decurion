@@ -51,6 +51,7 @@ function unread(s: Row): Required<Omit<Row, 'lastMessage' | 'subagents' | 'repor
       answer: can.answer,
       attach: can.attach,
       stop: can.stop,
+      done: can.done,
       wake: can.wake,
       take: can.take,
     },

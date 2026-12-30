@@ -81,6 +81,7 @@ const isAbilities: Guard<Abilities> = shape({
   answer: isFlag,
   attach: isFlag,
   stop: isFlag,
+  done: isFlag,
   wake: isFlag,
   take: isFlag,
 });

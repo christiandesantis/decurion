@@ -22,7 +22,7 @@ refused with both listed. Programs use its `key`, which only ever means one: see
 | `agents send NAME message...` | Messages a session, `--wake` waking it first when it sleeps. `-` reads the message from stdin; `--verify` waits up to 10 seconds for it to show up in the conversation |
 | `agents stop NAME` | Stops a session. Its conversation is kept |
 | `agents park NAME` | Marks it as having work left for later, and stops it. `--note TEXT`, `--handoff FILE` |
-| `agents done NAME` | Marks it done and stops it |
+| `agents done NAME` | Marks it done and stops it. The mark counts until the session runs again, wherever it was opened |
 | `agents wake NAME` | Restarts a sleeping session without attaching |
 | `agents take NAME` | Goes on in the background with a session of the Desktop app, a terminal, an editor or a script that has ended: [below](#taking-a-session-on). `--remote-control` as for `new` |
 | `agents service install` | Brings sessions back after a reboot (Linux with systemd, macOS). Also `uninstall` and `status` |

@@ -19,6 +19,7 @@ const NONE = {
   answer: false,
   attach: false,
   stop: false,
+  done: false,
   wake: false,
   take: false,
 };
@@ -208,6 +209,7 @@ async function tried(run: Awaited<ReturnType<typeof machine>>['run'], key: strin
     message: (await run('send', key, 'hello')).ok,
     attach: (await run('open', key)).ok,
     stop: (await run('stop', key)).stopped === true,
+    done: (await run('done', key)).ok,
     wake: (await run('wake', key)).woken === true,
     take: (await run('take', key)).ok === true,
   };
@@ -259,13 +261,13 @@ test('can: what it says of each kind of session is what the commands do', async 
     ...Object.fromEntries(STARTED.map(([origin]) => [origin, LOOKED_AT])),
     bare: can('read'),
     'nothing said yet': can('message'),
-    running: can('read', 'message', 'prompt', 'answer', 'attach', 'stop'),
-    asleep: can('read', 'prompt', 'answer', 'attach', 'wake'),
-    held: can('read'),
+    running: can('read', 'message', 'prompt', 'answer', 'attach', 'stop', 'done'),
+    asleep: can('read', 'prompt', 'answer', 'attach', 'done', 'wake'),
+    held: can('read', 'done'),
     'held in a terminal': LOOKED_AT,
-    'shell command': NONE,
-    'conversation gone': NONE,
-    'never prompted': can('prompt', 'answer', 'attach', 'wake'),
+    'shell command': can('done'),
+    'conversation gone': can('done'),
+    'never prompted': can('prompt', 'answer', 'attach', 'done', 'wake'),
   };
   assert.deepStrictEqual(Object.fromEntries(Object.entries(s).map(([name, x]) => [name, x.can])), expected);
   for (const [name, x] of Object.entries(s)) {
@@ -463,7 +465,21 @@ test('rest and since: why nothing runs, in words that are true of every kind, an
   job(2, 'finished');
   job(3, 'asks', { state: { state: 'blocked', needs: 'which colour?' } });
   job(4, 'failed', { state: { state: 'failed' } });
-  write(path.join(base, 'daemon.log'), '[2026-11-30T12:00:00.000Z] [bg] bg retire 00000002: settled, idle 1h\n');
+  job(10, 'waited', { state: { state: 'blocked' } });
+  job(11, 'began just now', { state: { state: 'working' } });
+  job(12, 'cut off', { state: { state: 'working' } });
+  job(13, 'over at once', { state: { state: 'done' } });
+  const at = (ago: number) => new Date(NOW - ago * 1000).toISOString();
+  write(
+    path.join(base, 'daemon.log'),
+    [
+      '[2026-11-30T12:00:00.000Z] [bg] bg retire 00000002: settled, idle 1h',
+      `[${at(60)}] [bg] bg spawned 0000000c (shell)`,
+      `[${at(3)}] [bg] bg spawned 0000000b (shell)`,
+      `[${at(3)}] [bg] bg spawned 0000000d (shell)`,
+      '',
+    ].join('\n'),
+  );
   const said = (n: number, role: string, content: unknown) =>
     fs.appendFileSync(
       path.join(slug(base), `${uuid(n)}.jsonl`),
@@ -477,7 +493,11 @@ test('rest and since: why nothing runs, in words that are true of every kind, an
   const s = byName(await run('ls', '--ended'));
   assert.deepStrictEqual([s['left open'].rest, s['left open'].since], [null, new Date(since).toISOString()]);
   assert.deepStrictEqual(s.finished.rest, { state: 'asleep', why: 'finished', since: '2026-11-30T12:00:00.000Z' });
-  assert.deepStrictEqual([s.asks.rest?.why, s.failed.rest?.why], ['asked', 'failed']);
+  assert.deepStrictEqual([s.asks.rest?.why, s.waited.rest?.why, s.failed.rest?.why], ['asked', 'idle', 'failed']);
+  // Its process is not listed in the first moments, and that is no reason to call it cut off.
+  assert.deepStrictEqual([s['began just now'].running, s['began just now'].rest], [true, null]);
+  assert.strictEqual(s['over at once'].running, false);
+  assert.deepStrictEqual([s['cut off'].running, s['cut off'].rest?.why], [false, 'interrupted']);
   assert.deepStrictEqual(
     [5, 6, 7, 8, 9].map((n) => s[`ended ${n}`].rest).map((r) => [r?.state, r?.why]),
     [

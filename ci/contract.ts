@@ -52,7 +52,8 @@ export async function contract({ open, folder, answer, step, elsewhere, say }: W
     using(async (all) => {
       const s = (await all.list({ ended })).find((x) => x.sessionId === conversation);
       if (s) {
-        const { prompt: _prompt, answer: _answer, ...calls } = s.can;
+        const { prompt: _prompt, answer: _answer, done, ...calls } = s.can;
+        if (s.running && s.origin === 'background') assert.ok(done, 'one that runs here can be marked');
         for (const [ability, can] of Object.entries(calls))
           assert.ok(
             !can || Object.hasOwn(all, ability),

@@ -72,7 +72,7 @@ function lastMessageOf(said: Row['lastMessage']): out.LastMessage | null {
 
 /** A session as every command prints it. `lastMessage` and `subagents` are null where the command did not look for them. */
 export function sessionOf(host: string, s: Row): out.Session {
-  const { read, message, prompt, answer: answers, attach, stop, wake, take } = s.can;
+  const { read, message, prompt, answer: answers, attach, stop, done, wake, take } = s.can;
   return {
     host,
     account: s.account,
@@ -99,7 +99,7 @@ export function sessionOf(host: string, s: Row): out.Session {
     subagents: s.subagents?.map((a) => subagentOf(a, s.sessionId)) ?? null,
     key: s.key && `${host}/${s.key}`,
     origin: s.origin,
-    can: { read, message, prompt, answer: answers, attach, stop, wake, take },
+    can: { read, message, prompt, answer: answers, attach, stop, done, wake, take },
     elsewhere: s.elsewhere.map(({ where, link }) => ({ where, link })),
     found: s.found,
     harness: s.harness,
