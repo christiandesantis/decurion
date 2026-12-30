@@ -44,9 +44,9 @@ flowchart LR
     subgraph laptop["Your laptop"]
         here["Decurion"] --> lc["Claude Code"]
     end
-    here -->|"ssh"| there
+    here -->|"ssh, or the link"| there
     subgraph devbox["Another machine"]
-        there["Decurion, only while<br/>it answers"] --> dc["Claude Code<br/>default account"]
+        there["Decurion"] --> dc["Claude Code<br/>default account"]
         there --> dw["Claude Code<br/>work account"]
     end
     dc ~~~ room["#160;#160;#160;#160;#160;#160;#160;#160;#160;#160;"]:::none
@@ -67,16 +67,19 @@ of its own under [`src/harness`](src/harness), and the rest of Decurion treats b
 ## How it works
 
 1. You type a command. Decurion works out which machine and session you mean.
-2. On this machine it answers directly. For another one it sends its own code over ssh together with
-   the request, and the Node there runs it. That machine needs Node, Claude Code and ssh without a
-   password prompt. It does not need Decurion.
+2. On this machine it answers directly. For another one there are two ways:
+   - **over ssh** it sends its own code together with the request, and the Node there runs it. That machine
+     needs Node, Claude Code and ssh without a password prompt. It does not need Decurion.
+   - **over [the link](docs/link.md)** it asks the Decurion there, by key and without ssh, once you have paired
+     the two. It can look, read and message, as far as you allowed.
 3. There it asks Claude Code for its sessions, with the commands Claude Code documents, and adds what
    Claude Code's own files say: why one sleeps, where it was started, what was said.
 4. The answers of all machines come back as one list, for you as text and for programs as JSON.
 
-There is no server, no database and nothing to sign up for. Between two commands nothing runs. The one
-exception is optional: `agents service install` on a machine brings its sessions back after a reboot,
-and for that Decurion has to be installed on it. What it remembers is a few files in
+There is no database and nothing to sign up for, and between two commands nothing runs. Two exceptions, both
+only when you switch them on: `agents service install` on a machine brings its sessions back after a reboot, and
+`agents link on` runs a small server on each machine that is to reach others or be reached without ssh. Both need
+Decurion on that machine. What it remembers is a few files in
 `~/.local/state/decurion`, such as "parked, with these notes".
 
 ### What can be done with a session
@@ -189,7 +192,7 @@ last message (turn 4, 2026-12-30 03:00 UTC):
 | look into one | `summary` first; `search` and `read` for its conversation; `peek` for its screen |
 | start and carry on | `new`, `open`, `send`, `wait`, `wake`, and `take` for a session of the app or a terminal that ended |
 | put one aside | `stop` ends it. `park` also notes that there is work left, `done` that there is none. The conversation is always kept |
-| set up | `check`, `trust` (opens Claude Code's own question about a folder), `service install` |
+| set up | `check`, `trust` (opens Claude Code's own question about a folder), `service install`, and `link` and `pair` for another machine |
 
 All of them, with their flags: [docs/commands.md](docs/commands.md), or `agents help`.
 
@@ -209,6 +212,12 @@ An account is a config folder of Claude Code with a sign-in of its own; sessions
 start on it. A host is anything ssh reaches without asking for a password; its accounts come from its
 own config file. Every command works on the sessions of another host as on those here, `agents open`
 too. Then `agents check`. All settings: [docs/configuration.md](docs/configuration.md).
+
+**Without ssh:** `agents link on` on two machines, `agents pair` on the one that is to be reached, and the text
+it prints on the other. Both show the same number, you say yes, and what it may: see the list, read what was
+said, send messages. It works behind routers and without an account, goes one way only, and `agents unpair` takes
+it back at once. The connection is [iroh](https://github.com/n0-computer/iroh) and goes through a relay, which sees
+who talks to whom but not what. What that means, step by step: [docs/link.md](docs/link.md).
 
 ## For programs
 
@@ -234,6 +243,9 @@ See [docs/json.md](docs/json.md).
   there on Windows. [Ten steps](docs/codex.md#ten-steps-if-you-have-an-account) would tell us the rest.
 - It was developed on Linux. On macOS and Windows it is tested in CI, there also with the real Claude
   Code and a stand-in for its API, but nobody uses it there every day yet.
+- The link is new. It was tried in CI on Linux, macOS and Windows, and in containers behind routers, with sleep, a
+  killed server and no UDP. Nobody has used it for days yet, on a real laptop or behind a real router at home. On
+  Windows it runs only while a window is open.
 - Not tried yet with the real app or editor: sending a message to a session of the Desktop app, taking one on, sessions
   that app runs on its own computer, and VS Code. Listing sessions of the app was tried.
 - Several accounts are for keeping things apart, such as work and private. Decurion does not move work

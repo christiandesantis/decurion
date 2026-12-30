@@ -128,6 +128,7 @@ test('two machines pair, look, read and message, and lose each other and find ea
     list.sessions.map((s: { name: string }) => s.name),
     ['shop'],
   );
+  note(`its origin is called ${list.sessions[0].origin}`);
   assert.strictEqual((await timed('summary', 'shop')).intent, 'hello there');
   const sent = await timed('send', 'shop', 'the build is green', '--verify');
   assert.deepStrictEqual([sent.ok, sent.seen], [true, true], JSON.stringify(sent));
