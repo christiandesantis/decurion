@@ -7,7 +7,8 @@ import { harnesses, harnessOf } from '../../harness/index.ts';
 import type { Mark } from '../../harness/index.ts';
 import { Failure, usage } from '../../util/errors.ts';
 import { context } from '../../host/context.ts';
-import { pickHost } from '../../reach/index.ts';
+import { refOf } from '../../host/find.ts';
+import { hostFlag, pickHost } from '../../reach/index.ts';
 import { build, senderIdentity } from '../message.ts';
 import type { CommandLine } from '../args.ts';
 import type { Deps } from '../deps.ts';
@@ -23,8 +24,8 @@ export async function stop(parsed: CommandLine, deps: Deps): Promise<number> {
   emit(
     parsed.opts,
     r.stopped
-      ? `stopped ${s.name || '(unnamed)'} (${s.id}) on ${t.host}; its conversation is kept: agents open ${r.hostFlag ? `${r.hostFlag} ` : ''}${s.id} restarts it`
-      : `${s.name || s.id} on ${t.host}: ${r.note}`,
+      ? `stopped ${s.name || '(unnamed)'} (${refOf(s)}) on ${t.host}; its conversation is kept: agents open ${r.hostFlag ? `${r.hostFlag} ` : ''}${refOf(s)} restarts it`
+      : `${s.name || refOf(s)} on ${t.host}: ${r.note}`,
     json.stopJson(r),
   );
   return 0;
@@ -123,6 +124,62 @@ export async function take(parsed: CommandLine, deps: Deps): Promise<number> {
   return 0;
 }
 
+/**
+ * What counts as the person's own word is for the person to say, so a session that runs this is refused. That
+ * is a rule and no wall: any program of the same user could speak to the harness by itself.
+ */
+function onlyThePerson(verb: string, deps: Deps): void {
+  if (selfId(deps) !== null)
+    throw new Failure(
+      `refused: agents ${verb} speaks as the person, so a session cannot use it. agents send gives another session a message`,
+      'refused',
+    );
+}
+
+/** `prompt`: say something in a session as the person, where its harness takes that from a program. */
+export async function prompt(parsed: CommandLine, deps: Deps): Promise<number> {
+  if (!parsed.positional[0]) throw usage('agents prompt <name|id> <words...> (or - to read them from stdin)');
+  onlyThePerson('prompt', deps);
+  const text = messageText(parsed, deps);
+  if (!text.trim()) throw usage('there is nothing to say; give it after the session, or - to read it from stdin');
+  const t = await findTarget(parsed.positional[0], parsed.opts, deps);
+  const r = await onTarget(t, (which) => ({ op: 'prompt', ...which, text }), deps);
+  emit(parsed.opts, view.spokenView(r, 'said to'), json.spokenJson(r));
+  return 0;
+}
+
+/** `answer`: answer what a session asks, as the person. Without an answer it shows the question. */
+export async function answer(parsed: CommandLine, deps: Deps): Promise<number> {
+  const [name, ...words] = parsed.positional;
+  if (!name) throw usage('agents answer <name|id> [answer...]');
+  const given = [...words, ...parsed.after];
+  if (given.length) onlyThePerson('answer', deps);
+  const t = await findTarget(name, parsed.opts, deps);
+  const { ask } = t.session;
+  const seen = { host: t.host, hostFlag: hostFlag(t.host, deps), session: t.session };
+  if (!given.length) {
+    emit(parsed.opts, view.askView(seen), json.spokenJson(seen));
+    return 0;
+  }
+  if (!ask && t.session.direct.includes('answer'))
+    throw new Failure(`refused: ${t.session.name || refOf(t.session)} on ${t.host} asks nothing`, 'refused');
+  const r = await onTarget(t, (which) => ({ op: 'answer', ...which, ask: ask?.id ?? '', given }), deps);
+  emit(parsed.opts, view.spokenView(r, 'answered'), json.spokenJson(r));
+  return 0;
+}
+
+/** `interrupt`: end the turn of a session, which stays open. */
+export async function interrupt(parsed: CommandLine, deps: Deps): Promise<number> {
+  const t = await findTarget(parsed.positional[0], parsed.opts, deps);
+  const r = await onTarget(t, (which) => ({ op: 'interrupt', ...which }), deps);
+  emit(
+    parsed.opts,
+    view.spokenView(r, r.interrupted ? 'interrupted' : 'no turn to interrupt in'),
+    json.interruptJson(r),
+  );
+  return 0;
+}
+
 /** The message to send: the words after the session, or stdin when that is a lone `-`. */
 function messageText(parsed: CommandLine, deps: Deps): string {
   const words = [...parsed.positional.slice(1), ...parsed.after];
@@ -143,14 +200,14 @@ export async function send(parsed: CommandLine, deps: Deps): Promise<number> {
   const body = messageText(parsed, deps);
   if (!body.trim()) throw usage('the message is empty; give it after the session, or - to read it from stdin');
   let t = await findTarget(parsed.positional[0], opts, deps);
-  if (opts.wake && !t.session.running && !t.session.found)
+  if (opts.wake && t.session.can.wake)
     t = { ...t, session: (await onTarget(t, (which) => ({ op: 'wake', ...which }), deps)).session };
   const s = t.session;
-  if (s.found)
+  if (s.found && !s.can.wake)
     throw new Failure(`refused: ${s.name || s.sessionId} on ${t.host} has ended, so nothing is listening`, 'refused');
   if (!s.running) {
     throw new Failure(
-      `refused: ${s.name || s.id} (${t.root.account} account) on ${t.host} is asleep, so nothing is listening; add --wake to wake it first`,
+      `refused: ${s.name || refOf(s)} (${t.root.account} account) on ${t.host} is asleep, so nothing is listening; add --wake to wake it first`,
       'refused',
     );
   }

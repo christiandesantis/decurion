@@ -60,8 +60,10 @@ const SESSION = [
   'rest',
   'since',
   'formerKey',
+  'direct',
+  'ask',
 ];
-const CAN = ['read', 'message', 'prompt', 'answer', 'attach', 'stop', 'wake', 'take'];
+const CAN = ['read', 'message', 'prompt', 'answer', 'attach', 'stop', 'done', 'wake', 'take', 'interrupt'];
 const JOB = ['state', 'tempo', 'detail', 'needs', 'suggestedReply', 'intent', 'updatedAt', 'result'];
 const SLEEP = ['claim', 'since', 'cause', 'state', 'needs', 'mark'];
 const MARK = ['mark', 'at', 'handoff', 'note', 'wokenAt', 'auto'];
@@ -266,13 +268,26 @@ test('ls: the envelope, the hosts and every key of a session', async (t) => {
     ],
     key: 'laptop/default/aaaa0001-full',
     origin: 'background',
-    can: { read: true, message: true, prompt: true, answer: true, attach: true, stop: true, wake: false, take: false },
+    can: {
+      read: true,
+      message: true,
+      prompt: true,
+      answer: true,
+      attach: true,
+      stop: true,
+      done: true,
+      wake: false,
+      take: false,
+      interrupt: false,
+    },
     elsewhere: [{ where: 'remote-control', link: 'https://claude.ai/code/session_01pay' }],
     found: false,
     harness: 'claude',
     rest: null,
     since: null,
     formerKey: null,
+    direct: [],
+    ask: null,
   });
   keys(waiting, SESSION);
   keys(waiting.can, CAN);

@@ -65,8 +65,9 @@ export async function ls(parsed: CommandLine, deps: Deps): Promise<number> {
 export async function check(parsed: CommandLine, deps: Deps): Promise<number> {
   const chosen = pickHost(parsed.opts, deps);
   const asked = await fanOut(chosen ? [chosen] : hostOrder(deps), { op: 'check' }, deps);
-  const signedOut = (r: Answers['check']) => 'accounts' in r && r.accounts.some((a) => a.signedIn === false);
-  const hosts = asked.map((h) => ({ ...h, ready: h.ok && !signedOut(h.result) }));
+  const fine = (r: Answers['check']) =>
+    !('accounts' in r) || (r.accounts.every((a) => a.signedIn !== false) && r.harnesses.every((x) => !x.problem));
+  const hosts = asked.map((h) => ({ ...h, ready: h.ok && fine(h.result) }));
   emit(parsed.opts, view.checkView(hosts), json.checkJson(hosts));
   return hosts.every((h) => h.ready || (h.away && !h.ok && h.code === 'unreachable')) ? 0 : 1;
 }

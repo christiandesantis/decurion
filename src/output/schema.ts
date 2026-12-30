@@ -6,6 +6,8 @@
 
 import type {
   Abilities,
+  Ask,
+  Direct,
   Elsewhere,
   HarnessId,
   JobFields,
@@ -26,7 +28,9 @@ import type { Code, Exit } from '../util/errors.ts';
 
 export type {
   Abilities,
+  Ask,
   Code,
+  Direct,
   Elsewhere,
   Exit,
   HarnessId,
@@ -100,6 +104,8 @@ export interface Session {
   rest: Rest | null;
   since: string | null;
   formerKey: SessionKey | null;
+  direct: Direct[];
+  ask: Ask | null;
 }
 
 /** What every answer starts with. */
@@ -143,14 +149,26 @@ export interface ListAnswer extends Success {
   hiddenDone: number;
 }
 
+/** A program that keeps sessions, on a host. `preview` says what nobody has proven of it yet, `problem` why it cannot be used. */
+export interface CheckedHarness {
+  id: HarnessId;
+  name: string;
+  program: string;
+  version: string | null;
+  minimum: string;
+  preview: string | null;
+  problem: string | null;
+}
+
 export interface CheckedHost {
   host: string;
   ok: boolean;
   error: string | null;
   harness: { name: string; program: string; version: string | null; minimum: string } | null;
-  accounts: { account: string; dir: string; signedIn: boolean | null }[];
+  accounts: { account: string; dir: string; signedIn: boolean | null; harness: HarnessId }[];
   config: string | null;
   state: string | null;
+  harnesses: CheckedHarness[];
 }
 
 export interface CheckAnswer extends Success {
@@ -190,6 +208,12 @@ export interface SummaryAnswer extends About {
 }
 
 export type WaitAnswer = About;
+
+export type PromptAnswer = About;
+
+export interface InterruptAnswer extends About {
+  interrupted: boolean;
+}
 
 export interface ReadAnswer extends About {
   from: number;
@@ -302,6 +326,9 @@ export interface AnswerOf {
   done: MarkAnswer;
   wake: WakeAnswer;
   take: TakeAnswer;
+  prompt: PromptAnswer;
+  answer: PromptAnswer;
+  interrupt: InterruptAnswer;
   open: OpenAnswer;
   trust: TrustAnswer;
   version: VersionAnswer;

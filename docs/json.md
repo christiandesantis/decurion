@@ -17,16 +17,18 @@ removed, renamed or given another meaning raises the number.
 | 3 | `unreachable` | the host did not answer |
 | 4 | `refused`, `untrusted` | not allowed; `untrusted` is a folder a person has to trust first, with `agents trust` |
 | 5 | `not-found` | no such session, folder or project |
-| 6 | `claude-missing`, `claude-old`, `claude-login` | Claude Code is not installed, too old, or not signed in |
+| 6 | `claude-missing`, `claude-old`, `claude-login`, `codex-missing`, `codex-old`, `codex-login` | Claude Code or Codex is not installed, too old, or not signed in |
 
 ## A session
 
 | Key | |
 |---|---|
 | `host`, `account` | where it is |
-| `key` | what names this session and no other: host, account and conversation, as `devbox/work/1c9e04ab-...`. Every command takes it. When a conversation is open twice, the second has its pid at the end, after a `+`. Null for the moment a new session has no conversation yet. The host is the name this machine has for it. Sleeping, waking and stopping do not change it |
+| `key` | what names this session and no other: host, account and conversation, as `devbox/work/1c9e04ab-...`. Every command takes it. When a conversation is open twice, the second has its pid at the end, after a `+`. Rows of one host and account with the same `sessionId` are one conversation. Null for the moment a new session has no conversation yet. The host is the name this machine has for it. Sleeping, waking and stopping do not change it |
 | `origin` | [where it comes from](commands.md#where-a-session-comes-from): `background`, `terminal`, `desktop`, `editor`, `script`, `cloud` or `unknown` |
 | `can` | what can be done with it from here: see [below](#what-can-be-done-with-it) |
+| `direct` | which of `prompt` and `answer` work as a command, without a terminal. Empty for every session of Claude Code |
+| `ask` | what it asks and takes an answer to through `answer`: `id`, `kind` (`permission` or `question`), `text` and `choices`, which is empty when any words will do or when it can be answered only in its terminal. Null when it asks nothing, and always for Claude Code, where `needs` has the words |
 | `elsewhere` | where else it can be reached: a list of `where` (`remote-control`) and `link`, empty while there is none |
 | `found` | true for a conversation `--ended` found, which Claude Code does not list; it has no `id` |
 | `id` | the short id commands take; null for any but a background session. Two accounts or hosts can have the same |
@@ -40,11 +42,11 @@ removed, renamed or given another meaning raises the number.
 | `rc`, `link` | whether Remote Control is connected, and its claude.ai address, also the one it had before it went to sleep |
 | `job` | null, or `state`, `tempo`, `detail` (its one-line status), `needs`, `suggestedReply`, `intent` (what it was asked), `updatedAt`, `result` |
 | `class` | `running`, `parked`, `done`, `asleep-says-finished`, `asleep-waiting-for-you`, `asleep-stuck`, `interrupted`, `stopped-by-hand` or `asleep-other`; null for an interactive one |
-| `sleep` | null unless asleep: `claim` (the class in words, or `ended`), `since`, `cause`, `state`, `needs`, and `mark`: null, or `mark` (`parked` or `done`), `at`, `handoff`, `note`, `wokenAt`, `auto` |
-| `harness` | the program that keeps it: `claude` |
+| `sleep` | null unless asleep: `claim` (the class in words, or `ended`), `since`, `cause`, `state`, `needs`, and `mark`: null, or `mark` (`parked` or `done`), `at`, `handoff`, `note`, `wokenAt`, `auto`. The mark stays there to be read after the session ran again; it counts only while `class` says the same as it |
+| `harness` | the program that keeps it: `claude`, or `codex`, which is [a preview](codex.md). `id`, `job`, `state` and most of `class` are Claude Code's own and empty for others |
 | `rest` | null while something runs for it, or `state` (`asleep`: its harness brings it back; `ended`: only the conversation is left), `why` and `since`: see [Why nothing runs](#why-nothing-runs) |
 | `since` | since when it does what `activity` says, or null when that is not known |
-| `formerKey` | the key it had when it began, when its conversation is another now: `/clear` in its terminal starts one. Null for most. A background session keeps its `id` all its life, so host, account and `id` together find it again too |
+| `formerKey` | the key it had when it began, when its conversation is another now: `/clear` in its terminal starts one. Null for most, and always for one that is not in the background: what Claude Code writes down of it there comes late and is documented nowhere. A background session keeps its `id` all its life, so host, account and `id` together find it again too |
 | `heldElsewhere` | its background process has ended, but the conversation is open in a terminal |
 | `lastMessage` | null unless asked for: `at`, `text` (at most 1000 characters), `truncated` |
 | `subagents` | null unless asked for: a list of `id`, `parent`, `parentKind` (`session` or `subagent`), `type`, `description`, `model`, `state` (`running` or `finished`), `startedAt`, `updatedAt` |
@@ -62,15 +64,17 @@ It can still fail for another reason: an account that is not signed in, a host t
 | `read` | its conversation is on that host's disk | `summary`, `search`, `read` |
 | `message` | it has an inbox that takes messages. They arrive as another session's words, and its own settings may hold them for a person or drop them | `send` |
 | `attach` | it can be opened in a terminal | `open` |
-| `prompt` | a person can speak in it. Only in the terminal that `open` gives: nothing sent through a pipe counts as theirs | typing there |
-| `answer` | a question or permission prompt can be answered, in that same terminal | typing there |
+| `prompt` | a person can speak in it: through the command when `direct` names it, else only in the terminal that `open` gives | `prompt`, or typing there |
+| `answer` | a question or permission prompt can be answered, in the same way | `answer`, or typing there |
+| `interrupt` | it is in a turn that can be ended while the session stays | `interrupt` |
 | `stop` | it has a process that `agents` may end | `stop`, `park`, `done` |
+| `done` | it can be marked done or parked, also while it sleeps | `done`, `park` |
 | `wake` | it sleeps and can be started again | `wake` |
 | `take` | it has ended, and its conversation can go on as a background session. Only sessions that `--ended` finds | `take` |
 
 ```json
 {"key":"devbox/default/1c9e04ab-7d2f-4b7e-9a55-0d3f6c1b2a48","origin":"desktop","activity":"waiting",
- "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"wake":false,"take":false},
+ "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"done":false,"wake":false,"take":false,"interrupt":false},
  "elsewhere":[{"where":"remote-control","link":"https://claude.ai/code/session_01example"}],"found":false}
 ```
 
@@ -86,7 +90,8 @@ session, with fewer words:
 | `why` | |
 |---|---|
 | `finished` | its last work came to its end, as far as its harness says, or you marked it done |
-| `asked` | it had a question for a person |
+| `idle` | its last turn was complete, and it waited for the next prompt. Nothing says whether the work is finished |
+| `asked` | it had a question for a person: `needs` or `sleep.needs` says which, where that is known |
 | `interrupted` | it was in the middle of a turn |
 | `stopped` | a person stopped it, or its last turn |
 | `failed` | its harness says that it failed |
@@ -101,7 +106,7 @@ host) and `session`.
 | Command | Keys |
 |---|---|
 | `ls` | `at`, `here`, `hosts` (`host`, `reachable`, `error`, `roots`, `errors`, `away`, and `reportedAt`, the time of the report for a host that `reports` and is not `reachable`), `sessions`, `unfinished`, `hiddenDone`. `--last-message` and `--subagents` fill those keys of each session, subagents only for running ones |
-| `check` | `hosts`: `host`, `ok` (ready to run sessions), `error`, `harness` (`name`, `program`, `version`, `minimum`), `accounts` (`account`, `dir`, `signedIn`, null when Claude Code did not say), `config` (null without a file), `state` |
+| `check` | `hosts`: `host`, `ok` (ready to run sessions), `error`, `harness` (Claude Code: `name`, `program`, `version`, `minimum`), `accounts` (`account`, `dir`, `signedIn`, null when it was not said, `harness`), `config` (null without a file), `state`, `harnesses` (all of them: `id`, `name`, `program`, `version`, `minimum`, `preview`, null or what nobody has proven yet, `problem`, null or why it cannot be used) |
 | `new` | about, `id`, `name`, `sessionId`, `dir`, `account`, `link`, `from` (null, or `id`, `name`, `handoff`), `notes` |
 | `summary` | about, `name`, `title`, `job`, `intent`, `intentFrom`, `turns`, `prompts` (`turn`, `at`, `text`), `lastMessage` (`turn`, `at`, `text`, whole), `subagents`, `transcript`, `cutOff` (null, or the `tool` and `input` of the step it was in when its process ended) |
 | `wait` | about |
@@ -113,6 +118,8 @@ host) and `session`.
 | `park`, `done` | about, `self`, `mark`, `stopped`, `stopsLater`, `note` |
 | `wake` | about, `woken`, `note`, `link`, `oldLink`, `sameLink`, `sessionId`, `sameSession`, `notes` |
 | `take` | about, `was` (the `origin` it had), `notes`. The session has the `key` it had, and is of origin `background` now |
+| `prompt`, `answer` | about. `answer` without an answer gives the same, with the question in `ask` of the session |
+| `interrupt` | about, `interrupted` (false when it was in no turn) |
 | `open` | `host`, `session`, `argv` |
 | `trust` | `host`, `dir`, `account`, `trusted`, `argv` (null when it is trusted already) |
 | `version` | `version`, `minimumClaudeCode` |

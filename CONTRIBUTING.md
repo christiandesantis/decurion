@@ -27,6 +27,7 @@ Code, with no account. You can run that one yourself; it uses a throwaway home f
 
 ```bash
 node ci/real-claude.ts sessions
+node ci/real-codex.ts sessions     # the same for Codex, when it is installed
 ```
 
 ## What to keep in mind
@@ -36,8 +37,8 @@ node ci/real-claude.ts sessions
   nothing but each other and Node's own modules. `test/bundle.test.ts` checks that.
 - No `any`, no `!` and no cast: the linter refuses them. What comes from outside is `unknown` until it was
   looked at, in the one place that DESIGN.md names for it.
-- What is known of Claude Code, its commands, files and formats, goes into
-  `src/harness/claude` and nowhere else. The rest goes by `src/harness/contract.ts`; what is new there is
+- What is known of Claude Code or Codex, their commands, files and formats, goes into
+  `src/harness/claude` or `src/harness/codex` and nowhere else. The rest goes by `src/harness/contract.ts`; what is new there is
   tried in `ci/contract.ts`.
 - What a machine may see of a session that it may not read is named in `src/link/view.ts`. A new key of a row
   has to be named there, shown or not, or it does not compile.

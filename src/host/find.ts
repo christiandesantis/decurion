@@ -33,7 +33,10 @@ type By = Answers['find']['by'];
 /** The rows of a list that a key, an id or a name can mean, and by which of these it was found (see find). */
 export function matching(all: readonly Row[], q: string, account?: string): { by: By; hits: Row[] } {
   const sessions = account ? all.filter((s) => s.account === account) : all;
-  const isId = (id: string | null) => id === q || (q.length >= 6 && (id?.startsWith(q) ?? false));
+  const isId = (id: string | null) =>
+    id === q ||
+    (q.length >= 6 && (id?.startsWith(q) ?? false)) ||
+    (q.length === 12 && (id?.endsWith(`-${q}`) ?? false));
   const ways: [Exclude<By, null>, (s: Row) => boolean][] = [
     ['id', (s) => s.key === q],
     ['id', (s) => isId(s.id) || isId(s.sessionId)],
@@ -84,13 +87,27 @@ export function originText(s: Pick<Row, 'origin' | 'kind'>): string {
   return s.origin === 'unknown' ? s.kind : s.origin;
 }
 
+// An id of this version begins with the time, so two of the same minute begin alike; the end differs.
+const BY_TIME = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-([0-9a-f]{12})$/;
+
+/** What a person types to mean a session: its short id, or else the conversation's, or the end of that. */
+export function refOf({ id, sessionId }: Pick<Row, 'id' | 'sessionId'>): string {
+  return id ?? BY_TIME.exec(sessionId ?? '')?.[1] ?? sessionId ?? '';
+}
+
+/** The same, cut to fit into a list. */
+export function shortRef(s: Pick<Row, 'id' | 'sessionId'>): string {
+  const ref = refOf(s);
+  return s.id || BY_TIME.test(s.sessionId ?? '') ? ref : ref.slice(0, 8);
+}
+
 /** One line per match, for a refusal that asks the caller to pick. */
 function matchLines(matches: readonly Match[]): string {
   return matches
     .map((m) => {
       const s = m.session;
       const kind = `${originText(s)}${s.running ? '' : ', stopped'}`;
-      return `  ${m.root.account}  ${s.name || '(unnamed)'}  ${s.id || (s.sessionId || '').slice(0, 8)}  ${kind}`;
+      return `  ${m.root.account}  ${s.name || '(unnamed)'}  ${shortRef(s)}  ${kind}`;
     })
     .join('\n');
 }

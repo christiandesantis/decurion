@@ -3,8 +3,8 @@
 import os from 'node:os';
 import path from 'node:path';
 
-import { originText } from '../host/find.ts';
-import type { Answers, Asked, FarOp, Match, Refused, Request, Row } from '../host/protocol.ts';
+import { originText, shortRef } from '../host/find.ts';
+import type { Answers, Asked, FarOp, Match, Refused, Request } from '../host/protocol.ts';
 import { fanOut, hostFlag, hostOrder, pickHost, run, type HostReply } from '../reach/index.ts';
 import { onlyReports } from '../reach/report.ts';
 import { Failure, usage } from '../util/errors.ts';
@@ -19,11 +19,6 @@ export function fail(res: Refused, host: string, { here }: { here: string }): Fa
 /** A session that a command line means, and where it is. */
 export interface Found extends Match {
   host: string;
-}
-
-/** A session's short id, for messages. */
-function sid(s: Row): string {
-  return s.id ?? (s.sessionId ?? '').slice(0, 8);
 }
 
 const KEY = /^(.+)\/([A-Za-z0-9][\w-]*)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\+\w+)?)$/;
@@ -92,7 +87,7 @@ export async function findTarget(
   if (hit) {
     const lines = hits.map(
       ({ host, match: { root, session: s } }) =>
-        `  ${host}  ${root.account}  ${s.name ?? '(unnamed)'}  ${sid(s)}  ${originText(s)}${s.running ? '' : ', stopped'}`,
+        `  ${host}  ${root.account}  ${s.name ?? '(unnamed)'}  ${shortRef(s)}  ${originText(s)}${s.running ? '' : ', stopped'}`,
     );
     throw new Failure(
       `"${query}" matches ${hits.length} sessions; pick one with --host or --account, or give the id${downNote}:\n${lines.join('\n')}`,

@@ -10,7 +10,7 @@ import { rowsOf, withSessions } from './list.ts';
 import type { Answers, Asked } from './protocol.ts';
 
 /** Refuse a folder and an account in which no session can start, before anything is started. */
-function requireReady(h: Host, root: Root, dir: string): void {
+async function requireReady(h: Host, root: Root, dir: string): Promise<void> {
   const harness = harnessOf(root);
   harness.require(h);
   refuseHome(
@@ -19,10 +19,10 @@ function requireReady(h: Host, root: Root, dir: string): void {
     harness,
     ', so a session there would wait at the trust prompt. Run it in a project folder, or give --project or --path.',
   );
-  if (harness.signedIn(h, root) === false)
+  if ((await harness.signedIn(h, root)) === false)
     throw new Failure(
       `${harness.name} is not signed in on the ${root.account} account. Sign in with: ${harness.signIn(h, root)}`,
-      'claude-login',
+      `${harness.id}-login`,
     );
   if (harness.trusted(root, dir) === false) throw untrusted(h, root, dir);
 }
@@ -46,7 +46,7 @@ export async function take(h: Host, req: Asked['take']): Promise<Answers['take']
     throw new Failure(`refused: the folder of ${who} is gone (${s.cwd ?? 'none on record'})`, 'refused');
   }
   const root = accountOf(h, t);
-  requireReady(h, root, s.cwd);
+  await requireReady(h, root, s.cwd);
   const remoteControl = req.remoteControl ?? h.config.remoteControl;
   const taken = await withSessions(h, root, (all) => all.take?.(s, { remoteControl }));
   const [session] = taken ? rowsOf(h, root, [taken.session]) : [];
@@ -62,10 +62,10 @@ export async function take(h: Host, req: Asked['take']): Promise<Answers['take']
 export async function start(h: Host, req: Asked['start']): Promise<Answers['start']> {
   const dir = startFolder(h, req);
   const root = rootFor(h, dir, req.account);
-  requireReady(h, root, dir);
-  const { name, worktree, model, effort, prompt, waitMs } = req;
+  await requireReady(h, root, dir);
+  const { name, worktree, model, effort, prompt, waitMs, agreed } = req;
   const remoteControl = req.remoteControl ?? h.config.remoteControl;
-  const asked = { name, worktree, model, effort, prompt, waitMs, remoteControl };
+  const asked = { name, worktree, model, effort, prompt, waitMs, agreed, remoteControl };
   const made = await withSessions(h, root, (all) => all.start(dir, asked));
   if (made.untrusted) throw untrusted(h, root, dir);
   const [session] = rowsOf(h, root, [made.session]);

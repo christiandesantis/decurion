@@ -10,7 +10,7 @@ refused with both listed. Programs use its `key`, which only ever means one: see
 | `agents ls` | Every session, on every account and host. Sleeping ones that may have work left come first; ones marked done show with `--all`. `--unfinished` lists only the first kind, `--origin desktop` only one [origin](#where-a-session-comes-from), `--ended` also sessions that [have ended](#where-a-session-comes-from) |
 | `agents check` | Whether every host is ready: Claude Code there and new enough, and each account signed in. Fails when one is not |
 | `agents watch` | One JSON line for each change, until you stop it. See [Following changes](json.md#following-changes) |
-| `agents new [prompt]` | Starts a background session in this folder, or in `defaultFolder` of the config when this is the home folder. `--path DIR` or `--project NAME` starts it elsewhere; also `--name`, `--worktree`, `--model`, `--effort`, `--remote-control`. A prompt that starts with a dash goes after `--` |
+| `agents new [prompt]` | Starts a background session in this folder, or in `defaultFolder` of the config when this is the home folder. `--path DIR` or `--project NAME` starts it elsewhere; also `--name`, `--worktree`, `--model`, `--effort`, `--remote-control`. A prompt that starts with a dash goes after `--`. `--yes` agrees to what [Codex sets up](codex.md#what-happens-on-your-computer) for its first session |
 | `agents new --from NAME [prompt]` | A fresh session in the folder of a parked one, told to read its handoff first |
 | `agents trust` | Opens Claude Code in a folder it does not trust yet, so you can answer its question. Takes `--path` or `--project`. It never answers for you |
 | `agents open [name]` | Attaches in this terminal, waking a sleeping session. Without a name you pick from a list. `--print` prints the command instead |
@@ -20,9 +20,12 @@ refused with both listed. Programs use its `key`, which only ever means one: see
 | `agents peek NAME` | State, last message and the tail of its screen. `--lines N`, `--full` |
 | `agents wait NAME` | Returns once the session works no more: it is idle, waits for you, or sleeps. `--timeout SECONDS` gives up with the code `timeout` |
 | `agents send NAME message...` | Messages a session, `--wake` waking it first when it sleeps. `-` reads the message from stdin; `--verify` waits up to 10 seconds for it to show up in the conversation |
+| `agents prompt NAME words...` | Says something in a session as yourself. `-` reads it from stdin. Only [Codex](codex.md) takes that from a program; for Claude Code use `open`. Refused inside a session |
+| `agents answer NAME [answer]` | Without an answer, what the session asks. With one, your answer: one of its choices, or your words for a question. Codex only, and refused inside a session |
+| `agents interrupt NAME` | Ends the turn it is in. The session stays. Codex only |
 | `agents stop NAME` | Stops a session. Its conversation is kept |
 | `agents park NAME` | Marks it as having work left for later, and stops it. `--note TEXT`, `--handoff FILE` |
-| `agents done NAME` | Marks it done and stops it |
+| `agents done NAME` | Marks it done and stops it. The mark counts until the session runs again, wherever it was opened |
 | `agents wake NAME` | Restarts a sleeping session without attaching |
 | `agents take NAME` | Goes on in the background with a session of the Desktop app, a terminal, an editor or a script that has ended: [below](#taking-a-session-on). `--remote-control` as for `new` |
 | `agents service install` | Brings sessions back after a reboot (Linux with systemd, macOS). Also `uninstall` and `status` |

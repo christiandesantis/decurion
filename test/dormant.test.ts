@@ -123,15 +123,26 @@ test("the record keeps each session's last event: retire with cause, kill, kill 
     cause: 'settled',
     idle: '60m',
     settled: 'done',
+    startedAt: day('10:00', ':01.000Z'),
   });
-  assert.deepStrictEqual(s.aaaa0002, { event: 'killed', at: day('11:30') });
+  assert.deepStrictEqual(s.aaaa0002, { event: 'killed', at: day('11:30'), startedAt: day('10:00', ':02.000Z') });
   assert.deepStrictEqual(s.aaaa0003, {
     event: 'killed-by-shutdown',
     at: day('12:00', ':00.004Z'),
     cause: 'shutdown_op',
+    startedAt: day('10:00', ':03.000Z'),
   });
-  assert.deepStrictEqual(s.aaaa0004, { event: 'killed', at: day('12:02') });
-  assert.deepStrictEqual(s.aaaa0005, { event: 'ended', at: day('11:40'), reason: 'blocked' });
+  assert.deepStrictEqual(s.aaaa0004, {
+    event: 'killed',
+    at: day('12:02'),
+    startedAt: day('10:00', ':04.000Z'),
+  });
+  assert.deepStrictEqual(s.aaaa0005, {
+    event: 'ended',
+    at: day('11:40'),
+    reason: 'blocked',
+    startedAt: day('10:00', ':05.000Z'),
+  });
   assert.deepStrictEqual(s.aaaa0006, { event: 'started', at: day('12:05', ':01.000Z') });
 });
 
@@ -336,6 +347,19 @@ test('classes: a mark holds until the session is woken or starts again, and an o
   const retired: SessionEvent = { event: 'retired', cause: 'settled', idle: '60m', at: day('12:00') };
   const st = host.jobIn({ state: 'done' });
   const marked = (m: unknown) => host.markIn(m, 'default', 'aaaa0001');
+  // Opened in Claude Code itself after it was marked, and asleep again since.
+  for (const [started, cls] of [
+    ['11:30', 'asleep-says-finished'],
+    ['10:00', 'done'],
+  ] as const)
+    assert.strictEqual(
+      host.classify(bg, {
+        ev: { ...retired, startedAt: day(started) },
+        st,
+        mark: marked({ mark: 'done', at: day('11:00') }),
+      }).class,
+      cls,
+    );
   assert.strictEqual(
     host.classify(bg, { ev: retired, st, mark: marked({ mark: 'parked', at: day('11:00'), wokenAt: day('11:30') }) })
       .class,

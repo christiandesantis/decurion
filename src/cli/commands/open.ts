@@ -57,7 +57,17 @@ export async function newSession(parsed: CommandLine, deps: Deps): Promise<numbe
       : await carryOn(opts.from, text, opts, deps);
   const { name, worktree, model, effort } = opts;
   const remoteControl = opts.remoteControl ?? (opts.noRemoteControl ? false : undefined);
-  const req: Request<'start'> = { ...place, op: 'start', prompt, name, worktree, model, effort, remoteControl };
+  const req: Request<'start'> = {
+    ...place,
+    op: 'start',
+    prompt,
+    name,
+    worktree,
+    model,
+    effort,
+    remoteControl,
+    agreed: opts.yes,
+  };
   const res = await run(target, req, deps);
   if (!res.ok) throw fail(res, target, deps);
   const notes = [...res.result.notes];

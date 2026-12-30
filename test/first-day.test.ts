@@ -189,7 +189,16 @@ test('check says of every host whether the harness is there, new enough and sign
       ['hub', false],
     ],
   );
-  assert.deepStrictEqual(Object.keys(j.hosts[0]), ['host', 'ok', 'error', 'harness', 'accounts', 'config', 'state']);
+  assert.deepStrictEqual(Object.keys(j.hosts[0]), [
+    'host',
+    'ok',
+    'error',
+    'harness',
+    'accounts',
+    'config',
+    'state',
+    'harnesses',
+  ]);
   assert.deepStrictEqual(j.hosts[0].harness, {
     name: 'Claude Code',
     program: 'claude',
@@ -197,8 +206,19 @@ test('check says of every host whether the harness is there, new enough and sign
     minimum: '2.1.299',
   });
   assert.deepStrictEqual(j.hosts[0].accounts, [
-    { account: 'default', dir: path.join(home, '.claude'), signedIn: true },
-    { account: 'work', dir: path.join(home, '.claude-work'), signedIn: true },
+    { account: 'default', dir: path.join(home, '.claude'), signedIn: true, harness: 'claude' },
+    { account: 'work', dir: path.join(home, '.claude-work'), signedIn: true, harness: 'claude' },
+  ]);
+  assert.deepStrictEqual(j.hosts[0].harnesses, [
+    {
+      id: 'claude',
+      name: 'Claude Code',
+      program: 'claude',
+      version: '2.1.358',
+      minimum: '2.1.299',
+      preview: null,
+      problem: null,
+    },
   ]);
   const text = (await run(['check'])).stdout;
   assert.match(text, /^laptop\s+ok\s+Claude Code 2\.1\.358/);

@@ -295,7 +295,22 @@ test('an unknown call, and one that starts or steers, needs a right that nobody 
   const { own, client } = caller(RIGHTS);
   assert.ok((await client.call(machine, 'list', {})).ok);
   const before = calls.length;
-  for (const op of ['start', 'stop', 'wake', 'mark', 'boot', 'send', 'viewPlan', 'later', 'constructor', '__proto__']) {
+  for (const op of [
+    'start',
+    'stop',
+    'wake',
+    'take',
+    'prompt',
+    'answer',
+    'interrupt',
+    'mark',
+    'boot',
+    'send',
+    'viewPlan',
+    'later',
+    'constructor',
+    '__proto__',
+  ]) {
     const said = await ask(machine, own, callBody(op, { query: 'payments', path: '/code' }));
     assert.deepStrictEqual([said?.ok, said?.code], [false, 'refused'], op);
   }

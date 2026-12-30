@@ -29,6 +29,8 @@ agents take new-invoices                        # go on in the background with o
 ## Rules
 
 - Stop, park, finish, wake, take on or message only sessions you started or the user named.
+- `agents prompt` and `agents answer` speak as the user and are refused inside a session. Do not look for
+  another way: tell the user what a session asks.
 - Never trust a folder for the user. When `new` is refused as untrusted, ask them to run the
   `agents trust` command it prints.
 - Sessions of a terminal, an editor or the Desktop app are listed too. You can read and message

@@ -36,7 +36,7 @@ export function markFile(h: Host, account: string, id: string): string {
 
 /** The mark on a session (`parked` or `done`), kept by `agents` on this host; null when none. */
 export function readMark(h: Host, account: string, id: string | null): StoredMark | null {
-  if (!id || !/^[0-9a-f]{6,}$/.test(id)) return null;
+  if (!id || !/^[0-9a-f][0-9a-f-]{5,}$/.test(id)) return null;
   return markIn(readJson(markFile(h, account, id)), account, id);
 }
 

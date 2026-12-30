@@ -14,6 +14,14 @@ New:
 - `agents take` goes on in the background with a session of the Desktop app, a terminal, an editor or a script
   that has ended, such as one that a restart of the machine cut off. It keeps its conversation and its key.
   `can.take` says when it works.
+- **Codex, as a preview:** its sessions in the same list, once the config names an account with
+  `"harness": "codex"`. It was tested with a stand-in for its API and never with an account:
+  [docs/codex.md](docs/codex.md).
+- `agents prompt`, `agents answer` and `agents interrupt`: speaking in a session as yourself, answering what it
+  asks, and ending its turn, without opening it. Only Codex takes that from a program. A session cannot use the
+  first two. `direct` and `ask` in the JSON say where they work and what is asked.
+- `can.done` says that a session can be marked done or parked, also while it sleeps.
+- `agents check --json` lists every harness, with `preview` and `problem`.
 - `harness` names the program that keeps a session.
 - `formerKey` names the conversation a session began with, when `/clear` has given it another.
 
@@ -21,6 +29,8 @@ Put right:
 
 - A background session that was cleared with `/clear` showed its old conversation, under the old key, while
   it slept.
+- A session marked done or parked that was opened in Claude Code itself counted as marked again once it slept.
+- In the first seconds after `agents new` or `wake` a session could be called cut off.
 - The README said that Claude Code has no way to answer a session that is not in the background. A hook can.
 
 ## 0.3.0

@@ -17,6 +17,7 @@ test('no config file means the defaults: one account, this machine, nothing swit
   assert.deepStrictEqual(host.loadConfig(home, {}), {
     remoteControl: false,
     claude: null,
+    codex: null,
     projectsRoot: home,
     defaultFolder: null,
     defaultAccount: 'default',
@@ -46,12 +47,14 @@ test('a full config is read, with ~ as the home folder', async () => {
     {
       remoteControl: true,
       claude: path.resolve('/home/sam/bin/my-claude'),
+      codex: null,
       projectsRoot: path.resolve('/home/sam/code'),
       defaultFolder: path.resolve('/home/sam/scratch'),
       defaultAccount: 'mine',
       accounts: [
         {
           name: 'work',
+          harness: 'claude',
           configDir: path.resolve('/home/sam/.claude-work'),
           folders: [path.resolve('/home/sam/client'), path.resolve('/srv/client')],
         },
@@ -245,4 +248,16 @@ test('versions compare by number', async () => {
     ].map(([a, b]) => host.olderThan(a, b)),
     [false, false, true, false, true],
   );
+});
+
+test('an account of Codex is named in the config, and its folder is the usual one unless it says so', async () => {
+  const accounts = (list: unknown) => check({ accounts: list }).accounts.map((a) => [a.name, a.harness, a.configDir]);
+  assert.deepStrictEqual(accounts([{ name: 'codex', harness: 'codex' }]), [
+    ['codex', 'codex', path.resolve('/home/sam/.codex')],
+  ]);
+  assert.deepStrictEqual(accounts([{ name: 'two', harness: 'codex', configDir: '~/.codex-two' }]), [
+    ['two', 'codex', path.resolve('/home/sam/.codex-two')],
+  ]);
+  assert.throws(() => accounts([{ name: 'x', harness: 'other' }]), /harness must be one of claude, codex/);
+  assert.throws(() => accounts([{ name: 'x' }]), /configDir/);
 });

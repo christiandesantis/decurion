@@ -12,8 +12,10 @@ import type { Abilities, Elsewhere } from './types.ts';
  * | message | `send`, as another session's words |
  * | attach | `open`, in a terminal |
  * | prompt, answer | typing the person's own words, or the answer to a question, in that terminal |
- * | stop | `stop`, `park` and `done` ending its process |
+ * | stop | `stop`, and `park` and `done` ending its process |
+ * | done | `done` and `park`, which mark it, asleep too |
  * | wake | `wake` |
+ * | interrupt | `interrupt`: the turn ends, the session stays |
  * | take | `take`: go on with a conversation that ended as a background session |
  */
 export function abilities({
@@ -21,10 +23,12 @@ export function abilities({
   message = false,
   attach = false,
   stop = false,
+  done = false,
   wake = false,
   take = false,
+  interrupt = false,
 }: Partial<Abilities> = {}): Abilities {
-  return { read, message, prompt: attach, answer: attach, attach, stop, wake, take };
+  return { read, message, prompt: attach, answer: attach, attach, stop, done, wake, take, interrupt };
 }
 
 /** Where else a session can be reached than through `agents`. */

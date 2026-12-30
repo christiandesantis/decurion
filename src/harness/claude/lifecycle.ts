@@ -22,14 +22,15 @@ function recordOf(h: Machine, root: RootRef): string {
 
 const isLogPosition: Guard<LogPosition> = shape({ ino: isNumber, headLen: isNumber, head: isText, offset: isNumber });
 const isShutdown = shape({ cause: isText, at: isText });
+const START = { startedAt: isText };
 const isSessionEvent: Guard<SessionEvent> = either(
   either(
-    shape({ event: oneOf(['started', 'killed']), at: isText }),
-    shape({ event: oneOf(['ended']), at: isText, reason: isText }),
+    shape({ event: oneOf(['started', 'killed']), at: isText }, START),
+    shape({ event: oneOf(['ended']), at: isText, reason: isText }, START),
   ),
   either(
-    shape({ event: oneOf(['retired']), at: isText, cause: isText, idle: isText }),
-    shape({ event: oneOf(['killed-by-shutdown']), at: isText, cause: isText }),
+    shape({ event: oneOf(['retired']), at: isText, cause: isText, idle: isText }, START),
+    shape({ event: oneOf(['killed-by-shutdown']), at: isText, cause: isText }, START),
   ),
 );
 

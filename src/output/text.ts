@@ -1,6 +1,6 @@
 /** Plain-text output of `agents`: tables and short reports, no colour and no symbols. */
 
-import { originText } from '../host/find.ts';
+import { originText, refOf, shortRef } from '../host/find.ts';
 import type { Mark, Reason } from '../harness/index.ts';
 import type { Answers, Match, Row } from '../host/protocol.ts';
 import { unfinished as isUnfinished } from '../host/state.ts';
@@ -57,16 +57,16 @@ const ENDED: Partial<Record<Reason, string>> = {
  * running, its class: how long it has slept and its own claim, or its mark.
  */
 export function statusText(s: Row, now = Date.now()): string {
-  if (s.found) return `ended${slept(s, now) ? ` ${slept(s, now)} ago` : ''}${(s.rest && ENDED[s.rest.why]) ?? ''}`;
-  if (s.kind === 'background' && !s.running && s.heldElsewhere) return 'open elsewhere (same conversation)';
-  if (s.kind === 'background' && !s.running && s.sleep) {
+  if (s.found && s.rest?.state !== 'asleep')
+    return `ended${slept(s, now) ? ` ${slept(s, now)} ago` : ''}${(s.rest && ENDED[s.rest.why]) ?? ''}`;
+  if (!s.running && s.heldElsewhere) return 'open elsewhere (same conversation)';
+  if (!s.running && s.sleep) {
     const d = slept(s, now);
     if (s.class === 'parked' || s.class === 'done')
       return `${s.class}${s.sleep.mark?.auto ? ' (auto)' : ''}${d ? ` ${d} ago` : ''}`;
     return `asleep${d ? ` ${d}` : ''}, ${s.sleep.claim}`;
   }
-  if (s.kind === 'background' && !s.running)
-    return s.state === 'stopped' ? 'stopped' : `stopped (${s.state || 'unknown'})`;
+  if (!s.running) return s.state === 'stopped' ? 'stopped' : `stopped (${s.state || 'unknown'})`;
   if (s.status === 'waiting' && s.waitingFor) return `waiting: ${s.waitingFor}`;
   const idle = s.status === 'idle' ? now - toMs(s.since) : NaN;
   const status = idle >= LONG_IDLE_MS ? `idle ${ago(idle)}` : s.status;
@@ -137,7 +137,7 @@ export function listView(
     s.host,
     s.account,
     s.name || '(unnamed)',
-    s.id || (s.sessionId || '').slice(0, 8),
+    shortRef(s),
     statusText(s, now),
     originText(s),
     short(s.cwd, home[s.host]),
@@ -208,7 +208,11 @@ export function checkView(hosts: readonly Checked[], now = Date.now()): string {
       if ('reportedAt' in h.result)
         return [line(h.host, `only reports, last ${ago(now - Date.parse(h.result.reportedAt))} ago`)];
       const { harnesses, accounts, config } = h.result;
-      const [first, ...others] = harnesses.map((x) => `${x.name} ${x.version || '(version unknown)'} at ${x.program}`);
+      const [first, ...others] = harnesses.map((x) =>
+        x.problem
+          ? `${x.name}: ${x.problem}`
+          : `${x.name} ${x.version || '(version unknown)'} at ${x.program}${x.preview ? ` (${x.preview})` : ''}`,
+      );
       return [
         line(h.host, `${h.ready ? 'ok' : 'not ready'}  ${first ?? ''}${config ? `, config ${config}` : ''}`),
         ...others.map((x) => line('', x)),
@@ -226,7 +230,7 @@ export function checkView(hosts: readonly Checked[], now = Date.now()): string {
 /** What a session does once `agents wait` is over. */
 export function waitView(r: { host: string; session: Row; activity: Activity }): string {
   const s = r.session;
-  return `${s.name || '(unnamed)'} (${s.id || (s.sessionId || '').slice(0, 8)}) on ${r.host}: ${r.activity}${s.needs ? `, ${s.needs}` : ''}`;
+  return `${s.name || '(unnamed)'} (${shortRef(s)}) on ${r.host}: ${r.activity}${s.needs ? `, ${s.needs}` : ''}`;
 }
 
 /** What `agents park` or `agents done` did. */
@@ -235,16 +239,16 @@ export function markView(r: Marked): string {
   const m = r.mark;
   const flag = r.hostFlag ? `${r.hostFlag} ` : '';
   const lines = [
-    `${m.mark === 'parked' ? 'parked' : 'done'}    ${s.name || '(unnamed)'} (${s.id}) on ${r.host}, ${r.root.account} account`,
+    `${m.mark === 'parked' ? 'parked' : 'done'}    ${s.name || '(unnamed)'} (${refOf(s)}) on ${r.host}, ${r.root.account} account`,
   ];
   if (m.handoff) lines.push(`handoff  ${m.handoff}`);
   if (m.note) lines.push(`note     ${m.note}`);
   if (r.stopsLater) lines.push('stop     in a few seconds, once this reply has finished');
   else if (r.stopped) lines.push('stop     stopped; its conversation is kept');
   else lines.push(`stop     ${r.note || 'not stopped'}`);
-  lines.push(`wake     agents wake ${flag}${s.id}, or agents open ${flag}${s.id}`);
+  lines.push(`wake     agents wake ${flag}${refOf(s)}, or agents open ${flag}${refOf(s)}`);
   if (m.mark === 'parked' && m.handoff)
-    lines.push(`carry on agents new --from ${flag}${s.id} starts a fresh session from the handoff`);
+    lines.push(`carry on agents new --from ${flag}${refOf(s)} starts a fresh session from the handoff`);
   return lines.join('\n');
 }
 
@@ -259,7 +263,7 @@ export function markPlanView(r: {
 }): string {
   const s = r.session;
   return [
-    `${s.name || '(unnamed)'} (${s.id}) on ${r.host}, ${r.account} account${r.self ? ', this session' : ''}`,
+    `${s.name || '(unnamed)'} (${refOf(s)}) on ${r.host}, ${r.account} account${r.self ? ', this session' : ''}`,
     `folder   ${s.cwd || ''}`,
     ...(r.handoffPath ? [`handoff  ${r.handoffPath}  (suggested; any path works)`] : []),
     `would    mark it ${r.mark} and stop it${r.self ? ' once this reply has finished' : ''}`,
@@ -271,15 +275,35 @@ export function markPlanView(r: {
 export function wakeView(r: On<Answers['wake']>): string {
   const s = r.session;
   const lines = [
-    `${r.woken ? 'woken' : 'running'}    ${s.name || '(unnamed)'} (${s.id}) on ${r.host}, ${r.root.account} account${r.woken ? '' : `: ${r.note}`}`,
+    `${r.woken ? 'woken' : 'running'}    ${s.name || '(unnamed)'} (${refOf(s)}) on ${r.host}, ${r.root.account} account${r.woken ? '' : `: ${r.note}`}`,
   ];
   if (r.link || r.oldLink)
     lines.push(
       `remote   ${r.link || 'not connected yet'}${r.link && r.oldLink ? (r.sameLink ? ' (same link)' : ` (was ${r.oldLink})`) : ''}`,
     );
-  lines.push(`open     agents open ${r.hostFlag ? `${r.hostFlag} ` : ''}${s.id}`);
+  lines.push(`open     agents open ${r.hostFlag ? `${r.hostFlag} ` : ''}${refOf(s)}`);
   for (const n of r.notes) lines.push(`note     ${n}`);
   return lines.join('\n');
+}
+
+/** What a session asks, and how it is answered. */
+export function askView(r: { host: string; session: Row; hostFlag: string }): string {
+  const s = r.session;
+  const { ask } = s;
+  const who = `${s.name || '(unnamed)'} (${shortRef(s)}) on ${r.host}`;
+  if (!ask) return `${who} asks nothing`;
+  const lines = [`${who} asks${ask.kind === 'permission' ? ' whether it may' : ''}:`, indent(ask.text)];
+  if (ask.choices.length) lines.push(`one of   ${ask.choices.join(', ')}`);
+  lines.push(
+    `answer   agents answer ${r.hostFlag ? `${r.hostFlag} ` : ''}${refOf(s)} ${ask.choices[0] ?? '"<your words>"'}`,
+  );
+  return lines.join('\n');
+}
+
+/** What `agents prompt`, `answer` and `interrupt` did. */
+export function spokenView(r: { host: string; session: Row }, did: string): string {
+  const s = r.session;
+  return `${did} ${s.name || '(unnamed)'} (${shortRef(s)}), ${s.account} account on ${r.host}`;
 }
 
 /** What `agents take` did. */
@@ -287,20 +311,20 @@ export function takeView(r: TakenOn): string {
   const s = r.session;
   const flag = r.hostFlag ? `${r.hostFlag} ` : '';
   const lines = [
-    `taken on ${s.name || '(unnamed)'} (${s.id ?? s.sessionId}) on ${r.host}, ${r.root.account} account, was ${r.was}`,
+    `taken on ${s.name || '(unnamed)'} (${refOf(s)}) on ${r.host}, ${r.root.account} account, was ${r.was}`,
     `folder   ${s.cwd || ''}`,
   ];
   if (s.link) lines.push(`remote   ${s.link}`);
-  lines.push(`open     agents open ${flag}${s.id ?? s.sessionId}`);
+  lines.push(`open     agents open ${flag}${refOf(s)}`);
   for (const n of r.notes) lines.push(`note     ${n}`);
   return lines.join('\n');
 }
 
 export function startView(r: Begun): string {
   const s = r.session;
-  const lines = [`started  ${s.name}  (id ${s.id}) on ${r.host}, ${s.account} account`, `folder   ${s.cwd}`];
+  const lines = [`started  ${s.name}  (id ${refOf(s)}) on ${r.host}, ${s.account} account`, `folder   ${s.cwd}`];
   if (s.link || r.remoteControl) lines.push(`remote   ${s.link || 'not connected yet'}`);
-  lines.push(`open     agents open ${r.hostFlag ? `${r.hostFlag} ` : ''}${s.id}`);
+  lines.push(`open     agents open ${r.hostFlag ? `${r.hostFlag} ` : ''}${refOf(s)}`);
   for (const n of r.notes) lines.push(`note     ${n}`);
   return lines.join('\n');
 }
@@ -309,7 +333,7 @@ export function peekView(r: On<Answers['peek']>, { full = false } = {}): string 
   const s = r.session;
   const msg = r.lastMessage && cut(r.lastMessage.text, 1500, full);
   const lines = [
-    `${s.name || '(unnamed)'}  ${s.id || s.sessionId}  on ${r.host}, ${s.account} account`,
+    `${s.name || '(unnamed)'}  ${refOf(s)}  on ${r.host}, ${s.account} account`,
     `status   ${statusText(s)}${s.kind === 'interactive' ? ` (${originText(s)})` : ''}`,
     `folder   ${s.cwd || ''}`,
     ...(s.link ? [`remote   ${s.link}`] : []),
@@ -318,7 +342,7 @@ export function peekView(r: On<Answers['peek']>, { full = false } = {}): string 
   if (r.result) lines.push(`result   ${r.result}`);
   if (msg) lines.push('', 'last message:', msg);
   if (r.screen) lines.push('', 'screen:', r.screen);
-  lines.push('', `the conversation: agents summary, search or read ${s.id || s.sessionId}`);
+  lines.push('', `the conversation: agents summary, search or read ${refOf(s)}`);
   return lines.join('\n');
 }
 
@@ -331,7 +355,7 @@ export function pickView(rows: readonly (Match & { host: string; home?: string |
       t.host,
       s.account,
       s.name || '(unnamed)',
-      s.id || (s.sessionId || '').slice(0, 8),
+      shortRef(s),
       statusText(s),
       originText(s),
       short(s.cwd, t.home),
@@ -360,7 +384,7 @@ export function summaryView(r: On<Answers['summary']>, { full = false } = {}): s
   const s = r.session;
   const j = r.job;
   const flag = r.hostFlag ? `${r.hostFlag} ` : '';
-  const ref = s.id || s.sessionId;
+  const ref = refOf(s);
   const lines = [`${r.name || '(unnamed)'}  ${ref}  on ${r.host}, ${s.account} account`];
   if (r.title && r.title !== r.name) lines.push(`title    ${r.title}`);
   lines.push(`status   ${statusText(s)}${s.kind === 'interactive' ? ` (${originText(s)})` : ''}`);
@@ -408,7 +432,7 @@ export function summaryView(r: On<Answers['summary']>, { full = false } = {}): s
 
 export function searchView(r: On<Answers['search']>): string {
   const s = r.session;
-  const ref = s.id || s.sessionId;
+  const ref = refOf(s);
   const head = `${s.name || '(unnamed)'}  ${ref}  on ${r.host}: ${r.total} of ${r.turns} turns hold ${r.words.map((w) => `"${w}"`).join(' and ')}`;
   if (!r.total) return head;
   const [first] = r.matches;
@@ -426,9 +450,7 @@ export function searchView(r: On<Answers['search']>): string {
 
 export function readView(r: On<Answers['read']>): string {
   const s = r.session;
-  const lines = [
-    `${s.name || '(unnamed)'}  ${s.id || s.sessionId}  on ${r.host}: turns ${r.from}-${r.to} of ${r.total}`,
-  ];
+  const lines = [`${s.name || '(unnamed)'}  ${refOf(s)}  on ${r.host}: turns ${r.from}-${r.to} of ${r.total}`];
   for (const t of r.turns) {
     lines.push('', `=== turn ${t.turn} (${t.from}, ${when(t.at)})`);
     if (t.prompt) lines.push(indent(t.prompt));
@@ -456,7 +478,7 @@ export function sendView(r: Sent): string {
         ? '; not in its conversation yet (it waits for the turn under way to end, or for approval)'
         : '';
   const lines = [
-    `delivered to ${s.name || '(unnamed)'} (${s.id || (s.sessionId || '').slice(0, 8)}), ${s.account} account on ${r.host}, msg_id ${r.msgId}${seen}`,
+    `delivered to ${s.name || '(unnamed)'} (${shortRef(s)}), ${s.account} account on ${r.host}, msg_id ${r.msgId}${seen}`,
   ];
   for (const n of r.notes) lines.push(`note: ${n}`);
   return lines.join('\n');

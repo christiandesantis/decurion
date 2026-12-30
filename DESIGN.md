@@ -17,7 +17,7 @@ it.
 | `src/reach` | a request to a machine: this one directly, another over ssh, or from the list it sent | `index`, `ssh`, `bundle`, `report` |
 | `src/link` | one machine asking another without ssh: not in use yet, see [below](#the-link) | `worker` answers, `watchers` tells of changes, `view` names what is shown to who may not read, `client` asks, `calls` is what both know |
 | `src/host` | answering a request on the machine it is about | `index` takes it, `context` is this machine, `config`, `folders` (which folder, which account), `list`, `find`, `start`, `steer`, `read`, `reboot`, `autodone`, `check`, and `state`, which holds what Decurion itself remembers |
-| `src/harness` | all that is known of the harness | `contract` is what one has to answer, `types` and `can` its words, and in `claude/` are `index` (the answers), `program`, `accounts`, `sessions`, `list`, `act` (start, stop, wake, message), `control` (its commands), `transcripts`, `turns`, `supervisor` and `lifecycle` (its log, and what we keep of it), `revive` (after a reboot), `inbox`, `on-account` (Windows only) |
+| `src/harness` | all that is known of the harnesses | `contract` is what one has to answer, `types` and `can` its words, and in `claude/` are `index` (the answers), `program`, `accounts`, `sessions`, `list`, `act` (start, stop, wake, message), `control` (its commands), `transcripts`, `turns`, `supervisor` and `lifecycle` (its log, and what we keep of it), `revive` (after a reboot), `inbox`, `on-account` (Windows only). In `codex/` are `index` (the answers), `program`, `wire` and `client` (the way to its server), `threads`, `turns`, `asks` (questions and answers), `trust` |
 | `src/gate` | who may ask this machine for what; knows nothing of sessions | `gate` decides, `envelope` signs, `keys`, `peers`, `calls` (which right each needs), `worker` (the way there), `lines`, `listen`, `log` |
 | `src/util` | files, programs, text, errors; knows nothing of all this | |
 
@@ -31,6 +31,7 @@ kind is looked at in one place, with the tools of `src/util/unknown.ts`:
 | What | Where |
 |---|---|
 | Claude Code's lists, files and transcripts | `src/harness/claude`: what is usable is taken, the rest is left out |
+| what a Codex server says, and its config file | `src/harness/codex`, in the same way |
 | the config file | `src/host/config.ts`: refused with the name of the key that is wrong |
 | what Decurion saved itself, perhaps in another version | `src/host/state.ts` |
 | a request, and what another machine answers | `src/host/protocol.ts`: exactly that form, or it is refused. The types come from there |
@@ -80,6 +81,9 @@ Everything else knows a harness only through `src/harness/contract.ts`, which ha
   may have to be connected to, which is why sessions are opened and closed.
 - **A message is words and a sender,** and a session is opened with an argv that the machine it is on has
   made. How either looks to the harness, nobody else knows.
+- **A person's own words** go through `attach` where a harness takes them only in a terminal, and through
+  `prompt` and `answer` where it has a call for them. `direct` in a row says which of these is there, and the
+  commands go by that. An answer names the question it is for, so it can never fall on a later one.
 - **What only one harness has stays its own.** `class`, `job`, `sleep` and the short `id` are Claude Code's
   background sessions, and empty for all others. `rest`, `since`, `origin` and `can` are for everybody.
 
@@ -288,7 +292,7 @@ user's words, and applies its own `crossSessionInbound` setting. Inside a sessio
 name, socket and permission class are that session's; from a terminal or another program there is
 no reply address, and the message says so.
 
-There is no way to make a message count as the person's own words, on purpose: any program on the
+There is no way to make such a message count as the person's own words, on purpose: any program on the
 machine could use it to pose as them.
 
 On Windows the socket is a named pipe, which any user of the machine can connect to. Claude Code
@@ -301,6 +305,38 @@ session itself and is not held, so `agents` never uses it.
 
 `test/send-format.test.ts` looks for the parser in the installed Claude Code and fails when it is
 gone.
+
+## Codex
+
+Measured on Linux with Codex 0.180.0 and a stand-in for its API, without an account. A person's view of it is
+in [docs/codex.md](docs/codex.md).
+
+`codex app-server` speaks JSON-RPC, and OpenAI [documents](https://learn.chatgpt.com/docs/app-server) it for
+programs that show Codex. One that all programs of a user share is started by `codex app-server daemon start`
+and listens on a socket in the folder of the account; its messages are WebSocket frames, which Node's own
+WebSocket cannot send over such a socket, so `wire.ts` has the few lines for it. With what is seen, and not
+documented:
+
+| What | How |
+|---|---|
+| list, read, start, speak, answer, interrupt | calls of the server (documented) |
+| a message of another session | `turn/start` with a `toolOutput` of the kind `delegation` and no input; Codex keeps it apart from what a person says (in its schema) |
+| what a session asks | the server repeats its open questions to whoever joins the session (seen), so `ls` joins the ones that wait |
+| which sessions another program has open | a file for each in `thread-writer-locks`, locked while it is (seen). Linux says who holds a lock; elsewhere the file has to do |
+| trust | `trust_level` in its `config.toml` (documented). Read only: starting a session in a folder writes a yes there by itself (seen), so nothing is started where nobody was asked |
+| who a command runs in | `CODEX_THREAD_ID` in its environment (seen) |
+
+- **Nothing is started for a look.** Without the shared server, a server of our own on stdin and stdout answers
+  and ends with the command, in under half a second (seen).
+- **Which sessions are listed:** those that the shared server has loaded, those another program has open, and
+  the last hundred that were started or spoken to through Decurion, kept in its state folder. All the rest are
+  conversations of the past, for `--ended`.
+- **Asleep** means that no server has it loaded. The server lets go of a session a minute after the last program
+  left it, so this is the usual state and nothing is lost by it.
+- **Origin.** The server gives every session it holds the same source, whoever began it. So they are all
+  `background`; only `codex exec` can be told apart, as `script`.
+- **Ids** begin with the time, so two of the same minute look alike at the front. Lists show the end.
+- **Windows** is refused: Node cannot open the kind of socket Codex uses there.
 
 ## Windows
 

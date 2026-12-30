@@ -328,11 +328,11 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
         desktop: 'read message',
         editor: 'read message',
         unknown: 'read message',
-        running: 'read message prompt answer attach stop',
-        asleep: 'read prompt answer attach wake',
-        silent: 'prompt answer attach wake',
-        gone: '',
-        shell: '',
+        running: 'read message prompt answer attach stop done',
+        asleep: 'read prompt answer attach done wake',
+        silent: 'prompt answer attach done wake',
+        gone: 'done',
+        shell: 'done',
       },
     );
     step(
@@ -700,11 +700,25 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
     await wait(1500);
     step('open: wakes a sleeping session');
 
+    const claudeBin = context({ env, home, config: {} }).programs.claude;
+    await json('done', 'shop');
+    await until('its mark', async () => (await named('shop')).class === 'done');
+    const direct = terminal([claudeBin, 'attach', made.id ?? ''], home);
+    await until('shop to wake', async () => (await named('shop')).running);
+    await direct.shows('typed in the terminal');
+    direct.term.kill();
+    await json('stop', 'shop');
+    const slept = await until('shop to sleep', async () => {
+      const row = await named('shop');
+      return !row.running && row;
+    });
+    assert.deepStrictEqual([slept.class, slept.rest?.why], ['stopped-by-hand', 'stopped']);
+    step('done: no longer counts once Claude Code itself has opened the session');
+
     await json('stop', 'shop');
     await until('shop to end', async () => !(await named('shop')).running);
     const sessionId = there((await named('shop')).sessionId, 'conversation');
-    const claude = context({ env, home, config: {} }).programs.claude;
-    const d = terminal([claude, '--resume', sessionId], project);
+    const d = terminal([claudeBin, '--resume', sessionId], project);
     const both = await until('the conversation in a terminal', async () => {
       const found = (await json('ls')).sessions.filter((s) => s.sessionId === sessionId);
       return found.length === 2 && found;
@@ -723,7 +737,7 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
       [false, false, false, true, false],
     );
     for (const verb of ['open', 'wake']) await refused('refused', verb, there(held.key, 'key'));
-    const e = terminal([claude, 'attach', there(held.id, 'id')], project);
+    const e = terminal([claudeBin, 'attach', there(held.id, 'id')], project);
     await e.shows('running in another terminal');
     d.term.kill();
     step(

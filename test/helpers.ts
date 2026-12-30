@@ -226,6 +226,8 @@ export function row(over: Partial<Row> = {}): Row {
     wontOpen: null,
     elsewhere: [],
     can: abilities(),
+    direct: [],
+    ask: null,
     ...over,
   };
 }
