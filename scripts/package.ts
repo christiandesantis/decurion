@@ -1,0 +1,57 @@
+/**
+ * Builds and packs what is released, and checks it: `npm run package -- <folder>` leaves decurion.tgz
+ * and its checksum there, as a release on GitHub has them. Fails when the package holds a file that it
+ * should not, or lacks one that it needs.
+ */
+
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { fields, items, parseJson, text } from '../src/util/unknown.ts';
+
+const root = path.join(import.meta.dirname, '..');
+const to = path.resolve(process.argv[2] ?? path.join(root, 'dist'));
+
+// npm is a script on Windows, so its own file is run instead; npm names it to what it starts.
+const npm = process.env.npm_execpath;
+if (!npm) throw new Error('run it with npm: npm run package');
+
+const MAY = [
+  /^(package\.json|README\.md|LICENSE|CHANGELOG\.md|DESIGN\.md)$/,
+  /^docs\/[a-z]+\.md$/,
+  /^skills\/[a-z-]+\/SKILL\.md$/,
+  /^dist\/(agents|index|on-account)\.js(\.map)?$/,
+  /^dist\/remote\.cjs$/,
+  /^dist\/([a-z]+\/)?[a-z]+\.d\.ts$/,
+];
+const MUST = [
+  'LICENSE',
+  'README.md',
+  'dist/agents.js',
+  'dist/index.d.ts',
+  'dist/remote.cjs',
+  'dist/output/schema.d.ts',
+];
+
+fs.mkdirSync(to, { recursive: true });
+const said = execFileSync(process.execPath, [npm, 'pack', '--json', '--pack-destination', to], {
+  cwd: root,
+  encoding: 'utf8',
+  stdio: ['ignore', 'pipe', 'inherit'],
+});
+const packed = fields(items(parseJson(said.slice(said.indexOf('[\n'))))[0]);
+const files = items(packed.files).map((f) => text(fields(f).path) ?? '');
+const wrong = files.filter((f) => !MAY.some((may) => may.test(f)));
+const missing = MUST.filter((f) => !files.includes(f));
+if (wrong.length || missing.length)
+  throw new Error(
+    `the package holds ${wrong.join(', ') || 'nothing wrong'} and lacks ${missing.join(', ') || 'nothing'}`,
+  );
+
+const tarball = path.join(to, 'decurion.tgz');
+fs.renameSync(path.join(to, text(packed.filename) ?? ''), tarball);
+const sum = createHash('sha256').update(fs.readFileSync(tarball)).digest('hex');
+fs.writeFileSync(`${tarball}.sha256`, `${sum}  decurion.tgz\n`);
+process.stdout.write(`${tarball}: ${files.length} files, ${Number(packed.size)} bytes, sha256 ${sum}\n`);
