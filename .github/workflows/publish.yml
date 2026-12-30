@@ -1,0 +1,37 @@
+# Hands a tagged version to npm, where it waits until a person approves it: see RELEASING.md.
+# There is no token. npm trusts this file in this repository, which is why its name must not change.
+name: publish
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch: # choose the tag, not a branch
+
+permissions:
+  contents: read
+
+concurrency: publish
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest # npm accepts GitHub's own runners only
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # proves to npm which workflow this is
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24 # npm stage needs npm 11.15 or later
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: This is the tag of the version in package.json, and it is on main
+        run: |
+          test "$GITHUB_REF" = "refs/tags/v$(node -p 'require("./package.json").version')"
+          git merge-base --is-ancestor HEAD origin/main
+      - run: npm test
+      - run: npm stage publish

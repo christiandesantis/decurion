@@ -1,7 +1,7 @@
 # Decurion
 
-One command, `agents`, for all your Claude Code sessions: on every machine, on every account, and
-however they were started.
+One list of all your Claude Code sessions, on every machine and account, and one command to start,
+read, message and bring back any of them. The tool is Decurion, the command you type is `agents`.
 
 ```
 $ agents ls
@@ -14,15 +14,16 @@ devbox  work     api-review      91c0de55  waiting: permission prompt  backgroun
 devbox  work     new-invoices    0b7714fe  busy                        desktop     ~/client/billing
 ```
 
-Claude Code runs many sessions well, on one machine and one account at a time. Decurion adds what is
-missing around that:
+Claude Code's own list covers one account on one machine, and the Claude apps show the sessions of one
+account that have Remote Control switched on. Decurion is for the whole of them:
 
-- **One list** over all machines and accounts, with sessions of terminals, editors and the Claude
-  Desktop app in it.
-- **Why a session sleeps:** finished, waiting for you, or cut off in the middle of a step.
-- **Any session from anywhere:** start, read, search, message, stop or wake one on another machine,
-  with nothing installed there but Claude Code and Node.
-- **Back after a reboot:** the sessions it interrupted start again by themselves.
+- **One list** over all machines and accounts. It also shows the sessions that are open in a terminal,
+  in an editor or in the Claude Desktop app.
+- **Why a session sleeps:** it finished, it waits for you, or it was cut off in the middle of a step.
+- **Reading and messaging any session,** also on another machine: what it was asked, what it did, where
+  a word came up.
+- **Starting, stopping and waking** sessions in the background, on this machine or another.
+- **Back after a reboot:** the background sessions it interrupted start again by themselves.
 - **JSON for everything,** so that other programs can build on it.
 
 ## Its role beside the harness
@@ -49,7 +50,7 @@ flowchart TB
 | thinks, runs tools, asks for permission | does none of that |
 | owns the sessions, conversations and sign-ins | reads them, and writes nothing into the harness's folder |
 | knows one account on one machine | finds, starts, reaches and brings back sessions on all of them |
-| decides what a message or a prompt may do | passes a message on as what it is: another session's words, never yours |
+| decides what a message or a prompt may do | hands it a message, marked as sent by a program and not typed by you |
 
 **Today the harness is Claude Code.** Codex comes next and does not work yet. All that is known of
 Claude Code sits in one folder, [`lib/harness/claude`](lib/harness/claude), and Codex gets a folder
@@ -59,19 +60,33 @@ beside it.
 
 1. You type a command. Decurion works out which machine and session you mean.
 2. On this machine it answers directly. For another one it sends its own code over ssh together with
-   the request, and that machine's Node runs it. So nothing of it has to be installed or updated there.
+   the request, and the Node there runs it. That machine needs Node, Claude Code and ssh without a
+   password prompt. It does not need Decurion.
 3. There it asks Claude Code for its sessions, with the commands Claude Code documents, and adds what
    Claude Code's own files say: why one sleeps, where it was started, what was said.
 4. The answers of all machines come back as one list, for you as text and for programs as JSON.
 
-There is no server, no database and no account. Between two commands nothing runs, unless you
-install the small service that brings sessions back after a reboot. What Decurion remembers is a
-few files in `~/.local/state/decurion`, such as "parked, with this handoff".
+There is no server, no database and nothing to sign up for. Between two commands nothing runs. The one
+exception is optional: `agents service install` on a machine brings its sessions back after a reboot,
+and for that Decurion has to be installed on it. What it remembers is a few files in
+`~/.local/state/decurion`, such as "parked, with these notes".
 
 ### What can be done with a session
 
-You can do more with a session that Claude Code keeps in the background than with one that is open
-in somebody's window. So every session says what can be done with it from here:
+Claude Code can hand over a session that it keeps in the background, but not one that is open in
+somebody's window. So Decurion works out for each session what is possible from here, and tells you
+and your programs:
+
+| `can` | Background session | Open in a terminal, an editor or the app |
+|---|---|---|
+| `read` it | yes | yes |
+| `message` it, marked as sent by a program | while it runs | yes |
+| `attach` to it in your terminal | yes | no |
+| `prompt` it as yourself, by typing there | yes | no |
+| `answer` its questions and permission prompts there | yes | no |
+| `stop` it, `wake` it | yes | no |
+
+There are exceptions, so the answer comes with every session in the JSON, here for one of the app:
 
 ```json
 {"key":"devbox/work/0b7714fe-3c1d-4c55-9d0e-6a4be2f1c077","name":"new-invoices","origin":"desktop","activity":"working",
@@ -79,8 +94,9 @@ in somebody's window. So every session says what can be done with it from here:
  "elsewhere":[{"where":"remote-control","link":"https://claude.ai/code/session_01example"}]}
 ```
 
-`can` is a promise. The tests do to each kind of session what it says, also against the real Claude
-Code. A program shows what is true there and never has to know the kinds. (Shortened: see
+`key` names this session and no other. `elsewhere` is where else you can reach it: here you would
+answer it in the Claude apps. A test does to every kind of session each thing that `can` says is
+possible, and each that it says is not, with the real Claude Code too. (Shortened: see
 [all keys](docs/json.md#a-session).)
 
 ## Install
@@ -90,10 +106,16 @@ You need Node 20 or later and Claude Code 2.1.299 or later, on Linux, macOS or
 
 ```bash
 npm install -g decurion
-agents check               # is Claude Code here, new enough and signed in?
+agents check
 ```
 
-Had you installed it as session-herd? Then [two lines more](docs/configuration.md#coming-from-session-herd).
+```
+laptop  ok  Claude Code 2.1.358 at /home/ada/.local/bin/claude
+        default  signed in
+```
+
+Up to 0.2.0 it was called session-herd. If you have that,
+[remove it first](docs/configuration.md#coming-from-session-herd).
 
 <details>
 <summary>Straight from GitHub, or where npm's global folder belongs to root</summary>
@@ -108,7 +130,8 @@ In PowerShell on Windows:
 irm https://raw.githubusercontent.com/christiandesantis/decurion/main/install.ps1 | iex
 ```
 
-The first installs into `~/.local` when it has to. Run either again to update.
+When npm's global folder is not yours to write to, `install.sh` installs into `~/.local`. Run either
+again to update.
 </details>
 
 To let Claude Code use the command itself, copy the skill that comes with it:
@@ -131,6 +154,11 @@ agents open flaky                # carry on yourself; Ctrl+Z leaves it running
 agents done flaky                # stop it and take it off the list
 ```
 
+A session you start this way works with the permission mode your Claude Code settings give it. When it
+has a question or needs a permission, it waits, and `agents ls` says so. You answer with `agents open`,
+or in the Claude apps when it has Remote Control. `agents send` cannot answer for you: Claude treats
+such a message like a colleague's, not like your word.
+
 After a night with a reboot in it:
 
 ```
@@ -148,10 +176,11 @@ last message (turn 4, 2026-12-30 03:00 UTC):
 
 | To | Commands |
 |---|---|
-| look | `ls`, `watch`, `summary`, `search`, `read`, `peek` |
-| start and carry on | `new`, `open`, `wake`, `send`, `wait` |
-| put aside | `park` (with a handoff for later), `done`, `stop` |
-| set up | `check`, `trust`, `service install` |
+| see everything | `ls`, or `watch` to follow it |
+| look into one | `summary` first; `search` and `read` for its conversation; `peek` for its screen |
+| start and carry on | `new`, `open`, `send`, `wait`, `wake` |
+| put one aside | `stop` ends it. `park` also notes that there is work left, `done` that there is none. The conversation is always kept |
+| set up | `check`, `trust` (opens Claude Code's own question about a folder), `service install` |
 
 All of them, with their flags: [docs/commands.md](docs/commands.md), or `agents help`.
 
@@ -182,8 +211,8 @@ See [docs/json.md](docs/json.md).
 - Claude Code's background sessions are a research preview. Most of what Decurion does uses commands
   that are documented; some details come from files that are not. [DESIGN.md](DESIGN.md) lists each.
   When one changes, that detail goes missing, not the command.
-- It never answers a permission prompt, a trust question or a sign-in for you, and has no way to pass a
-  message off as yours.
+- It never answers a permission prompt, a trust question or a sign-in for you, and cannot pass a
+  message off as typed by you.
 - Sessions that are not in the background can be read and messaged, but not opened, answered or
   stopped from outside. Claude Code has no way to do that.
 - It was developed on Linux. On macOS and Windows it is tested in CI, there also with the real Claude
