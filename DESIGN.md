@@ -277,7 +277,7 @@ gone.
 - `tasklist`, `ssh` and `claude` are run by their full paths, because Windows looks for a bare name
   in the current folder first.
 - Claude Code writes trusted folders with `/`, and the case of a path means nothing.
-- Replacing a file fails while another program has it open, so that is tried again for up to two
+- Replacing a file fails while another program has it open, so that is tried again for up to five
   seconds.
 - `ci/real-claude.ts` runs the real Claude Code in CI, on Linux and macOS too, with
   `ci/stand-in-api.ts` as the Anthropic API and a made-up token, so there is no account and no
