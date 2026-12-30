@@ -421,3 +421,71 @@ test('ls --origin keeps one kind', async (t) => {
   assert.deepStrictEqual([j.sessions.map((s: Session) => s.name), j.unfinished], [['app'], 0]);
   assert.strictEqual((await run('ls', '--origin', 'fridge')).code, 'usage');
 });
+
+test('rest and since: why nothing runs, in words that are true of every kind, and unknown where nothing says it', async (t) => {
+  const { base, slug, process_, job, talk, runs, run, text } = await machine(t);
+  process_(1, 'left open', 'claude-desktop');
+  const since = NOW - 5 * 3600000;
+  runs(101, {
+    kind: 'interactive',
+    entrypoint: 'claude-desktop',
+    hostSessionId: 'local_x',
+    sessionId: uuid(1),
+    statusUpdatedAt: since,
+  });
+  job(2, 'finished');
+  job(3, 'asks', { state: { state: 'blocked', needs: 'which colour?' } });
+  job(4, 'failed', { state: { state: 'failed' } });
+  write(path.join(base, 'daemon.log'), '[2026-11-30T12:00:00.000Z] [bg] bg retire 00000002: settled, idle 1h\n');
+  const said = (n: number, role: string, content: unknown) =>
+    fs.appendFileSync(
+      path.join(slug(base), `${uuid(n)}.jsonl`),
+      `${JSON.stringify({ type: role, entrypoint: 'cli', timestamp: '2026-11-30T11:00:00.000Z', message: { role, content } })}\n`,
+    );
+  for (const n of [5, 6, 7, 8, 9]) talk(n, { title: `ended ${n}` });
+  said(6, 'assistant', [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }]);
+  said(7, 'assistant', [{ type: 'tool_use', id: 't', name: 'AskUserQuestion', input: {} }]);
+  said(8, 'user', [{ type: 'text', text: '[Request interrupted by user for tool use]' }]);
+  said(9, 'user', 'one more thing');
+  const s = byName(await run('ls', '--ended'));
+  assert.deepStrictEqual([s['left open'].rest, s['left open'].since], [null, new Date(since).toISOString()]);
+  assert.deepStrictEqual(s.finished.rest, { state: 'asleep', why: 'finished', since: '2026-11-30T12:00:00.000Z' });
+  assert.deepStrictEqual([s.asks.rest?.why, s.failed.rest?.why], ['asked', 'failed']);
+  assert.deepStrictEqual(
+    [5, 6, 7, 8, 9].map((n) => s[`ended ${n}`].rest).map((r) => [r?.state, r?.why]),
+    [
+      ['ended', 'unknown'],
+      ['ended', 'interrupted'],
+      ['ended', 'asked'],
+      ['ended', 'stopped'],
+      ['ended', 'interrupted'],
+    ],
+  );
+  const shown = await text('ls', '--ended');
+  assert.match(shown, /left open\s+00000001\s+idle 5h\s+desktop/);
+  assert.match(shown, /ended 6\s+00000006\s+ended 9h ago, in the middle of a turn/);
+  assert.match(shown, /ended 5\s+00000005\s+ended 9h ago\s+terminal/);
+});
+
+test('rest: a session that ran shortly before the machine restarted was ended by that', async (t) => {
+  const { d, process_, talk, run, text } = await machine(t);
+  const day = 24 * 3600000;
+  let now = NOW - day;
+  d.now = () => now;
+  d.uptime = () => 3 * 24 * 3600;
+  process_(1, 'was open', 'claude-desktop');
+  talk(1, { entrypoint: 'claude-desktop', extra: { origin: { kind: 'human' } } });
+  talk(2, { title: 'had ended before' });
+  await run('snapshot');
+  d.isLive = () => false;
+  now = NOW;
+  d.uptime = () => 3600;
+  await run('snapshot');
+  await run('boot');
+  await run('snapshot');
+  const { sessions }: { sessions: Session[] } = await run('ls', '--ended');
+  const rest = (n: number) => sessions.find((s) => s.sessionId === uuid(n))?.rest;
+  assert.deepStrictEqual(rest(1), { state: 'ended', why: 'restart', since: '2026-11-30T19:00:00.000Z' });
+  assert.strictEqual(rest(2)?.why, 'unknown');
+  assert.match(await text('ls', '--ended'), /00000001\s+ended 1h ago, by a restart/);
+});

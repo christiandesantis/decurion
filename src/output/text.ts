@@ -1,7 +1,7 @@
 /** Plain-text output of `agents`: tables and short reports, no colour and no symbols. */
 
 import { originText } from '../host/find.ts';
-import type { Mark } from '../harness/index.ts';
+import type { Mark, Reason } from '../harness/index.ts';
 import type { Answers, Match, Row } from '../host/protocol.ts';
 import { unfinished as isUnfinished } from '../host/state.ts';
 import type { HostReply } from '../reach/index.ts';
@@ -38,16 +38,26 @@ export function ago(ms: number): string {
 
 /** How long a sleeping session has slept, or null when that is not known. */
 function slept(s: Row, now: number): string | null {
-  const since = toMs(s.sleep?.since);
+  const since = toMs(s.rest?.since ?? s.sleep?.since);
   return Number.isFinite(since) ? ago(now - since) : null;
 }
+
+const LONG_IDLE_MS = 60 * 60000; // from here on it is worth saying for how long
+
+// How a conversation ended, after "ended 3h ago"; nothing where nothing says it.
+const ENDED: Partial<Record<Reason, string>> = {
+  restart: ', by a restart',
+  interrupted: ', in the middle of a turn',
+  asked: ', with a question open',
+  stopped: ', after its turn was stopped',
+};
 
 /**
  * One status word: what a running session is doing, or, for a background one that is not
  * running, its class: how long it has slept and its own claim, or its mark.
  */
 export function statusText(s: Row, now = Date.now()): string {
-  if (s.found) return `ended${slept(s, now) ? ` ${slept(s, now)} ago` : ''}`;
+  if (s.found) return `ended${slept(s, now) ? ` ${slept(s, now)} ago` : ''}${(s.rest && ENDED[s.rest.why]) ?? ''}`;
   if (s.kind === 'background' && !s.running && s.heldElsewhere) return 'open elsewhere (same conversation)';
   if (s.kind === 'background' && !s.running && s.sleep) {
     const d = slept(s, now);
@@ -58,7 +68,9 @@ export function statusText(s: Row, now = Date.now()): string {
   if (s.kind === 'background' && !s.running)
     return s.state === 'stopped' ? 'stopped' : `stopped (${s.state || 'unknown'})`;
   if (s.status === 'waiting' && s.waitingFor) return `waiting: ${s.waitingFor}`;
-  const parts = [s.status, s.kind === 'background' && s.state && s.state !== s.status ? s.state : null].filter(Boolean);
+  const idle = s.status === 'idle' ? now - toMs(s.since) : NaN;
+  const status = idle >= LONG_IDLE_MS ? `idle ${ago(idle)}` : s.status;
+  const parts = [status, s.kind === 'background' && s.state && s.state !== s.status ? s.state : null].filter(Boolean);
   return parts.join(', ') || '-';
 }
 

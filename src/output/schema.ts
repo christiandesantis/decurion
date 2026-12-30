@@ -7,10 +7,13 @@
 import type {
   Abilities,
   Elsewhere,
+  HarnessId,
   JobFields,
   Kind,
   Mark,
   Origin,
+  Reason,
+  Rest,
   SessionClass,
   Sleep,
   Subagent,
@@ -26,10 +29,13 @@ export type {
   Code,
   Elsewhere,
   Exit,
+  HarnessId,
   JobFields,
   Kind,
   Mark,
   Origin,
+  Reason,
+  Rest,
   SessionClass,
   Sleep,
   ToolCall,
@@ -90,6 +96,9 @@ export interface Session {
   can: Abilities;
   elsewhere: Elsewhere[];
   found: boolean;
+  harness: HarnessId;
+  rest: Rest | null;
+  since: string | null;
 }
 
 /** What every answer starts with. */

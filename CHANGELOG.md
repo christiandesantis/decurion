@@ -3,6 +3,20 @@
 Versions follow semantic versioning. The JSON output has its own number, `schema`: see
 [docs/json.md](docs/json.md) for what may change without raising it.
 
+## 0.4.0
+
+New:
+
+- Every session says why nothing runs for it, in words that fit any kind: `rest`, with `unknown` where
+  nothing tells. A session of the Desktop app, a terminal or an editor that a restart of the machine ended
+  says so, once `agents service install` was run.
+- `since`, and `agents ls` shows for how long a session has been idle, from an hour on.
+- `harness` names the program that keeps a session.
+
+Put right:
+
+- The README said that Claude Code has no way to answer a session that is not in the background. A hook can.
+
 ## 0.3.0
 
 **The tool is called Decurion now.** The command stays `agents`, and the JSON stays as it was. The npm

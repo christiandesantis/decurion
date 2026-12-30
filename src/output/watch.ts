@@ -11,9 +11,12 @@ import { SCHEMA, type Session, type WatchEvent, type WatchLine } from './schema.
 const LOCAL_SECONDS = 2; // one list here takes about a tenth of a second
 const REMOTE_SECONDS = 10; // each one is an ssh connection
 
-/** A session without the time its job was last written, which moves with nothing else changing. */
+// Times that move with nothing else changing.
+const RESTLESS = new Set(['updatedAt', 'since']);
+
+/** A session without them. */
 function content(s: Session): string {
-  return JSON.stringify(s, (key, value: unknown) => (key === 'updatedAt' ? undefined : value));
+  return JSON.stringify(s, (key, value: unknown) => (RESTLESS.has(key) ? undefined : value));
 }
 
 type Change = Extract<WatchEvent, { session: Session }>;

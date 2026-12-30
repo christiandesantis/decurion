@@ -9,7 +9,7 @@ import path from 'node:path';
 import { namesIn, readJson } from '../../util/files.ts';
 import { isoOrNull, toMs } from '../../util/text.ts';
 import { fields, isFields, items, text, tryJson, type Fields } from '../../util/unknown.ts';
-import type { JobState, Origin, RootRef, Said, Subagent } from '../types.ts';
+import type { JobState, Origin, Reason, RootRef, Said, Subagent } from '../types.ts';
 import { originOf } from './sessions.ts';
 
 /**
@@ -85,6 +85,27 @@ export interface TranscriptFacts {
   cwd: string | null;
   startedAt: number;
   endedAt: string | null; // when something was last said
+  why: Reason; // what its last entry says of how it ended
+}
+
+// Tools that ask the person something, so an open call of one is a question and no step.
+const ASKING = new Set<unknown>(['AskUserQuestion', 'ExitPlanMode']);
+
+/**
+ * How a conversation ended, as far as the last thing in it says: a question or a step that never got its
+ * result, or a message that nobody answered. After an answer that came to its end nothing says why.
+ */
+function endOf(last: Fields | undefined): Reason {
+  const { content } = fields(last?.message);
+  const parts = items(content).map(fields);
+  if (last?.type === 'assistant') {
+    const calls = parts.filter((p) => p.type === 'tool_use');
+    if (!calls.length) return 'unknown';
+    return calls.some((c) => ASKING.has(c.name)) ? 'asked' : 'interrupted';
+  }
+  // Claude Code writes this when a person stops a turn.
+  const said = text(content) ?? parts.map((p) => text(p.text) ?? '').join('');
+  return said.startsWith('[Request interrupted by user') ? 'stopped' : 'interrupted';
 }
 
 /** What a transcript says of its conversation, from its two ends. Null when nothing was said. */
@@ -104,6 +125,7 @@ export function transcriptFacts(file: string): TranscriptFacts | null {
     cwd: last('cwd', said),
     startedAt: toMs(first.timestamp),
     endedAt: isoOrNull(toMs(said.at(-1)?.timestamp)),
+    why: endOf(said.findLast((e) => !e.isSidechain && !e.isMeta)),
   };
 }
 

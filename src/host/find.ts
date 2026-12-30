@@ -7,18 +7,19 @@ import type { Host } from './context.ts';
 import { rootRef, roots } from './folders.ts';
 import { endedRow, list } from './list.ts';
 import type { Answers, Match, Row, Target } from './protocol.ts';
+import { readRestarts } from './state.ts';
 
 const WHOLE_ID = /^(?:([A-Za-z0-9][\w-]*)\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/; // of a conversation, or a key without its host
 
 /** A conversation that ended, by its whole id or key; none for anything else, since a name could mean many. */
-function endedById(rs: readonly Root[], query: string, account?: string): Row[] {
+function endedById(h: Host, rs: readonly Root[], query: string, account?: string): Row[] {
   const [, on, sessionId] = WHOLE_ID.exec(query) ?? [];
   if (!sessionId) return [];
   return rs
     .filter((root) => (!account || root.account === account) && (!on || root.account === on))
     .flatMap((root) => {
       const file = harness.transcriptFile(root, { sessionId }, null);
-      return (file && endedRow(root, sessionId, file)) || [];
+      return (file && endedRow(root, sessionId, file, readRestarts(h))) || [];
     });
 }
 
@@ -66,7 +67,7 @@ export function find(
   if (!query) throw new Failure('a session name or id is needed', 'usage');
   const rs = roots(h);
   const { by, hits } = matching(list(h).sessions, query, account);
-  const ended = by ? [] : endedById(rs, query, account);
+  const ended = by ? [] : endedById(h, rs, query, account);
   const matches = [...hits, ...ended].flatMap((session): Match[] => {
     const root = rs.find((r) => r.account === session.account);
     return root ? [{ session, root: rootRef(root) }] : [];

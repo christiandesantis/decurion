@@ -102,6 +102,9 @@ export function sessionOf(host: string, s: Row): out.Session {
     can: { read, message, prompt, answer: answers, attach, stop, wake },
     elsewhere: s.elsewhere.map(({ where, link }) => ({ where, link })),
     found: s.found,
+    harness: s.harness,
+    rest: s.rest && { state: s.rest.state, why: s.rest.why, since: s.rest.since },
+    since: s.since,
   };
 }
 

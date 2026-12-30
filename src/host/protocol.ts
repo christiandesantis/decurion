@@ -4,12 +4,13 @@
  * its type comes from the guard.
  */
 
-import { CLASSES, isFrame, MARKS, ORIGINS } from '../harness/index.ts';
+import { CLASSES, HARNESSES, isFrame, MARKS, ORIGINS, REASONS } from '../harness/index.ts';
 import type {
   Abilities,
   Elsewhere,
   JobFields,
   Mark,
+  Rest,
   RootRef,
   Said,
   Sleep,
@@ -89,8 +90,11 @@ const isSleep: Guard<Sleep> = shape({
   mark: orNull(isMark),
 });
 
+const isRest: Guard<Rest> = shape({ state: oneOf(['asleep', 'ended']), why: oneOf(REASONS), since: maybeText });
+
 const ROW = {
   account: isText,
+  harness: oneOf(HARNESSES),
   id: maybeText, // null for any but a background session
   sessionId: maybeText,
   name: maybeText,
@@ -111,6 +115,8 @@ const ROW = {
   class: orNull(oneOf(CLASSES)), // null for any but a background session
   heldElsewhere: isFlag,
   sleep: orNull(isSleep),
+  rest: orNull(isRest), // null while something runs
+  since: maybeText, // since when it does what its status says
   found: isFlag, // a conversation that ended, of which only the transcript tells
   wontOpen: maybeText, // why it cannot be opened, in words that follow its name
   elsewhere: listOf(isElsewhere),

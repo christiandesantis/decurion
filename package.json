@@ -1,6 +1,6 @@
 {
   "name": "decurion",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "The agents command: see, start, read, message, park and wake your Claude Code sessions on every machine and account, with JSON output for other programs.",
   "license": "MIT",
   "author": "Christian De Santis",
