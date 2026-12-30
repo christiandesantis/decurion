@@ -1,0 +1,43 @@
+# Records what Linux and systemd do when a session reaches a memory limit: see ci/memory-limit.mjs.
+# It makes the kernel end a process, so it must stay on a runner that GitHub throws away.
+name: memory limit
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [ci/memory-limit.mjs, .github/workflows/memory-limit.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RESULTS: ${{ github.workspace }}/memory-limit.results.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: It does nothing on any other machine
+        run: |
+          RUNNER_ENVIRONMENT=self-hosted node --test --test-reporter=tap ci/memory-limit.mjs | tee other.txt
+          env -u GITHUB_ACTIONS node --test --test-reporter=tap ci/memory-limit.mjs | tee -a other.txt
+          test "$(grep -c '^# skipped 2$' other.txt)" = 2
+          test ! -e "$RESULTS"
+      - name: A user manager, as after a login
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          for n in $(seq 30); do test -S "/run/user/$(id -u)/bus" && break; sleep 1; done
+      - run: node --test ci/memory-limit.mjs
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: memory-limit.results
+          path: memory-limit.results.json
