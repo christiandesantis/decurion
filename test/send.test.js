@@ -219,7 +219,7 @@ test('send refuses a sleeping session before writing, an empty message, and a na
   const h = fleetHost(t);
   const asleep = await cli(['send', 'asleep-one', 'hi', '--host', 'devbox'], { here: 'devbox', hostDeps: h.deps });
   assert.strictEqual(asleep.code, 4);
-  assert.match(asleep.error.message, /asleep-one \(default account\) on devbox is asleep.*agents wake per00001/);
+  assert.match(asleep.error.message, /asleep-one \(default account\) on devbox is asleep.*add --wake/);
   const empty = await cli(['send', 'api-review', '--host', 'devbox'], { here: 'devbox', hostDeps: h.deps });
   assert.strictEqual(empty.code, 2);
   const both = await cli(['send', 'e', 'hi', '--host', 'devbox'], { here: 'devbox', hostDeps: h.deps });

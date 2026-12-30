@@ -109,7 +109,7 @@ test('ls: the envelope, the hosts and every key of a session', async (t) => {
 test('summary, read, search and peek', async (t) => {
   const { slug, run } = machine(t);
   const s = await run('summary', 'payments');
-  keys(s, [...ABOUT, 'name', 'title', 'job', 'intent', 'intentFrom', 'turns', 'prompts', 'lastMessage', 'subagents', 'transcript']);
+  keys(s, [...ABOUT, 'name', 'title', 'job', 'intent', 'intentFrom', 'turns', 'prompts', 'lastMessage', 'subagents', 'transcript', 'cutOff']);
   keys(s.job, JOB);
   keys(s.subagents[0], SUBAGENT);
   assert.deepStrictEqual([s.intent, s.intentFrom, s.turns, s.transcript], ['add payments', 'job', 1, path.join(slug, 'aaaa0001-full.jsonl')]);
