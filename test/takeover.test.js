@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const host = require('../lib/host');
+const host = require('./parts');
 const { WINDOWS, tmpHome, write, dirs, fakeExec, hostDeps, cli } = require('./helpers');
 
 const FORMER = 'session-herd';

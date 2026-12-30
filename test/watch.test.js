@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { watch } = require('../lib/watch');
+const { watch } = require('../lib/output/watch');
 const { tmpHome, dirs, fakeExec, hostDeps, cli } = require('./helpers');
 
 const s = (id, over = {}) => ({ account: 'default', id, sessionId: `${id}-full`, name: id, kind: 'background', running: true, status: 'idle', state: 'done', class: 'running', ...over });

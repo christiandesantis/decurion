@@ -11,7 +11,7 @@ const PLATFORM = WINDOWS ? 'win32' : 'linux';
 
 /** The argv that runs `claude` here on an account: `dir` is its config folder, null for the usual one. */
 function localArgv(dir, ...args) {
-  if (WINDOWS) return [process.execPath, require.resolve('../lib/run.js'), dir || '-', ...args];
+  if (WINDOWS) return [process.execPath, require.resolve('../lib/harness/claude/on-account.js'), dir || '-', ...args];
   return ['env', ...(dir ? [`CLAUDE_CONFIG_DIR=${dir}`] : ['-u', 'CLAUDE_CONFIG_DIR']), ...args];
 }
 
@@ -64,7 +64,7 @@ const WORK = { name: 'work', configDir: '~/.claude-work', folders: ['~/client'] 
 const HOSTS = [{ name: 'hub', flag: 'r' }, { name: 'devbox' }, { name: 'devbox-two' }];
 
 /**
- * A fake `exec` for lib/host.js. `agents` maps a config folder to what `claude agents --json`
+ * A fake `exec` for a context. `agents` maps a config folder to what `claude agents --json`
  * prints there; every call is recorded with its config folder, but for the version and sign-in
  * checks, which are in `checks`.
  */
@@ -90,7 +90,7 @@ function fakeExec({ home, agents = {}, bg, logs = '', version = '2.1.358 (Claude
 }
 
 /**
- * Host deps for lib/host.js: a fake home, on Linux unless told otherwise or on Windows, with given live pids.
+ * What a test replaces of a context (lib/host/context.js): a fake home, on Linux unless told otherwise or on Windows, with given live pids.
  * Without a `config` the config file in that home counts, which is none unless a test writes it.
  */
 function hostDeps(home, { exec, live = [], platform = PLATFORM, env = {}, uptime = 1e6, now, config } = {}) {
@@ -109,7 +109,8 @@ function hostDeps(home, { exec, live = [], platform = PLATFORM, env = {}, uptime
 
 /** Run the CLI with this host faked; returns the exit code and what it printed. */
 async function cli(argv, deps) {
-  const { main, setOutput } = require('../agents.js');
+  const { main } = require('../lib/cli/main');
+  const { setOutput } = require('../lib/cli/output');
   const chunks = [];
   setOutput((s) => chunks.push(s));
   try {

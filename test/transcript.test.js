@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const host = require('../lib/host');
+const host = require('./parts');
 const { tmpHome, write, dirs, fakeExec, hostDeps } = require('./helpers');
 
 const at = (n) => `2026-11-26T10:${String(n).padStart(2, '0')}:00.000Z`;

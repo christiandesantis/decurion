@@ -8,8 +8,8 @@ const cp = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const host = require('../lib/host');
-const send = require('../lib/send');
+const host = require('./parts');
+const send = require('../lib/cli/message');
 const { WINDOWS, WORK, tmpHome, write, dirs, trust, fakeExec, hostDeps } = require('./helpers');
 
 const onWindows = { skip: !WINDOWS && 'needs Windows' };
@@ -66,7 +66,7 @@ test('an npm, pnpm or yarn shim gives the program it runs; another script gives 
 test('claude is found on PATH, a .exe before a .cmd, or where an installer puts it, and never by a bare name', (t) => {
   const home = tmpHome(t);
   const native = path.join(home, '.local', 'bin', 'claude.exe');
-  const bin = (dirsOnPath, extra = {}) => host.context({ home, platform: 'win32', env: { PATH: dirsOnPath.join(';'), ...extra }, config: {} }).claudeBin;
+  const bin = (dirsOnPath, extra = {}) => host.context({ home, platform: 'win32', env: { PATH: dirsOnPath.join(';'), ...extra }, config: {} }).program;
   assert.strictEqual(bin([]), native, 'the place to name when there is none');
   const npm = path.join(home, 'AppData', 'Roaming', 'npm');
   write(path.join(npm, 'claude.cmd'), `"%dp0%\\bin${path.sep}claude.exe" %*\r\n`);
@@ -81,7 +81,7 @@ test('claude is found on PATH, a .exe before a .cmd, or where an installer puts 
   write(path.join(both, 'claude.exe'), '');
   assert.strictEqual(bin([both]), path.join(both, 'claude.exe'));
   assert.strictEqual(bin([both], { AGENTS_CLAUDE_BIN: path.join(npm, 'claude.cmd') }), path.join(npm, 'bin', 'claude.exe'));
-  assert.strictEqual(host.context({ home, platform: 'win32', env: {}, config: { claude: path.join(npm, 'claude.cmd') } }).claudeBin, path.join(npm, 'bin', 'claude.exe'), 'so does the config');
+  assert.strictEqual(host.context({ home, platform: 'win32', env: {}, config: { claude: path.join(npm, 'claude.cmd') } }).program, path.join(npm, 'bin', 'claude.exe'), 'so does the config');
 });
 
 test('a script whose program cannot be read is refused, not run through a shell', (t) => {

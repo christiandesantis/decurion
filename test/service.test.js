@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const service = require('../lib/service');
+const { unitFiles } = require('../lib/service/systemd');
 const { WINDOWS, tmpHome, write, hostDeps, cli } = require('./helpers');
 
 /** A machine whose systemctl and loginctl are recorded; `answers` gives a call's result by its verb. */
@@ -32,7 +32,7 @@ test('install writes the units, enables them, and says when they only start at l
 });
 
 test('unit values are quoted for systemd', () => {
-  const files = service.unitFiles({ node: '/opt/my node/bin/node', script: '/x/$y/100%/agents.js', env: { PATH: '/a "b"\\c:/50%', AGENTS_CONFIG: 'two\nlines', SECRET: 'never' } });
+  const files = unitFiles({ node: '/opt/my node/bin/node', script: '/x/$y/100%/agents.js', env: { PATH: '/a "b"\\c:/50%', AGENTS_CONFIG: 'two\nlines', SECRET: 'never' } });
   const text = files['decurion-snapshot.service'];
   assert.ok(text.includes('ExecStart="/opt/my node/bin/node" "/x/$$y/100%%/agents.js" snapshot\n'), text);
   assert.ok(text.includes('Environment="PATH=/a \\"b\\"\\\\c:/50%%"\n'), text);

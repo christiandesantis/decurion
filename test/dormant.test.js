@@ -4,8 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const host = require('../lib/host');
-const view = require('../lib/view');
+const host = require('./parts');
+const view = require('../lib/output/text');
 const { localArgv, WORK, HOSTS, tmpHome, write, dirs, fakeExec, hostDeps, cli, stubSsh } = require('./helpers');
 
 const NOW = Date.parse('2026-11-30T20:00:00.000Z');
@@ -425,7 +425,7 @@ test('park --self: the session is found by CLAUDE_CODE_SESSION_ID and stopped la
   const s = spawned[0];
   assert.strictEqual(s.bin, process.execPath);
   assert.strictEqual(s.args[0], '-e');
-  assert.ok(s.args[1].includes(JSON.stringify(require.resolve('../lib/host.js'))));
+  assert.ok(s.args[1].includes(JSON.stringify(require.resolve('../lib/host'))));
   const job = JSON.parse(Buffer.from(/cli\(\["([A-Za-z0-9+/=]+)"\]\)/.exec(s.args[1])[1], 'base64').toString('utf8'));
   assert.deepStrictEqual(job, { op: 'stopWhenIdle', query: '5e1f0001', account: 'default', since: NOW });
   assert.ok(!('CLAUDE_CONFIG_DIR' in s.opts.env));

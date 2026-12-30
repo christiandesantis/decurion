@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const host = require('../lib/host');
+const host = require('./parts');
 const { WINDOWS, WORK, tmpHome, write, dirs, trust, fakeExec, hostDeps } = require('./helpers');
 
 function setup(t, { bg, config, ...fake } = {}) {

@@ -12,7 +12,9 @@ const fs = require('node:fs');
 const { createRequire } = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
-const { configPath, context, stripAnsi } = require('../lib/host');
+const { configPath } = require('../lib/host/config');
+const { context } = require('../lib/host/context');
+const { stripAnsi } = require('../lib/util/text');
 const { ANSWER, start } = require('./stand-in-api');
 
 const WINDOWS = process.platform === 'win32';
@@ -172,7 +174,7 @@ const PARTS = {
    */
   async origins() {
     await signIn();
-    const claude = context({ env, home, config: {} }).claudeBin;
+    const claude = context({ env, home, config: {} }).program;
     const app = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CLAUDE_CODE_HOST_SESSION_ID: 'local_00000000-1111-4222-8333-444444444444' };
     const kinds = { script: {}, desktop: app, editor: { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' }, unknown: { ...app, CLAUDE_CODE_CHILD_SESSION: '1' } };
     const processes = Object.entries(kinds).map(([origin, extra]) => {
@@ -325,7 +327,7 @@ const PARTS = {
     await json('stop', 'shop');
     await until('shop to end', async () => !(await named('shop')).running);
     const { sessionId } = await named('shop');
-    const claude = context({ env, home, config: {} }).claudeBin;
+    const claude = context({ env, home, config: {} }).program;
     const d = terminal([claude, '--resume', sessionId], project);
     const both = await until('the conversation in a terminal', async () => {
       const found = (await json('ls')).sessions.filter((s) => s.sessionId === sessionId);
@@ -374,9 +376,9 @@ async function main() {
     if (fs.existsSync(log)) process.stdout.write(fs.readFileSync(log, 'utf8'));
   }
   // Ends the background services of this throwaway home, and only those.
-  const { claudeBin } = context({ env, home, config: {} });
+  const { program } = context({ env, home, config: {} });
   for (const dir of [null, path.join(home, '.claude-work')].filter((d) => !d || fs.existsSync(d))) {
-    await new Promise((r) => { cp.execFile(claudeBin, ['daemon', 'stop', '--any'], { env: dir ? { ...env, CLAUDE_CONFIG_DIR: dir } : env, cwd: home, timeout: 20000 }, r); });
+    await new Promise((r) => { cp.execFile(program, ['daemon', 'stop', '--any'], { env: dir ? { ...env, CLAUDE_CONFIG_DIR: dir } : env, cwd: home, timeout: 20000 }, r); });
   }
   process.exit(code);
 }

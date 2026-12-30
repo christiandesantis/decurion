@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const cp = require('node:child_process');
-const json = require('../lib/json');
+const json = require('../lib/output/json');
 const { localArgv, socketPath, writeKey, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli } = require('./helpers');
 
 const SESSION = ['host', 'account', 'id', 'sessionId', 'name', 'kind', 'activity', 'running', 'pid', 'status', 'state', 'waitingFor', 'needs', 'cwd', 'startedAt', 'rc', 'link', 'class', 'heldElsewhere', 'job', 'sleep', 'lastMessage', 'subagents', 'key', 'origin', 'can', 'elsewhere', 'found'];
