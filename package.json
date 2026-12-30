@@ -54,7 +54,7 @@
     "lint": "eslint --max-warnings 0 .",
     "package": "node scripts/package.ts",
     "prepack": "npm run build",
-    "test": "npm run build && node --test \"test/**/*.test.ts\"",
+    "test": "npm run build && node --test --test-timeout=120000 \"test/**/*.test.ts\"",
     "types": "npm run build && tsc && tsc --project test && tsc --project ci"
   },
   "devDependencies": {
