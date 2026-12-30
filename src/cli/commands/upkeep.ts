@@ -19,8 +19,8 @@ import type { VersionAnswer } from '../../output/schema.ts';
 import * as view from '../../output/text.ts';
 import * as services from '../../service/index.ts';
 
-const VERSION = text(fields(readJson(partOf('../package.json'))).version) ?? '';
-const AGENTS = partOf('agents.js'); // what the service files run
+export const VERSION = text(fields(readJson(partOf('../package.json'))).version) ?? '';
+export const AGENTS = partOf('agents.js'); // what the service files run
 const NETWORK_WAIT_MS = 90000; // how long boot waits for the network before respawning anyway
 
 export function service(parsed: CommandLine, deps: Deps): number {

@@ -5,10 +5,12 @@ Issues and pull requests are welcome.
 ## Working on it
 
 It is TypeScript, for Node 22.18 or later, which runs it as it is. What is released runs on Node 22.0 and
-uses Node's own modules only, and that should stay so: every dependency here is a tool for development.
+uses Node's own modules only, and that should stay so: every dependency here is a tool for development. The one
+exception is the package in `link/`, which only the server of the link loads.
 
 ```bash
 npm ci --ignore-scripts
+npm ci --prefix link --ignore-scripts    # the second package, which holds iroh
 node src/agents.ts help       # run it from the checkout
 npm test                      # build, then the whole suite: a few seconds
 node --test test/json.test.ts
@@ -28,6 +30,8 @@ Code, with no account. You can run that one yourself; it uses a throwaway home f
 ```bash
 node ci/real-claude.ts sessions
 node ci/real-codex.ts sessions     # the same for Codex, when it is installed
+node --test ci/link.ts             # pairs two machines on this one over the real road, which goes to the outside
+node ci/networks.ts                # the same in containers behind routers, with a relay of its own; needs Docker
 ```
 
 ## What to keep in mind

@@ -3,6 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { fields, isText, text, tryJson } from '../util/unknown.ts';
+
 const MAX_BYTES = 1024 * 1024; // then a new file is begun; the one before is kept
 const STRANGERS_EVERY_MS = 60000;
 
@@ -18,6 +20,37 @@ export interface Entry {
 export interface Log {
   call: (entry: Entry) => void;
   stranger: (key: string) => void;
+}
+
+/** What a machine did last. */
+export interface LastCall {
+  at: string;
+  op: string;
+  about: string | null;
+  outcome: string;
+}
+
+export const CODE_TWICE = 'the code came twice';
+
+/** From the log: the last call of each machine by its key, and when two machines last came with one code. */
+export function lastCalls(
+  folder: string,
+  keys: readonly string[],
+): { byKey: Map<string, LastCall>; codeTwiceAt: string | null } {
+  const byKey = new Map<string, LastCall>();
+  let codeTwiceAt: string | null = null;
+  for (const name of ['calls.log.1', 'calls.log']) {
+    const file = path.join(folder, name);
+    if (!fs.existsSync(file)) continue;
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+      const { at, key, op, about, outcome } = fields(tryJson(line));
+      if (!isText(at) || !isText(key) || !isText(op) || !isText(outcome)) continue;
+      if (outcome === CODE_TWICE) codeTwiceAt = at;
+      const whole = keys.find((k) => k.startsWith(key));
+      if (whole !== undefined) byKey.set(whole, { at, op, about: text(about), outcome });
+    }
+  }
+  return { byKey, codeTwiceAt };
 }
 
 const short = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}...` : s);

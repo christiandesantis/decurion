@@ -21,7 +21,8 @@
       }
     ],
     "config": null,
-    "state": "/home/sam/state"
+    "state": "/home/sam/state",
+    "link": null
   },
   "list": {
     "home": "/home/sam",
@@ -102,7 +103,7 @@
             "model": null,
             "running": true,
             "startedAt": "2026-11-30T10:00:00.000Z",
-            "updatedAt": "2026-12-30T08:26:46.718Z"
+            "updatedAt": "2026-12-30T09:17:23.042Z"
           }
         ],
         "formerKey": null
@@ -605,7 +606,7 @@
         "model": null,
         "running": true,
         "startedAt": "2026-11-30T10:00:00.000Z",
-        "updatedAt": "2026-12-30T08:26:46.718Z"
+        "updatedAt": "2026-12-30T09:17:23.042Z"
       }
     ],
     "transcript": "/home/sam/.claude/projects/-code-shop/00000001-1111-4222-8333-444444444444.jsonl"

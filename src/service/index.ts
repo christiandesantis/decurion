@@ -10,9 +10,9 @@ import path from 'node:path';
 import { Failure } from '../util/errors.ts';
 import type { Host } from '../host/context.ts';
 import { readSnapshot } from '../host/state.ts';
-import { launchd } from './launchd.ts';
-import type { Manager } from './shared.ts';
-import { BOOT, formerName, systemd, unitDir } from './systemd.ts';
+import { launchd, launchdLink } from './launchd.ts';
+import type { LinkManager, Manager } from './shared.ts';
+import { BOOT, formerName, systemd, systemdLink, unitDir } from './systemd.ts';
 
 // On another system nothing can be installed, so there is nothing to find either.
 const none: Manager = { ...systemd, enabled: () => false, linger: () => null };
@@ -120,6 +120,52 @@ export function status(h: Host): Status {
   const snapshot = readSnapshot(h);
   const savedAt = snapshot?.savedAt ? new Date(snapshot.savedAt).toISOString() : null;
   return { action: 'status', dir, units, linger: manager.linger(h), lastSnapshot: savedAt };
+}
+
+/** The service of the link as it was set up. */
+export interface LinkSetUp {
+  file: string;
+  atLogin: boolean;
+  linger: boolean | null;
+  log: string; // the command that shows what it said
+}
+
+function linkManagerOf(h: Host): LinkManager | null {
+  if (h.platform === 'linux') return systemdLink;
+  return h.platform === 'darwin' ? launchdLink : null;
+}
+
+/** Have the server of the link run from now on; null where the system has nothing for that. Again, it starts anew. */
+export function installLink(
+  h: Host,
+  { node = process.execPath, script }: { node?: string; script: string },
+): LinkSetUp | null {
+  const link = linkManagerOf(h);
+  if (!link) return null;
+  const manager = managerOf(h);
+  const dir = manager.dir(h);
+  const runs = { node: manager.node(h, node), script, env: h.env, log: path.join(h.stateDir, 'link.log') };
+  manager.ready(h);
+  for (const d of [dir, h.stateDir]) fs.mkdirSync(d, { recursive: true });
+  const file = path.join(dir, link.name);
+  fs.writeFileSync(file, link.file(runs));
+  link.on(h, dir);
+  return { file, atLogin: link.atLogin, linger: manager.linger(h), log: link.log(runs) };
+}
+
+/** End it and take it away. Gives the files that went. */
+export function uninstallLink(h: Host): string[] {
+  const link = linkManagerOf(h);
+  if (!link) return [];
+  const manager = managerOf(h);
+  const dir = manager.dir(h);
+  const present = presentIn(dir, [link.name]);
+  if (!present.length) return present;
+  manager.ready(h);
+  link.off(h);
+  for (const n of present) fs.unlinkSync(path.join(dir, n));
+  manager.removed(h);
+  return present;
 }
 
 /**

@@ -4,8 +4,7 @@ import { visible } from '../util/text.ts';
 
 type Write = (s: string) => unknown;
 
-const toStdout: Write = (s) => process.stdout.write(s);
-let write = toStdout;
+let write: Write = (s) => process.stdout.write(s);
 
 export function out(s: string): void {
   write(s);
@@ -23,7 +22,7 @@ export function pause(ms: number): Promise<true> {
   });
 }
 
-/** Send what the commands print somewhere else (tests); null puts it back. */
-export function setOutput(fn: Write | null): void {
-  write = fn ?? toStdout;
+/** Send what the commands print somewhere else (tests). */
+export function setOutput(fn: Write): void {
+  write = fn;
 }

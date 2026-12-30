@@ -254,7 +254,8 @@ test('without a peer and without an invitation there is no answer, and a paired 
   assert.ok(gate.isAnybody());
   assert.ok((await come(own, code)).answer.ok);
   const client = createClient(own);
-  assert.deepStrictEqual(await client.leave(machine(own)), { ok: true, result: { left: true } });
+  assert.deepStrictEqual(await client.may(machine(own)), { ok: true, result: { rights: ['list'] } });
+  assert.deepStrictEqual(await client.leave(machine(own)), { ok: true, result: { rights: [] } });
   assert.deepStrictEqual(readPeers(folder), []);
   clock.ahead = 5 * MINUTE + 1;
   assert.strictEqual(gate.isAnybody(), false);

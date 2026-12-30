@@ -2,12 +2,17 @@
 
 import { Failure, usage } from '../util/errors.ts';
 import { context } from '../host/context.ts';
+import { linkFolders } from '../host/config.ts';
+import { changeMachines, readMachines } from '../link/machines.ts';
 import { thisHost } from '../reach/index.ts';
+import { linkWay } from '../reach/link.ts';
 import { newSession, open, trust } from './commands/open.ts';
 import { ls, agentView, check, watchSessions } from './commands/overview.ts';
 import { peek, read, search, summary, wait } from './commands/read.ts';
 import { answer, interrupt, mark, prompt, send, stop, take, wake } from './commands/steer.ts';
 import { boot, service, snapshot, showVersion } from './commands/upkeep.ts';
+import { link, unpair } from './commands/link.ts';
+import { pair } from './commands/pair.ts';
 import { parse, type CommandLine } from './args.ts';
 import type { Deps } from './deps.ts';
 import { HELP } from './help.ts';
@@ -39,6 +44,9 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ['take', take],
   ['park', (parsed, deps) => mark(parsed, deps, 'parked')],
   ['done', (parsed, deps) => mark(parsed, deps, 'done')],
+  ['link', link],
+  ['pair', pair],
+  ['unpair', unpair],
   ['service', service],
   ['snapshot', snapshot],
   ['boot', boot],
@@ -72,7 +80,8 @@ async function dispatch(argv: readonly string[], deps: Partial<Omit<Deps, 'hosts
   }
   if (argv[0] === 'version' || flags.includes('--version') || flags.includes('-v'))
     return showVersion({ opts: flags.includes('--json') ? { json: true } : {} });
-  const { config, platform } = context(deps.hostDeps);
+  const { config, platform, stateDir } = context(deps.hostDeps);
+  const folders = linkFolders(stateDir);
   const { hosts } = config;
   const parsed = parse(argv, { hostFlags: hosts.flatMap((h) => h.flag ?? []) });
   const d: Deps = {
@@ -82,6 +91,15 @@ async function dispatch(argv: readonly string[], deps: Partial<Omit<Deps, 'hosts
     platform,
     hosts,
     here: deps.here ?? thisHost(hosts),
+    links: deps.links ?? readMachines(folders.machines),
+    link:
+      deps.link ??
+      linkWay(folders.gate, (to, rights) => {
+        changeMachines(folders.machines, (all) =>
+          all.map((m) => (m.key === to.key ? { ...m, rights: [...rights] } : m)),
+        );
+      }),
+    overSsh: parsed.opts.ssh,
   };
   if (parsed.cmd === null) return agentView(parsed, d);
   const command = COMMANDS.get(parsed.cmd);

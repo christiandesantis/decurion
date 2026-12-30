@@ -6,7 +6,7 @@ import { Failure } from '../util/errors.ts';
 import { APP, FORMER } from '../host/config.ts';
 import type { Host } from '../host/context.ts';
 import type { Ran } from '../util/programs.ts';
-import { keptEnv, type Manager, type Runs } from './shared.ts';
+import { keptEnv, type LinkManager, type Manager, type Runs } from './shared.ts';
 
 export const BOOT = `${APP}-boot.service`;
 const SNAPSHOT = `${APP}-snapshot.service`;
@@ -99,4 +99,24 @@ export const systemd: Manager = {
   shown: [BOOT, TIMER],
   enabled: (h, name) => systemctl(h, 'is-enabled', name).stdout.trim() === 'enabled',
   linger: lingering,
+};
+
+const LINK = `${APP}-link.service`;
+
+export const systemdLink: LinkManager = {
+  name: LINK,
+  atLogin: false,
+  log: () => `journalctl --user -u ${LINK} -n 20`,
+  file: ({ node, script, env }) => {
+    const kept = keptEnv(env).map(([name, value]) => `Environment=${quoted(`${name}=${value}`)}\n`);
+    return `[Unit]\nDescription=Lets paired machines reach this one (agents link)\n\n[Service]\n${kept.join('')}ExecStart=${argument(node)} ${argument(script)} link run\nRestart=always\nRestartSec=5\nUMask=0077\n\n[Install]\nWantedBy=default.target\n`;
+  },
+  on(h) {
+    must(h, 'daemon-reload');
+    must(h, 'enable', LINK);
+    must(h, 'restart', LINK);
+  },
+  off(h) {
+    must(h, 'disable', '--now', LINK);
+  },
 };

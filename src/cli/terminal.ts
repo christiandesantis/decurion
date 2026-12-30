@@ -27,13 +27,22 @@ export function terminalArgv(
 }
 
 /** Read one line from the terminal. */
-export function defaultAsk(question: string): Promise<string> {
-  return new Promise((resolve) => {
+export function defaultAsk(question: string, signal?: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    rl.question(question, (answer) => {
+    const stop = () => {
       rl.close();
-      resolve(answer);
+    };
+    rl.once('close', () => {
+      signal?.removeEventListener('abort', stop);
+      reject(new Failure('refused: there was no answer', 'refused')); // after an answer this does nothing
     });
+    signal?.addEventListener('abort', stop);
+    rl.question(question, (answer) => {
+      resolve(answer);
+      rl.close();
+    });
+    if (signal?.aborted) stop();
   });
 }
 

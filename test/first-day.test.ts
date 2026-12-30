@@ -198,6 +198,8 @@ test('check says of every host whether the harness is there, new enough and sign
     'config',
     'state',
     'harnesses',
+    'link',
+    'way',
   ]);
   assert.deepStrictEqual(j.hosts[0].harness, {
     name: 'Claude Code',

@@ -1,6 +1,7 @@
 /**
  * `agents watch`: one JSON line for every change to a session, so a program can follow all of
- * them over one pipe. Each host is listed on its own clock and compared with the time before.
+ * them over one pipe. Each host is listed on its own clock, or tells of its changes over the link, and
+ * is compared with the time before.
  */
 
 import { rowId } from '../host/list.ts';
@@ -46,6 +47,7 @@ export async function watch({
   here,
   names,
   list,
+  follow,
   print,
   wait,
   seconds,
@@ -54,6 +56,7 @@ export async function watch({
   here: string;
   names: readonly string[];
   list: (name: string) => Promise<HostReply<'list'>>;
+  follow?: ((name: string) => AsyncIterable<HostReply<'list'>> | null) | undefined; // for a host that tells by itself
   print: (line: string) => void;
   wait: (ms: number) => Promise<boolean>;
   seconds?: number | undefined;
@@ -63,14 +66,18 @@ export async function watch({
     const line: WatchLine = { schema: SCHEMA, at: new Date(now()).toISOString(), ...e };
     print(`${JSON.stringify(line)}\n`);
   };
+  /** A host that is asked again and again. */
+  async function* asked(name: string): AsyncGenerator<HostReply<'list'>, void> {
+    const every = 1000 * (seconds ?? (name === here ? LOCAL_SECONDS : REMOTE_SECONDS));
+    do yield await list(name);
+    while (await wait(every));
+  }
   let pending = names.length;
-  const follow = async (name: string) => {
+  const compare = async (name: string) => {
     const known = new Map<string, Session>();
     let trouble: string | null = null;
     let first = true;
-    const every = 1000 * (seconds ?? (name === here ? LOCAL_SECONDS : REMOTE_SECONDS));
-    do {
-      const r = await list(name);
+    for await (const r of follow?.(name) ?? asked(name)) {
       const failing = r.ok ? r.result.errors : [];
       const error = r.ok ? failing.map((e) => `${e.account} account: ${e.error}`).join('; ') || null : r.error;
       if (error !== trouble) emit({ event: 'host', host: name, reachable: r.ok || r.code !== 'unreachable', error });
@@ -81,7 +88,7 @@ export async function watch({
       }
       if (first && --pending === 0) emit({ event: 'ready' });
       first = false;
-    } while (await wait(every));
+    }
   };
-  await Promise.all(names.map(follow));
+  await Promise.all(names.map(compare));
 }

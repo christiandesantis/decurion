@@ -24,6 +24,7 @@ test('no config file means the defaults: one account, this machine, nothing swit
     accounts: [],
     hosts: [],
     autoDoneAfterDays: null,
+    relay: null,
   });
 });
 
@@ -43,6 +44,7 @@ test('a full config is read, with ~ as the home folder', async () => {
         { name: 'tablet', reports: '~/reports/tablet.json' },
       ],
       autoDoneAfterDays: 30,
+      link: { relay: 'https://relay.example' },
     }),
     {
       remoteControl: true,
@@ -73,6 +75,7 @@ test('a full config is read, with ~ as the home folder', async () => {
         },
       ],
       autoDoneAfterDays: 30,
+      relay: 'https://relay.example',
     },
   );
 });
@@ -260,4 +263,28 @@ test('an account of Codex is named in the config, and its folder is the usual on
   ]);
   assert.throws(() => accounts([{ name: 'x', harness: 'other' }]), /harness must be one of claude, codex/);
   assert.throws(() => accounts([{ name: 'x' }]), /configDir/);
+});
+
+test("a relay is reached over https, or in plain only by an address of one's own network", () => {
+  const relay = (address: unknown) => check({ link: { relay: address } }).relay;
+  for (const good of [
+    'https://relay.example',
+    'https://relay.example:8443',
+    'http://192.168.1.4:3340',
+    'http://[::1]:3340',
+  ])
+    assert.strictEqual(relay(good), good);
+  for (const bad of [
+    'http://relay.example',
+    'http://localhost:3340',
+    'http://8.8.8.8',
+    'https://ada:pw@relay.example',
+    'https://relay.example/?token=x',
+    'relay.example',
+    'file:///etc/passwd',
+    '',
+    7,
+  ])
+    assert.throws(() => relay(bad), /"link\.relay"/, String(bad));
+  assert.throws(() => check({ link: { relais: 'x' } }), /unknown key "relais"/);
 });

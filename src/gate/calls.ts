@@ -29,6 +29,9 @@ const NEEDS: ReadonlyMap<string, (ask: Fields) => Right> = new Map([
 /** What the gate does itself, for anybody who is paired: be taken off its list. */
 export const LEAVE = 'leave';
 
+/** And be told what it may ask for. */
+export const MAY = 'may';
+
 /** What the gate does itself for a machine that is not on its list yet: see pairing.ts. */
 export const PAIR = 'pair';
 

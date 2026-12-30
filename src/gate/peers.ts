@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { readJson, writeJsonAtomic } from '../util/files.ts';
+import { readJson, withLock, writeJsonAtomic } from '../util/files.ts';
 import { count, fields, isFields, items, oneOf, text } from '../util/unknown.ts';
 import { RIGHTS, type Right } from './calls.ts';
 import { isKey } from './keys.ts';
@@ -51,10 +51,15 @@ export function lastSeen(folder: string, key: string): number {
   return count(fields(readJson(seenFile(folder)))[key]) ?? 0;
 }
 
+/** Whether a machine has not called for so long that it is let in no more. */
+export function isUnused(folder: string, peer: Peer, now: number): boolean {
+  return now - Math.max(peer.added, lastSeen(folder, peer.key)) >= UNUSED_MS;
+}
+
 /** The peer with that key; null when there is none, or when it has not called for too long. */
 export function peerWith(folder: string, key: string, now: number): Peer | null {
   const peer = readPeers(folder).find((p) => p.key === key);
-  return peer && now - Math.max(peer.added, lastSeen(folder, key)) < UNUSED_MS ? peer : null;
+  return peer && !isUnused(folder, peer, now) ? peer : null;
 }
 
 export function noteSeen(folder: string, key: string, now: number): void {
@@ -68,19 +73,25 @@ function writePeers(folder: string, peers: readonly Peer[]): void {
   // Whoever was on a list that cannot be read would be gone after this.
   if (fs.existsSync(peersFile(folder)) && !isFields(readJson(peersFile(folder))))
     throw new Error(`${peersFile(folder)} cannot be read; put it right or delete it first`);
-  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
   writeJsonAtomic(peersFile(folder), { peers });
 }
 
 /** Let a machine in, or change what it may do. */
 export function savePeer(folder: string, peer: Peer): void {
-  writePeers(folder, [...readPeers(folder).filter((p) => p.key !== peer.key), peer]);
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  withLock(peersFile(folder), () => {
+    writePeers(folder, [...readPeers(folder).filter((p) => p.key !== peer.key), peer]);
+  });
 }
 
 /** Take a machine off the list, which also ends what it has open; false when it was not on it. */
 export function removePeer(folder: string, key: string): boolean {
-  const peers = readPeers(folder);
-  const left = peers.filter((p) => p.key !== key);
-  if (left.length < peers.length) writePeers(folder, left);
-  return left.length < peers.length;
+  if (!readPeers(folder).some((p) => p.key === key)) return false;
+  withLock(peersFile(folder), () => {
+    writePeers(
+      folder,
+      readPeers(folder).filter((p) => p.key !== key),
+    );
+  });
+  return true;
 }

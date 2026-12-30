@@ -15,6 +15,7 @@ export const isKey = textLike(/^[A-Za-z0-9_-]{43}$/);
 export interface OwnKey {
   readonly id: string; // the public half
   readonly sign: (message: Uint8Array) => string;
+  readonly secret: () => Uint8Array; // the other half, for a road that proves the same key
 }
 
 /** The two halves of a key as one that can sign; null when they do not belong together. */
@@ -23,7 +24,7 @@ function ownKey(id: string, secret: string): OwnKey | null {
     const key = crypto.createPrivateKey({ key: { kty: 'OKP', crv: 'Ed25519', x: id, d: secret }, format: 'jwk' });
     const sign = (message: Uint8Array) => crypto.sign(null, message, key).toString('base64url');
     const probe = Buffer.from('both halves belong together'); // not every version of Node looks
-    return hasSigned(id, probe, sign(probe)) ? { id, sign } : null;
+    return hasSigned(id, probe, sign(probe)) ? { id, sign, secret: () => Buffer.from(secret, 'base64url') } : null;
   } catch {
     return null;
   }

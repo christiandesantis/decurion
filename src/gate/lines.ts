@@ -34,13 +34,15 @@ export async function* linesOf(stream: Readable, max: number): AsyncGenerator<st
 /** The first line, or null when none arrives in time. What comes after it stays unread. */
 export async function firstLine(stream: Duplex, max: number, ms: number): Promise<string | null> {
   const late = setTimeout(() => stream.destroy(), ms);
+  const lines = linesOf(stream, max);
   try {
-    const { value } = await linesOf(stream, max).next();
+    const { value } = await lines.next();
     return value ?? null;
   } catch {
     return null;
   } finally {
     clearTimeout(late);
+    await lines.return(); // lets go of the stream, for whoever reads on
   }
 }
 

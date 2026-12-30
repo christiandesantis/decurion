@@ -1,13 +1,21 @@
 /** Whether this host is ready: each harness installed and new enough, and each account signed in. */
 
 import fs from 'node:fs';
+import path from 'node:path';
 
 import { harnessOf } from '../harness/index.ts';
-import { configPath } from './config.ts';
+import { configPath, linkFolders } from './config.ts';
+import { readJson } from '../util/files.ts';
+import { fields, text } from '../util/unknown.ts';
 import type { Host } from './context.ts';
 import { roots } from './folders.ts';
 import { harnessesHere, problemsHere } from './list.ts';
 import type { Answers } from './protocol.ts';
+
+/** The public half of this machine's key for the link, by which it is known as the same one over ssh; null without one. */
+function linkKey(h: Host): string | null {
+  return text(fields(readJson(path.join(linkFolders(h.stateDir).gate, 'key.json'))).id);
+}
 
 /** `signedIn` is null when the harness did not say, `config` when there is no config file. */
 export async function check(h: Host): Promise<Answers['check']> {
@@ -35,5 +43,6 @@ export async function check(h: Host): Promise<Answers['check']> {
     accounts,
     config: fs.existsSync(config) ? config : null,
     state: h.stateDir,
+    link: linkKey(h),
   };
 }

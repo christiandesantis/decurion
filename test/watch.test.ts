@@ -31,7 +31,7 @@ async function follow(rounds: Record<string, Reply<'list'>[]>, opts: { seconds?:
       current = name;
       const reply = left[name].shift();
       assert.ok(reply);
-      return { host: name, away: false, ...reply };
+      return { host: name, away: false, way: 'ssh', ...reply };
     },
     wait: async (ms) => {
       waits.push(ms);

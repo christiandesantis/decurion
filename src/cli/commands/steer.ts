@@ -3,16 +3,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { harnesses, harnessOf } from '../../harness/index.ts';
+import { harnessOf } from '../../harness/index.ts';
 import type { Mark } from '../../harness/index.ts';
 import { Failure, usage } from '../../util/errors.ts';
 import { context } from '../../host/context.ts';
 import { refOf } from '../../host/find.ts';
-import { hostFlag, pickHost } from '../../reach/index.ts';
+import { hostFlag, pickHost, wayTo } from '../../reach/index.ts';
 import { build, senderIdentity } from '../message.ts';
 import type { CommandLine } from '../args.ts';
 import type { Deps } from '../deps.ts';
 import { emit } from '../output.ts';
+import { onlyThePerson, selfId } from '../person.ts';
 import { findTarget, onTarget, type Found } from '../target.ts';
 import * as json from '../../output/json.ts';
 import * as view from '../../output/text.ts';
@@ -39,15 +40,6 @@ function kebab(name: string | null): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)
     .replace(/-+$/, '');
-}
-
-/** The conversation this command runs in, whichever harness keeps it; null outside of one. */
-function selfId(deps: Deps): string | null {
-  for (const harness of harnesses) {
-    const id = harness.selfId(deps.env ?? process.env);
-    if (id !== null) return id;
-  }
-  return null;
 }
 
 /** The session that runs this command. */
@@ -124,22 +116,13 @@ export async function take(parsed: CommandLine, deps: Deps): Promise<number> {
   return 0;
 }
 
-/**
- * What counts as the person's own word is for the person to say, so a session that runs this is refused. That
- * is a rule and no wall: any program of the same user could speak to the harness by itself.
- */
-function onlyThePerson(verb: string, deps: Deps): void {
-  if (selfId(deps) !== null)
-    throw new Failure(
-      `refused: agents ${verb} speaks as the person, so a session cannot use it. agents send gives another session a message`,
-      'refused',
-    );
-}
+// What counts as the person's own word is for the person to say.
+const AS_PERSON = 'speaks as the person, so a session cannot use it. agents send gives another session a message';
 
 /** `prompt`: say something in a session as the person, where its harness takes that from a program. */
 export async function prompt(parsed: CommandLine, deps: Deps): Promise<number> {
   if (!parsed.positional[0]) throw usage('agents prompt <name|id> <words...> (or - to read them from stdin)');
-  onlyThePerson('prompt', deps);
+  onlyThePerson('prompt', AS_PERSON, deps);
   const text = messageText(parsed, deps);
   if (!text.trim()) throw usage('there is nothing to say; give it after the session, or - to read it from stdin');
   const t = await findTarget(parsed.positional[0], parsed.opts, deps);
@@ -153,8 +136,8 @@ export async function answer(parsed: CommandLine, deps: Deps): Promise<number> {
   const [name, ...words] = parsed.positional;
   if (!name) throw usage('agents answer <name|id> [answer...]');
   const given = [...words, ...parsed.after];
-  if (given.length) onlyThePerson('answer', deps);
-  const t = await findTarget(name, parsed.opts, deps);
+  if (given.length) onlyThePerson('answer', AS_PERSON, deps);
+  const t = await findTarget(name, parsed.opts, { ...deps, whole: true });
   const { ask } = t.session;
   const seen = { host: t.host, hostFlag: hostFlag(t.host, deps), session: t.session };
   if (!given.length) {
@@ -215,10 +198,16 @@ export async function send(parsed: CommandLine, deps: Deps): Promise<number> {
   const target = { host: t.host, account: t.root.account, harness: s.harness };
   const { message, native } = build({ sender, target, body });
   const verify = opts.verify ?? false;
+  const overLink = wayTo(t.host, { op: 'send', query: '', message }, deps) === 'link';
   const res = await onTarget(t, (which) => ({ op: 'send', ...which, message, verify }), deps);
   const way = native && sender.kind === 'session' ? harnessOf(sender).ownWay?.(s.name || s.sessionId || '') : undefined;
-  const notes = [...(way ? [`${way}: same account and host`] : []), ...res.notes];
-  const { from, note: replyHint } = message;
+  const notes = [
+    ...(way ? [`${way}: same account and host`] : []),
+    ...(overLink ? ['it went over the link: it says which machine it is from, and not how to answer'] : []),
+    ...res.notes,
+  ];
+  const from = overLink ? { ...message.from, address: null, mode: null } : message.from;
+  const replyHint = overLink ? null : message.note;
   const r = { ...res, fromName: from.name, from: from.address, fromMode: from.mode, replyHint, notes };
   emit(opts, view.sendView(r), json.sendJson(r));
   return 0;

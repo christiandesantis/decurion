@@ -1,0 +1,28 @@
+{
+  "name": "decurion-link",
+  "version": "0.4.0",
+  "description": "The road by key for Decurion: two machines reach each other without ssh, an account or an open port, over iroh.",
+  "license": "MIT",
+  "author": "Christian De Santis",
+  "homepage": "https://github.com/christiandesantis/decurion#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/christiandesantis/decurion.git",
+    "directory": "link"
+  },
+  "bugs": "https://github.com/christiandesantis/decurion/issues",
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@number0/iroh": "2.0.0"
+  }
+}

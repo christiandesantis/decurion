@@ -2,7 +2,7 @@
 
 import { fileURLToPath } from 'node:url';
 
-type Part = 'agents.js' | 'on-account.js' | 'remote.cjs' | '../package.json';
+type Part = 'agents.js' | 'on-account.js' | 'remote.cjs' | 'worker.js' | '../package.json';
 
 /** Whether this runs from a file of the package. On another machine it came over ssh and there is none. */
 export function isInstalled(): boolean {

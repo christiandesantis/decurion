@@ -1,11 +1,12 @@
 /**
  * Builds the package into dist: agents.js, which is the whole command, the two scripts that it has
  * others run (remote.cjs is what is sent to another machine, see src/reach/bundle.ts), index.js with
- * the types of the JSON, and gate.js and worker.js, the two halves of the link.
+ * the types of the JSON, and gate.js and worker.js, the two halves of the link. The road between machines is
+ * the package in link/, built here too.
  */
 
 import { execFileSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
@@ -58,6 +59,16 @@ const remote = await build({
   define: { 'import.meta.url': '""' }, // there it has no file, which is how it can tell
   metafile: true,
 });
+
+// The second package, when what it needs is installed (npm ci --prefix link). Only types come from here.
+if (existsSync(path.join(root, 'link', 'node_modules')))
+  await build({
+    ...common,
+    entryPoints: ['link/src/index.ts'],
+    outfile: 'link/dist/index.js',
+    format: 'esm',
+    packages: 'external',
+  });
 
 /** These two stand alone on purpose: one goes to another machine, one guards this one. */
 function madeOf(metafile: Metafile, folders: RegExp): void {

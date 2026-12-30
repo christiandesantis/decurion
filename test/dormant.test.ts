@@ -671,6 +671,7 @@ test('ls: a host that answers with an error is reachable but says so', async (t)
       errors: [],
       away: false,
       reportedAt: null,
+      way: 'ssh',
     },
   );
 });
