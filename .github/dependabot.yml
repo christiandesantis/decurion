@@ -1,0 +1,17 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      tools: { patterns: ['*'], update-types: [minor, patch] }
+    ignore:
+      # Their types are for the oldest Node supported, so that nothing newer is used by mistake.
+      - { dependency-name: '@types/node', update-types: ['version-update:semver-major'] }
+      # typescript-eslint reads the types with the compiler's API, which 7 does not have in that form.
+      - { dependency-name: typescript, update-types: ['version-update:semver-major'] }
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/setup]
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ['*'] }

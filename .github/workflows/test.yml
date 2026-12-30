@@ -8,7 +8,31 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CLAUDE_VERSION: 2.1.358
+  OLDEST_NODE: 22.0.0 # "engines" in package.json
+
 jobs:
+  code:
+    name: Format, lint, types, coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: npm run format:check
+      - run: npm run types
+      - run: npm run lint
+      - name: Coverage, to look at
+        run: |
+          npm run --silent coverage -- --test-reporter=spec | tee coverage.txt
+          { echo '```'; sed -n '/start of coverage report/,$p' coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
   test:
     name: Node ${{ matrix.node }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -17,28 +41,74 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        node: [20, 22, 24]
+        node: [22, 24, 26]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
-      - name: The packed command installs and runs
-        if: runner.os != 'Windows'
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/prefix" "$(npm pack --silent)"
-          "$RUNNER_TEMP/prefix/bin/agents" version --json
-      - name: The packed command installs and runs
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          npm install --global --prefix "$env:RUNNER_TEMP\prefix" "$(npm pack --silent)"
-          & "$env:RUNNER_TEMP\prefix\agents.cmd" version --json
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-  install-script:
-    name: install.ps1 in ${{ matrix.shell }}
+  package:
+    name: The package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - name: It holds what it should, and two builds give the same file
+        run: |
+          npm run package -- "$RUNNER_TEMP/one"
+          npm run package -- "$RUNNER_TEMP/two"
+          cmp "$RUNNER_TEMP/one/decurion.tgz" "$RUNNER_TEMP/two/decurion.tgz"
+      - name: Another program can use its types, without anything else
+        run: |
+          mkdir "$RUNNER_TEMP/user" && cp ci/user.ts "$RUNNER_TEMP/user" && cd "$RUNNER_TEMP/user"
+          echo '{ "type": "module", "private": true }' > package.json
+          npm install --no-audit --no-fund "$RUNNER_TEMP/one/decurion.tgz"
+          "$GITHUB_WORKSPACE/node_modules/.bin/tsc" --noEmit --strict --target es2023 --module nodenext user.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: package
+          path: ${{ runner.temp }}/one
+
+  installed:
+    name: Installed on ${{ matrix.os }}, with the oldest Node
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: package, path: package }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: ${{ env.OLDEST_NODE }}
+          package-manager-cache: false
+      - run: |
+          test "$(node --version)" = "v$OLDEST_NODE"
+          npm install --global ./package/decurion.tgz
+          agents version --json
+          echo "TEST_NODE=$(node -p process.execPath)" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup
+      - name: The program itself, and what is sent to another machine, run on that Node
+        run: |
+          npm run build
+          node --test "test/program-*.test.ts" test/bundle.test.ts test/config.test.ts test/json.test.ts
+
+  install-ps1:
+    name: install.ps1 in ${{ matrix.shell }}, over 0.2.0
+    needs: package
     runs-on: windows-latest
     timeout-minutes: 10
     strategy:
@@ -48,43 +118,65 @@ jobs:
     defaults:
       run:
         shell: ${{ matrix.shell }} -NoProfile -Command ". '{0}'"
-    env:
-      AGENTS_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-      AGENTS_REF: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: package, path: package }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
+          package-manager-cache: false
       - name: The version before, under its former name
-        run: npm.cmd install --global https://github.com/christiandesantis/session-herd/archive/v0.2.0.tar.gz
-      - run: Get-Content -Raw install.ps1 | Invoke-Expression
-      - run: |
-          agents version --json
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        run: npm.cmd install --global https://github.com/christiandesantis/decurion/archive/v0.2.0.tar.gz
+      - name: A damaged download changes nothing, a whole one is installed
+        run: |
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '8123', '--bind', '127.0.0.1' -PassThru -WindowStyle Hidden
+          try {
+            New-Item -ItemType Directory package\damaged | Out-Null
+            Copy-Item package\decurion.tgz package\damaged
+            '0000  decurion.tgz' | Set-Content package\damaged\decurion.tgz.sha256
+            for ($n = 0; $n -lt 40; $n++) { try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8123/package/decurion.tgz.sha256 | Out-Null; break } catch { Start-Sleep -Milliseconds 250 } }
+            $env:AGENTS_FROM = 'http://127.0.0.1:8123/package/damaged'
+            $refused = $false
+            try { Get-Content -Raw install.ps1 | Invoke-Expression } catch { $refused = "$_" -match 'damaged' }
+            if (-not $refused) { throw 'a damaged download was installed' }
+            if ((agents version) -ne '0.2.0') { throw 'the version before is gone' }
+            $env:AGENTS_FROM = 'http://127.0.0.1:8123/package'
+            Get-Content -Raw install.ps1 | Invoke-Expression
+            $wanted = (Get-Content -Raw package.json | ConvertFrom-Json).version
+            if ((agents version) -ne $wanted) { throw "it is not $wanted" }
+          } finally { $server | Stop-Process }
 
   install-sh:
-    name: install.sh over 0.2.0
+    name: install.sh over 0.2.0 on ${{ matrix.os }}
+    needs: package
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-    env:
-      AGENTS_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-      AGENTS_REF: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: package, path: package }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
+          package-manager-cache: false
       - name: The version before, under its former name
         run: |
-          npm install --global https://github.com/christiandesantis/session-herd/archive/v0.2.0.tar.gz
+          npm install --global https://github.com/christiandesantis/decurion/archive/v0.2.0.tar.gz
           test "$(agents version)" = 0.2.0
-      - run: sh install.sh
+      - name: A damaged download changes nothing
+        run: |
+          mkdir damaged && cp package/decurion.tgz damaged && echo '0000  decurion.tgz' > damaged/decurion.tgz.sha256
+          ! AGENTS_FROM="file://$PWD/damaged" sh install.sh
+          test "$(agents version)" = 0.2.0
       - run: |
+          AGENTS_FROM="file://$PWD/package" sh install.sh
           test "$(agents version)" = "$(node -p 'require("./package.json").version')"
           test ! -e "$(npm root --global)/session-herd"
 
@@ -100,13 +192,11 @@ jobs:
         part: [sessions, messages, origins, boot, terminal]
         include:
           - { os: macos-latest, part: launchd }
-    env:
-      CLAUDE_VERSION: 2.1.358
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: npm run build
       - run: npm install --global "@anthropic-ai/claude-code@$CLAUDE_VERSION"
       - if: matrix.part == 'terminal'
         run: |
@@ -114,7 +204,7 @@ jobs:
           # The package leaves out that this one is a program.
           chmod +x "$RUNNER_TEMP"/pty/node_modules/node-pty/prebuilds/darwin-*/spawn-helper
           echo "PTY_DIR=$RUNNER_TEMP/pty" >> "$GITHUB_ENV"
-      - run: node ci/real-claude.js ${{ matrix.part }}
+      - run: node ci/real-claude.ts ${{ matrix.part }}
 
   claude-on-windows:
     name: Claude Code from ${{ matrix.from }} on Windows, ${{ matrix.part }}
@@ -125,16 +215,14 @@ jobs:
       matrix:
         from: [npm, its installer]
         part: [signed-out, sessions, messages, origins, accounts, boot, terminal]
-    env:
-      CLAUDE_VERSION: 2.1.358
     defaults:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: npm run build
       - if: matrix.from == 'npm'
         run: npm install --global "@anthropic-ai/claude-code@$env:CLAUDE_VERSION"
       - if: matrix.from == 'its installer'
@@ -145,4 +233,19 @@ jobs:
         run: |
           npm install --prefix "$env:RUNNER_TEMP\pty" node-pty@1.1.0
           "PTY_DIR=$env:RUNNER_TEMP\pty" >> $env:GITHUB_ENV
-      - run: node ci/real-claude.js ${{ matrix.part }}
+      - run: node ci/real-claude.ts ${{ matrix.part }}
+
+  # The one check for branch protection to ask for: a new job above only has to be named here.
+  all:
+    name: All is well
+    if: always()
+    needs: [code, test, package, installed, install-ps1, install-sh, claude-elsewhere, claude-on-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      RESULTS: ${{ join(needs.*.result, ' ') }}
+    steps:
+      - run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do test "$result" = success; done
