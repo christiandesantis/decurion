@@ -2,9 +2,11 @@
 
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert';
+import cp from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { invitationText, newCode } from '../src/gate/invitation.ts';
 import { loadKey } from '../src/gate/keys.ts';
 import { readPeers, savePeer } from '../src/gate/peers.ts';
@@ -12,7 +14,7 @@ import { talking } from '../src/link/client.ts';
 import { changeMachines, readMachines } from '../src/link/machines.ts';
 import { openTalk } from '../src/link/talk.ts';
 import { linkWay } from '../src/reach/link.ts';
-import { row, socketPath, WINDOWS, write, writeKey, type Arrived } from './helpers.ts';
+import { row, socketPath, tmpHome, WINDOWS, write, writeKey, type Arrived } from './helpers.ts';
 import { machine, network, type MachineOptions } from './network.ts';
 
 const PAYMENTS = {
@@ -521,3 +523,15 @@ test(
     assert.deepStrictEqual([missing.error?.message, missing.asked], ['npm install -g x', []]);
   },
 );
+
+test('a lock that was left behind before the clock was put back holds nothing up', async (t) => {
+  const file = path.join(tmpHome(t), 'machines.json');
+  write(`${file}.lock`, '');
+  const later = new Date(Date.now() + 86400000);
+  fs.utimesSync(`${file}.lock`, later, later);
+  const files = pathToFileURL(path.join(import.meta.dirname, '../src/util/files.ts')).href;
+  const code = `import { withLock } from ${JSON.stringify(files)}; withLock(${JSON.stringify(file)}, () => console.log('done'));`;
+  const r = cp.spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 20000 });
+  assert.strictEqual(r.stdout, 'done\n', r.stderr);
+  assert.ok(!fs.existsSync(`${file}.lock`));
+});
