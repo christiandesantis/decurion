@@ -3,6 +3,7 @@
  * done with it.
  */
 
+import { isDir } from '../../util/files.ts';
 import { isoOrNull } from '../../util/text.ts';
 import { abilities, elsewhere } from '../can.ts';
 import type { Machine, Memory } from '../contract.ts';
@@ -10,7 +11,7 @@ import type { Found, Lifecycle, Listed, More, Registered, Root } from '../types.
 import { inboxProblem, selfSocket } from './inbox.ts';
 import { safeLifecycle } from './lifecycle.ts';
 import { jobFields, jobState, listed, registry, wontOpen as whyNot } from './sessions.ts';
-import { classify, reasonOf, sleepFields } from './supervisor.ts';
+import { classify, reasonOf, sleepFields, starting } from './supervisor.ts';
 import { lastMessage, subagents, transcriptFacts, transcriptFile, transcripts } from './transcripts.ts';
 
 const HARNESS = 'claude' as const;
@@ -33,12 +34,14 @@ export function listRoot(h: Machine, root: Root, memory: Memory, extra: More = {
   const events = () => (lifecycle ??= safeLifecycle(h, root)).sessions;
   const rows: Found[] = [];
   for (const e of entries) {
-    const live = h.isLive(e.pid);
+    const alive = h.isLive(e.pid);
     if (e.kind !== 'background') {
-      if (e.pid === null || live) rows.push(interactiveRow(h, root, e, byPid.get(e.pid ?? 0) ?? null, extra));
+      if (e.pid === null || alive) rows.push(interactiveRow(h, root, e, byPid.get(e.pid ?? 0) ?? null, extra));
       continue;
     }
     const st = jobState(root, e.id);
+    // A shell command never has a process that is listed, so nothing would end its start.
+    const live = alive || (!st?.shell && starting(e.id ? events()[e.id] : null, st?.state ?? e.state, h.now()));
     // While it sleeps the list names the conversation it began with, even when it would go on with another.
     const sessionId = live ? e.sessionId : (st?.resumes ?? e.sessionId);
     const reg = (live && byPid.get(e.pid ?? 0)) || null;
@@ -61,7 +64,7 @@ export function listRoot(h: Machine, root: Root, memory: Memory, extra: More = {
       kind: 'background',
       origin: 'background',
       running: live,
-      pid: live ? e.pid : null,
+      pid: alive ? e.pid : null,
       status: live ? e.status : null,
       waitingFor,
       needs: asks ? (st?.needs ?? st?.detail ?? waitingFor) : (sleeps?.needs ?? null),
@@ -80,6 +83,7 @@ export function listRoot(h: Machine, root: Root, memory: Memory, extra: More = {
         message: live && takesMessages(h, root, reg),
         attach: !wontOpen,
         stop: live,
+        done: true,
         wake: !live && !wontOpen,
       }),
       ...whenAsked(extra, { sessionId, running: live }, transcript, reg),
@@ -185,7 +189,7 @@ export function newRow(root: Root, id: string, dir: string): Found {
     since: null,
     found: false,
     elsewhere: [],
-    can: abilities({ attach: true, stop: true }),
+    can: abilities({ attach: true, stop: true, done: true }),
   };
 }
 
@@ -211,7 +215,7 @@ export function endedRow(root: Root, sessionId: string, file: string, extra: Mor
     since: endedAt,
     found: true,
     elsewhere: [],
-    can: abilities({ read: true }),
+    can: abilities({ read: true, take: cwd !== null && isDir(cwd) }),
     ...whenAsked(extra, { sessionId, running: false }, file, null),
   };
 }

@@ -328,11 +328,11 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
         desktop: 'read message',
         editor: 'read message',
         unknown: 'read message',
-        running: 'read message prompt answer attach stop',
-        asleep: 'read prompt answer attach wake',
-        silent: 'prompt answer attach wake',
-        gone: '',
-        shell: '',
+        running: 'read message prompt answer attach stop done',
+        asleep: 'read prompt answer attach done wake',
+        silent: 'prompt answer attach done wake',
+        gone: 'done',
+        shell: 'done',
       },
     );
     step(
@@ -374,6 +374,84 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
       [key, 'hello from the desktop'],
     );
     step('ls --ended: they are found again under the same key, can be read, and nothing says why they ended');
+  },
+
+  /** A session started as the app starts one, taken on once it ended, and never open twice. */
+  async take() {
+    await signIn();
+    const claude = context({ env, home, config: {} }).programs.claude;
+    const app = {
+      ...env,
+      CLAUDE_CODE_ENTRYPOINT: 'claude-desktop',
+      CLAUDE_CODE_HOST_SESSION_ID: 'local_00000000-1111-4222-8333-444444444444',
+    };
+    const hold = (words: string, resume: string[] = []) => {
+      const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...resume];
+      const p = cp.spawn(claude, args, { cwd: project, env: app, stdio: ['pipe', 'ignore', 'pipe'] });
+      const said: { stderr: string; code: number | null } = { stderr: '', code: null };
+      p.stderr.on('data', (d: Buffer) => {
+        said.stderr += d.toString();
+      });
+      const over = new Promise<void>((resolve) => {
+        p.on('exit', (code) => {
+          said.code = code;
+          resolve();
+        });
+      });
+      p.stdin.on('error', () => {}); // it can be gone before it has read this
+      p.stdin.write(
+        `${JSON.stringify({ type: 'user', message: { role: 'user', content: words }, origin: { kind: 'human' } })}\n`,
+      );
+      return { p, said, over };
+    };
+    const rows = async (...more: string[]) => (await json('ls', '--all', '--last-message', ...more)).sessions;
+    const words = async (key: string) => (await json('summary', key, '--prompts', '9')).prompts.map((p) => p.text);
+
+    const first = hold('begun in the app');
+    const held = await until('the session of the app', async () => (await rows()).find((s) => s.lastMessage));
+    const key = there(held.key, 'key');
+    assert.deepStrictEqual([held.origin, held.can.take], ['desktop', false]);
+    await refused('refused', 'take', key);
+    assert.strictEqual((await rows('--ended')).length, 1, 'a refusal leaves no copy behind');
+    step('take: refused while the app has it');
+
+    first.p.stdin.end();
+    await first.over;
+    assert.strictEqual((await rows()).length, 0);
+    const taken = await json('take', key);
+    assert.deepStrictEqual([taken.was, taken.session.key, taken.session.origin], ['desktop', key, 'background']);
+    await until('it to wait', async () => (await rows()).some((s) => s.key === key && s.status === 'idle'));
+    assert.deepStrictEqual(await words(key), ['begun in the app']);
+    assert.strictEqual((await json('send', key, '--verify', 'go on')).seen, true);
+    step('take: it goes on in the background under its key, and takes a message');
+
+    const again = hold('the app is back', ['--resume', there(held.sessionId, 'conversation')]);
+    await again.over;
+    assert.strictEqual(again.said.code, 1);
+    assert.match(again.said.stderr, /running in the background/);
+    assert.deepStrictEqual(await words(key), ['begun in the app']);
+    step('while it runs in the background, Claude Code does not let the app open it');
+
+    await json('stop', key);
+    await until('it to sleep', async () => (await rows()).every((s) => !s.running));
+    const back = hold('the app is back', ['--resume', there(held.sessionId, 'conversation')]);
+    await until('the app to have it', async () => (await words(key)).length === 2);
+    const both = await until('both', async () => {
+      const found = await rows();
+      return found.length === 2 && found;
+    });
+    const ours = there(
+      both.find((s) => s.origin === 'background'),
+      'background session',
+    );
+    assert.deepStrictEqual([ours.heldElsewhere, ours.can.attach, ours.can.wake], [true, false, false]);
+    for (const verb of ['wake', 'open']) await refused('refused', verb, there(ours.key, 'key'));
+    back.p.stdin.end();
+    await back.over;
+    assert.strictEqual((await json('wake', key)).sameSession, true);
+    assert.deepStrictEqual(await words(key), ['begun in the app', 'the app is back']);
+    step('once it sleeps the app can go on with it, then it is not on offer here, and afterwards it is again');
+    await json('stop', key);
   },
 
   /** What every harness is held to. */
@@ -622,11 +700,25 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
     await wait(1500);
     step('open: wakes a sleeping session');
 
+    const claudeBin = context({ env, home, config: {} }).programs.claude;
+    await json('done', 'shop');
+    await until('its mark', async () => (await named('shop')).class === 'done');
+    const direct = terminal([claudeBin, 'attach', made.id ?? ''], home);
+    await until('shop to wake', async () => (await named('shop')).running);
+    await direct.shows('typed in the terminal');
+    direct.term.kill();
+    await json('stop', 'shop');
+    const slept = await until('shop to sleep', async () => {
+      const row = await named('shop');
+      return !row.running && row;
+    });
+    assert.deepStrictEqual([slept.class, slept.rest?.why], ['stopped-by-hand', 'stopped']);
+    step('done: no longer counts once Claude Code itself has opened the session');
+
     await json('stop', 'shop');
     await until('shop to end', async () => !(await named('shop')).running);
     const sessionId = there((await named('shop')).sessionId, 'conversation');
-    const claude = context({ env, home, config: {} }).programs.claude;
-    const d = terminal([claude, '--resume', sessionId], project);
+    const d = terminal([claudeBin, '--resume', sessionId], project);
     const both = await until('the conversation in a terminal', async () => {
       const found = (await json('ls')).sessions.filter((s) => s.sessionId === sessionId);
       return found.length === 2 && found;
@@ -645,7 +737,7 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
       [false, false, false, true, false],
     );
     for (const verb of ['open', 'wake']) await refused('refused', verb, there(held.key, 'key'));
-    const e = terminal([claude, 'attach', there(held.id, 'id')], project);
+    const e = terminal([claudeBin, 'attach', there(held.id, 'id')], project);
     await e.shows('running in another terminal');
     d.term.kill();
     step(

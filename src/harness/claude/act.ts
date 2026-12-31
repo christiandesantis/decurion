@@ -6,29 +6,54 @@ import { Failure } from '../../util/errors.ts';
 import { errorText } from '../../util/unknown.ts';
 import { abilities, elsewhere } from '../can.ts';
 import type { Machine, Memory, Stopped } from '../contract.ts';
-import type { Delivered, Found, Message, Root, Start, Started, Woken } from '../types.ts';
+import type { Delivered, Found, Message, Root, Start, Started, Taken, Woken } from '../types.ts';
 import { rootEnv } from './accounts.ts';
-import { RC_LINK_WAIT_MS, respawnArgv, SESSION_ID_WAIT_MS, startBackground, stopBackground } from './control.ts';
+import {
+  RC_LINK_WAIT_MS,
+  removeBackground,
+  respawnArgv,
+  SESSION_ID_WAIT_MS,
+  startBackground,
+  stopBackground,
+} from './control.ts';
 import { deliver, frameOf, inboxProblem, selfSocket } from './inbox.ts';
 import { listRoot, newRow, takesMessages } from './list.ts';
 import { lastLine, requireLogin } from './program.ts';
 import { renameHint } from './revive.ts';
-import { jobState, registry } from './sessions.ts';
+import { jobIds, jobState, registry } from './sessions.ts';
 import { hasMessage, lastPermissionMode, transcriptFile } from './transcripts.ts';
 
 const VERIFY_WAIT_MS = 10000; // how long to look for a message in the receiver's transcript
 
 /** Start a background session, and wait a moment for it to say more of itself. */
 export function start(h: Machine, root: Root, memory: Memory, dir: string, asked: Start): Started {
-  const { remoteControl = false } = asked;
   const made = startBackground(h, root, dir, asked);
   if (made.untrusted) return made;
   const { id, idle } = made;
   const notes: string[] = [];
   if (idle) notes.push('no first prompt, so it waits idle; open it to give it one');
+  const { session, connected } = begun(h, root, memory, dir, id, asked);
+  if (!connected) notes.push(NOT_CONNECTED);
+  // The list can lag a moment behind the start.
+  if (!session.name || session.name === id) session.name = made.name || asked.name || id;
+  return { session, notes };
+}
+
+const NOT_CONNECTED =
+  'no Remote Control link yet; `agents ls` shows it once it connects. Remote Control needs a claude.ai subscription login';
+
+/** A background session that began a moment ago, once it has said which conversation it is, or connected when that is asked for. */
+function begun(
+  h: Machine,
+  root: Root,
+  memory: Memory,
+  dir: string,
+  id: string,
+  { remoteControl = false, waitMs }: Pick<Start, 'remoteControl' | 'waitMs'>,
+): { session: Found; connected: boolean } {
   let sessionId: string | null = null;
   let link: string | null = null;
-  const until = h.now() + (asked.waitMs ?? (remoteControl ? RC_LINK_WAIT_MS : SESSION_ID_WAIT_MS));
+  const until = h.now() + (waitMs ?? (remoteControl ? RC_LINK_WAIT_MS : SESSION_ID_WAIT_MS));
   for (;;) {
     sessionId = jobState(root, id)?.sessionId ?? sessionId;
     const reg = registry(root).find((e) => e.id === id || (sessionId && e.sessionId === sessionId));
@@ -37,15 +62,38 @@ export function start(h: Machine, root: Root, memory: Memory, dir: string, asked
     if ((remoteControl ? link : sessionId) || h.now() >= until) break;
     h.sleep(300);
   }
-  if (remoteControl && !link)
-    notes.push(
-      'no Remote Control link yet; `agents ls` shows it once it connects. Remote Control needs a claude.ai subscription login',
-    );
   const session = { ...(listedNow(h, root, memory, id) ?? newRow(root, id, dir)), ...(link ? { link } : {}) };
-  // The list can lag a moment behind the start.
-  if (!session.name || session.name === id) session.name = made.name || asked.name || id;
   session.sessionId ??= sessionId;
-  return { session, notes };
+  return { session, connected: link !== null || !remoteControl };
+}
+
+/**
+ * Go on with a conversation that ended as a background session, under the same id. It is resumed without a
+ * prompt: when something else has it open after all, Claude Code starts an empty copy instead and only says
+ * so in a note. The copy is taken back then, and nothing was written or sent.
+ */
+export function take(
+  h: Machine,
+  root: Root,
+  memory: Memory,
+  s: Found,
+  { remoteControl }: { remoteControl: boolean },
+): Taken {
+  const { sessionId, cwd } = s;
+  if (sessionId === null || cwd === null) throw new Failure('it has no conversation or no folder', 'refused');
+  const open = () => registry(root).find((e) => e.sessionId === sessionId && h.isLiveNow(e.pid));
+  const elsewhere = 'refused: its conversation is open in another process, and may be in only one';
+  if (open()) throw new Failure(elsewhere, 'refused');
+  const before = new Set(jobIds(root));
+  const made = startBackground(h, root, cwd, { name: s.name ?? undefined, remoteControl }, sessionId);
+  if (made.untrusted) throw new Failure(`refused: ${cwd} is not trusted`, 'untrusted');
+  const { session, connected } = begun(h, root, memory, cwd, made.id, { remoteControl });
+  if (session.sessionId !== sessionId) {
+    // Only what was made just now, and is another conversation, is taken away again.
+    if (session.sessionId !== null && !before.has(made.id)) removeBackground(h, root, made.id);
+    throw new Failure(elsewhere, 'refused');
+  }
+  return { session, notes: connected ? [] : [NOT_CONNECTED] };
 }
 
 function listedNow(h: Machine, root: Root, memory: Memory, id: string): Found | null {

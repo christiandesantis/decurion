@@ -22,8 +22,9 @@ refused with both listed. Programs use its `key`, which only ever means one: see
 | `agents send NAME message...` | Messages a session, `--wake` waking it first when it sleeps. `-` reads the message from stdin; `--verify` waits up to 10 seconds for it to show up in the conversation |
 | `agents stop NAME` | Stops a session. Its conversation is kept |
 | `agents park NAME` | Marks it as having work left for later, and stops it. `--note TEXT`, `--handoff FILE` |
-| `agents done NAME` | Marks it done and stops it |
+| `agents done NAME` | Marks it done and stops it. The mark counts until the session runs again, wherever it was opened |
 | `agents wake NAME` | Restarts a sleeping session without attaching |
+| `agents take NAME` | Goes on in the background with a session of the Desktop app, a terminal, an editor or a script that has ended: [below](#taking-a-session-on). `--remote-control` as for `new` |
 | `agents service install` | Brings sessions back after a reboot (Linux with systemd, macOS). Also `uninstall` and `status` |
 | `agents snapshot`, `agents boot` | What that service runs |
 | `agents version`, `agents help` | |
@@ -49,12 +50,32 @@ from 1.
 | `unknown` | Claude Code said nothing, or something new. Also what a session of the Desktop app runs in its shell | read, message |
 
 Only a background session can be answered, opened, stopped or woken from outside. The others belong
-to the program they run in: go there, or use their Remote Control link when they have one. Cloud
+to the program they run in: go there, or use their Remote Control link when they have one. Once they have
+ended, `agents take` goes on with them. Cloud
 sessions are not listed from your own machine, because Claude Code has no list of them for programs.
 
 Claude Code lists a session of these other kinds only while it runs. `agents ls --ended` also looks
 through the transcripts on the disk for conversations that no session has any more. Those are marked
-as found, and can be read by their key or whole id. A name does not find them.
+as found, and can be read by their key or whole id. A name finds them only for `take`.
+
+## Taking a session on
+
+A session of the Desktop app does not sleep, and when the machine restarts it is gone from the list. Its
+conversation is still there:
+
+```bash
+agents ls --ended --origin desktop
+agents take new-invoices
+```
+
+It goes on as a background session with its whole conversation, under the same key, and waits idle until you
+say something. From then on it can be opened, stopped, woken and brought back after a reboot like any other.
+The step it was cut off in is not repeated by itself; `agents summary` names it.
+
+A conversation must never be open twice, so `take` refuses while anything has it open. The other way round
+Claude Code watches over it: while the session runs in the background, the app is refused when it tries to open
+it. Once it is stopped or sleeps, the app can go on with it, and then the background session cannot be opened.
+What the app shows in such a case has not been tried with the real app yet.
 
 ## Why sessions sleep
 

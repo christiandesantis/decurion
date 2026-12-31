@@ -52,7 +52,8 @@ export async function contract({ open, folder, answer, step, elsewhere, say }: W
     using(async (all) => {
       const s = (await all.list({ ended })).find((x) => x.sessionId === conversation);
       if (s) {
-        const { prompt: _prompt, answer: _answer, ...calls } = s.can;
+        const { prompt: _prompt, answer: _answer, done, ...calls } = s.can;
+        if (s.running && s.origin === 'background') assert.ok(done, 'one that runs here can be marked');
         for (const [ability, can] of Object.entries(calls))
           assert.ok(
             !can || Object.hasOwn(all, ability),
@@ -81,6 +82,12 @@ export async function contract({ open, folder, answer, step, elsewhere, say }: W
   assert.ok(!started.untrusted);
   const id = started.session.sessionId;
   assert.ok(id, 'a new session says which conversation it is');
+  // It can be idle before its first turn, when there is nothing to read yet.
+  const began = await is(id, 'idle');
+  const [first] = await until('its answer', async () => {
+    const turns = await turnsOf(began);
+    return turns[0]?.items.some((i) => i.type === 'text' && i.text === answer) && turns;
+  });
   const one = await is(id, 'idle');
   assert.deepStrictEqual([one.name, one.origin, one.cwd, one.found], ['one', 'background', folder, false]);
   assert.deepStrictEqual(
@@ -88,10 +95,6 @@ export async function contract({ open, folder, answer, step, elsewhere, say }: W
     'true,true,true,true,false',
   );
   assert.ok((await using((all) => all.running())).some((s) => s.sessionId === id));
-  const [first] = await until('its answer', async () => {
-    const turns = await turnsOf(one);
-    return turns[0]?.items.some((i) => i.type === 'text' && i.text === answer) && turns;
-  });
   assert.deepStrictEqual([first.from, first.prompt], ['user', 'hello']);
   assert.strictEqual((await using((all) => all.lastMessage(one)))?.text, answer);
   say('start: it runs in its folder under its name, and what was said can be read');
@@ -135,4 +138,12 @@ export async function contract({ open, folder, answer, step, elsewhere, say }: W
   assert.ok(ended.can.read);
   assert.strictEqual((await turnsOf(ended))[0]?.from, 'user');
   say(`somebody else's session (${theirs.origin}): listed, and still there to read once it ended`);
+
+  if (!ended.can.take) return;
+  const taken = await using((all) => all.take?.(ended, { remoteControl: false }));
+  assert.strictEqual(taken?.session.sessionId, other.conversation);
+  const ours = await is(other.conversation, 'idle');
+  assert.deepStrictEqual([ours.origin, ours.can.stop, ours.can.message], ['background', true, true]);
+  assert.strictEqual((await turnsOf(ours)).length, (await turnsOf(ended)).length, 'nothing was said to it');
+  say('take: the same conversation goes on in the background');
 }

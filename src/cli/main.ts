@@ -6,7 +6,7 @@ import { thisHost } from '../reach/index.ts';
 import { newSession, open, trust } from './commands/open.ts';
 import { ls, agentView, check, watchSessions } from './commands/overview.ts';
 import { peek, read, search, summary, wait } from './commands/read.ts';
-import { mark, send, stop, wake } from './commands/steer.ts';
+import { mark, send, stop, take, wake } from './commands/steer.ts';
 import { boot, service, snapshot, showVersion } from './commands/upkeep.ts';
 import { parse, type CommandLine } from './args.ts';
 import type { Deps } from './deps.ts';
@@ -33,6 +33,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ['wait', wait],
   ['send', send],
   ['wake', wake],
+  ['take', take],
   ['park', (parsed, deps) => mark(parsed, deps, 'parked')],
   ['done', (parsed, deps) => mark(parsed, deps, 'done')],
   ['service', service],

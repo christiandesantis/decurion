@@ -8,11 +8,21 @@ import path from 'node:path';
 import type { Abilities } from '../src/harness/index.ts';
 import type { Session } from '../src/output/schema.ts';
 import type { Exec } from '../src/util/programs.ts';
-import { WORK, socketPath, writeKey, tmpHome, write, dirs, fakeExec, hostDeps, cli } from './helpers.ts';
+import { WORK, socketPath, writeKey, tmpHome, trust, write, dirs, fakeExec, hostDeps, cli } from './helpers.ts';
 
 const NOW = Date.parse('2026-11-30T20:00:00.000Z');
 const uuid = (n: number) => `0000000${n.toString(16)}-1111-4222-8333-444444444444`;
-const NONE = { read: false, message: false, prompt: false, answer: false, attach: false, stop: false, wake: false };
+const NONE = {
+  read: false,
+  message: false,
+  prompt: false,
+  answer: false,
+  attach: false,
+  stop: false,
+  done: false,
+  wake: false,
+  take: false,
+};
 const can = (...names: (keyof Abilities)[]): Abilities => ({
   ...NONE,
   ...Object.fromEntries(names.map((n) => [n, true])),
@@ -145,8 +155,25 @@ async function machine(t: TestContext) {
       assert.ok(woken);
       runs(900, { kind: 'bg', jobId: args[1], sessionId: woken.sessionId });
     }
+    if (args[0] === '--resume') return resumed(args);
     return fx.exec(bin, args, opts);
   };
+  /** Claude Code goes on with a conversation, or with an empty copy of one that something has open. */
+  const resumed = (args: readonly string[]) => {
+    const wanted = args[1];
+    const open = [...live].some((pid) => {
+      const file = path.join(base, `sessions/${pid}.json`);
+      return fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).sessionId === wanted;
+    });
+    const sessionId = open || holds.has(wanted) ? uuid(15) : wanted;
+    const id = sessionId.slice(0, 8);
+    const pid = 1000 + listed.length;
+    listed.push({ id, kind: 'background', cwd, sessionId, name: 'taken', status: 'idle', state: 'blocked', pid });
+    write(path.join(base, 'jobs', id, 'state.json'), { state: 'blocked', name: 'taken', sessionId });
+    runs(pid, { kind: 'bg', entrypoint: 'cli', jobId: id, sessionId, name: 'taken' });
+    return { code: 0, stdout: `backgrounded · ${id} · taken (idle — send a prompt to start)\n`, stderr: '' };
+  };
+  const holds = new Set<string>(); // conversations that something opened in this very moment
   const d = hostDeps(home, { exec, now: () => NOW, config: { accounts: [WORK], hosts: [{ name: 'hub' }] } });
   d.isLive = (pid) => live.has(pid);
   const run = async (...argv: string[]) => {
@@ -169,7 +196,7 @@ async function machine(t: TestContext) {
         ssh: async () => ({ code: 255, stdout: '', stderr: 'down' }),
       })
     ).stdout;
-  return { home, base, cwd, slug, socket, d, talk, process_, job, runs, run, text };
+  return { home, base, cwd, slug, socket, d, talk, process_, job, runs, run, text, listed, calls: fx.calls, holds };
 }
 
 const byName = (j: { sessions: (Session & { name: string })[] }) =>
@@ -182,7 +209,9 @@ async function tried(run: Awaited<ReturnType<typeof machine>>['run'], key: strin
     message: (await run('send', key, 'hello')).ok,
     attach: (await run('open', key)).ok,
     stop: (await run('stop', key)).stopped === true,
+    done: (await run('done', key)).ok,
     wake: (await run('wake', key)).woken === true,
+    take: (await run('take', key)).ok === true,
   };
   return { ...worked, prompt: worked.attach, answer: worked.attach };
 }
@@ -232,13 +261,13 @@ test('can: what it says of each kind of session is what the commands do', async 
     ...Object.fromEntries(STARTED.map(([origin]) => [origin, LOOKED_AT])),
     bare: can('read'),
     'nothing said yet': can('message'),
-    running: can('read', 'message', 'prompt', 'answer', 'attach', 'stop'),
-    asleep: can('read', 'prompt', 'answer', 'attach', 'wake'),
-    held: can('read'),
+    running: can('read', 'message', 'prompt', 'answer', 'attach', 'stop', 'done'),
+    asleep: can('read', 'prompt', 'answer', 'attach', 'done', 'wake'),
+    held: can('read', 'done'),
     'held in a terminal': LOOKED_AT,
-    'shell command': NONE,
-    'conversation gone': NONE,
-    'never prompted': can('prompt', 'answer', 'attach', 'wake'),
+    'shell command': can('done'),
+    'conversation gone': can('done'),
+    'never prompted': can('prompt', 'answer', 'attach', 'done', 'wake'),
   };
   assert.deepStrictEqual(Object.fromEntries(Object.entries(s).map(([name, x]) => [name, x.can])), expected);
   for (const [name, x] of Object.entries(s)) {
@@ -385,11 +414,6 @@ test('ls --ended: conversations no process has any more, marked as found, and on
   );
   assert.deepStrictEqual([one.sleep?.claim, one.sleep?.since], ['ended', '2026-11-30T10:05:00.000Z']);
   assert.strictEqual(j.unfinished, 1, 'an ended one is not work that was left');
-  for (const s of found) {
-    assert.deepStrictEqual(s.can, can('read'));
-    assert.ok(s.key);
-    assert.deepStrictEqual(await tried(run, s.key), s.can, s.origin);
-  }
   assert.ok(one.key);
   assert.match((await run('send', one.key, 'hi')).error, /has ended/);
   const removed = found.find((s) => s.origin === 'background');
@@ -410,6 +434,11 @@ test('ls --ended: conversations no process has any more, marked as found, and on
     await text('ls', '--ended', '--origin', 'desktop'),
     /an older app session\s+00000003\s+ended 9h ago\s+desktop/,
   );
+  for (const s of found.filter((x) => x.account === 'default')) {
+    assert.deepStrictEqual(s.can, can('read', 'take'));
+    assert.ok(s.key);
+    assert.deepStrictEqual(await tried(run, s.key), s.can, s.origin);
+  }
 });
 
 test('ls --origin keeps one kind', async (t) => {
@@ -436,7 +465,21 @@ test('rest and since: why nothing runs, in words that are true of every kind, an
   job(2, 'finished');
   job(3, 'asks', { state: { state: 'blocked', needs: 'which colour?' } });
   job(4, 'failed', { state: { state: 'failed' } });
-  write(path.join(base, 'daemon.log'), '[2026-11-30T12:00:00.000Z] [bg] bg retire 00000002: settled, idle 1h\n');
+  job(10, 'waited', { state: { state: 'blocked' } });
+  job(11, 'began just now', { state: { state: 'working' } });
+  job(12, 'cut off', { state: { state: 'working' } });
+  job(13, 'over at once', { state: { state: 'done' } });
+  const at = (ago: number) => new Date(NOW - ago * 1000).toISOString();
+  write(
+    path.join(base, 'daemon.log'),
+    [
+      '[2026-11-30T12:00:00.000Z] [bg] bg retire 00000002: settled, idle 1h',
+      `[${at(60)}] [bg] bg spawned 0000000c (shell)`,
+      `[${at(3)}] [bg] bg spawned 0000000b (shell)`,
+      `[${at(3)}] [bg] bg spawned 0000000d (shell)`,
+      '',
+    ].join('\n'),
+  );
   const said = (n: number, role: string, content: unknown) =>
     fs.appendFileSync(
       path.join(slug(base), `${uuid(n)}.jsonl`),
@@ -450,7 +493,11 @@ test('rest and since: why nothing runs, in words that are true of every kind, an
   const s = byName(await run('ls', '--ended'));
   assert.deepStrictEqual([s['left open'].rest, s['left open'].since], [null, new Date(since).toISOString()]);
   assert.deepStrictEqual(s.finished.rest, { state: 'asleep', why: 'finished', since: '2026-11-30T12:00:00.000Z' });
-  assert.deepStrictEqual([s.asks.rest?.why, s.failed.rest?.why], ['asked', 'failed']);
+  assert.deepStrictEqual([s.asks.rest?.why, s.waited.rest?.why, s.failed.rest?.why], ['asked', 'idle', 'failed']);
+  // Its process is not listed in the first moments, and that is no reason to call it cut off.
+  assert.deepStrictEqual([s['began just now'].running, s['began just now'].rest], [true, null]);
+  assert.strictEqual(s['over at once'].running, false);
+  assert.deepStrictEqual([s['cut off'].running, s['cut off'].rest?.why], [false, 'interrupted']);
   assert.deepStrictEqual(
     [5, 6, 7, 8, 9].map((n) => s[`ended ${n}`].rest).map((r) => [r?.state, r?.why]),
     [
@@ -514,4 +561,54 @@ test('key: it stays when a session sleeps and wakes, also after a /clear, and te
   const woken = await run('wake', asleep.key);
   assert.deepStrictEqual([woken.sameSession, woken.session.key], [true, asleep.key]);
   assert.match((await run('summary', asleep.key)).transcript, new RegExp(`${uuid(2)}\\.jsonl$`));
+});
+
+test('take: a session of the app that ended goes on in the background, under its name and key, and nothing else does', async (t) => {
+  const { home, cwd, base, process_, job, talk, run, text, calls, listed, holds } = await machine(t);
+  trust(path.join(home, '.claude.json'), [cwd]);
+  const app = { entrypoint: 'claude-desktop', extra: { origin: { kind: 'human' } } };
+  talk(1, { ...app, title: 'from the app' });
+  talk(2, { ...app, title: 'opened just now' });
+  process_(3, 'still open', 'claude-desktop');
+  talk(3, app);
+  job(4, 'in the background');
+  talk(4);
+  assert.match(await text('ls', '--ended'), /agents take <name> goes on/);
+  assert.match((await run('take', 'still open')).error, /belongs to the Claude Desktop app.*end it where it is open/);
+  assert.match((await run('take', 'in the background')).error, /is a background session already/);
+  assert.strictEqual((await run('take', 'nobody')).code, 'not-found');
+
+  const key = `laptop/default/${uuid(1)}`;
+  const r = await run('take', 'from the app');
+  assert.strictEqual(r.ok, true, r.error);
+  assert.deepStrictEqual(
+    [r.was, r.session.key, r.session.origin, r.session.running, r.session.found],
+    ['desktop', key, 'background', true, false],
+  );
+  assert.strictEqual(byName(await run('ls')).taken.key, key);
+
+  holds.add(uuid(2));
+  const before = listed.length;
+  const refused = await run('take', 'opened just now');
+  assert.deepStrictEqual([refused.code, /open in another process/.test(refused.error)], ['refused', true]);
+  assert.deepStrictEqual(
+    calls.filter((c) => c.args[0] === 'rm' || c.args[0] === 'stop').map((c) => c.args.join(' ')),
+    [`stop ${uuid(15).slice(0, 8)}`, `rm ${uuid(15).slice(0, 8)}`],
+    'the empty copy, and only that, is taken away again',
+  );
+  assert.strictEqual(listed.length, before + 1);
+  assert.ok(fs.existsSync(path.join(base, 'jobs', uuid(1).slice(0, 8))));
+});
+
+test('take: not where nobody trusted the folder, and not without the folder', async (t) => {
+  const { home, cwd, talk, run, calls } = await machine(t);
+  write(path.join(home, '.claude.json'), { projects: {} });
+  talk(1, { title: 'untrusted' });
+  assert.strictEqual((await run('take', 'untrusted')).code, 'untrusted');
+  fs.rmSync(cwd, { recursive: true });
+  assert.match((await run('take', uuid(1))).error, /folder of untrusted is gone/);
+  assert.deepStrictEqual(
+    calls.filter((c) => c.args[0] !== 'agents'),
+    [],
+  );
 });

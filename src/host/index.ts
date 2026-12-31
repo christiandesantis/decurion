@@ -13,7 +13,7 @@ import { list } from './list.ts';
 import { isAsked, type Answers, type Asked, type Op, type Request } from './protocol.ts';
 import { peek, read, search, summary } from './read.ts';
 import { boot, snapshotAll } from './reboot.ts';
-import { start } from './start.ts';
+import { start, take } from './start.ts';
 import { markWoken } from './state.ts';
 import { markAndStop, open, send, stop, stopWhenIdle, wake } from './steer.ts';
 
@@ -38,6 +38,7 @@ const OPERATIONS: Operations = {
   mark: markAndStop,
   stopWhenIdle,
   wake,
+  take,
   markWoken: (h, req) => ({ mark: markWoken(h, req.account, req.id) }),
   send,
 };

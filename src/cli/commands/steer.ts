@@ -109,6 +109,20 @@ export async function wake(parsed: CommandLine, deps: Deps): Promise<number> {
   return 0;
 }
 
+/** `take`: go on with a conversation of the app, a terminal, an editor or a script that has ended, in the background. */
+export async function take(parsed: CommandLine, deps: Deps): Promise<number> {
+  const { opts } = parsed;
+  if (opts.remoteControl && opts.noRemoteControl) throw usage('give --remote-control or --no-remote-control, not both');
+  const remoteControl = opts.remoteControl ?? (opts.noRemoteControl ? false : undefined);
+  const t = await findTarget(parsed.positional[0], opts, deps, { ended: true });
+  const r = {
+    ...(await onTarget(t, (which) => ({ op: 'take', ...which, remoteControl }), deps)),
+    was: t.session.origin,
+  };
+  emit(opts, view.takeView(r), json.takeJson(r));
+  return 0;
+}
+
 /** The message to send: the words after the session, or stdin when that is a lone `-`. */
 function messageText(parsed: CommandLine, deps: Deps): string {
   const words = [...parsed.positional.slice(1), ...parsed.after];

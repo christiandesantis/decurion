@@ -72,7 +72,7 @@ function lastMessageOf(said: Row['lastMessage']): out.LastMessage | null {
 
 /** A session as every command prints it. `lastMessage` and `subagents` are null where the command did not look for them. */
 export function sessionOf(host: string, s: Row): out.Session {
-  const { read, message, prompt, answer: answers, attach, stop, wake } = s.can;
+  const { read, message, prompt, answer: answers, attach, stop, done, wake, take } = s.can;
   return {
     host,
     account: s.account,
@@ -99,7 +99,7 @@ export function sessionOf(host: string, s: Row): out.Session {
     subagents: s.subagents?.map((a) => subagentOf(a, s.sessionId)) ?? null,
     key: s.key && `${host}/${s.key}`,
     origin: s.origin,
-    can: { read, message, prompt, answer: answers, attach, stop, wake },
+    can: { read, message, prompt, answer: answers, attach, stop, done, wake, take },
     elsewhere: s.elsewhere.map(({ where, link }) => ({ where, link })),
     found: s.found,
     harness: s.harness,
@@ -267,6 +267,13 @@ export type Marked = On<Answers['mark']> & { self: boolean };
 export function markJson(r: Marked): out.MarkAnswer {
   const { self, stopped, stopsLater, note = null } = r;
   return { ...about(r), self, mark: markOf(r.mark), stopped, stopsLater, note };
+}
+
+/** A conversation that was taken on, and what kind of session it was before. */
+export type TakenOn = On<Answers['take']> & { was: out.TakeAnswer['was'] };
+
+export function takeJson(r: TakenOn): out.TakeAnswer {
+  return { ...about(r), was: r.was, notes: r.notes };
 }
 
 export function wakeJson(r: On<Answers['wake']>): out.WakeAnswer {

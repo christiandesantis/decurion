@@ -13,11 +13,17 @@ export const SESSION_ID_WAIT_MS = 5000; // how long a new session has to write d
 /** The session, or that Claude Code does not trust the folder. `idle` is one without a first prompt. */
 export type Begun = { untrusted: true } | { untrusted?: never; id: string; name: string | null; idle: boolean };
 
-/** Start a background session in a folder. */
-export function startBackground(h: Machine, root: Root, dir: string, asked: Start): Begun {
+/** Start a background session in a folder, or go on with a conversation there that nothing has open. */
+export function startBackground(
+  h: Machine,
+  root: Root,
+  dir: string,
+  asked: Start,
+  conversation: string | null = null,
+): Begun {
   const { name, worktree, model, effort, prompt, remoteControl } = asked;
   // --remote-control takes an optional name, so it must not sit right before the prompt.
-  const args = ['--bg'];
+  const args = [...(conversation ? ['--resume', conversation] : []), '--bg'];
   if (remoteControl) args.push('--remote-control');
   if (name) args.push('--name', name);
   if (worktree) args.push('--worktree', worktree);
@@ -31,7 +37,9 @@ export function startBackground(h: Machine, root: Root, dir: string, asked: Star
     /backgrounded · ([0-9a-f]{6,}) · ([^\n]+)/.exec(out) ?? /backgrounded · ([0-9a-f]{6,})( \([^\n]*)?/.exec(out);
   const [, id, rest = ''] = m ?? [];
   if (r.code !== 0 || !id)
-    throw new Failure(`claude --bg failed in ${dir}: ${out.trim().split('\n').pop() || `exit ${r.code}`}`);
+    throw new Failure(
+      `claude ${conversation ? '--resume --bg' : '--bg'} failed in ${dir}: ${out.trim().split('\n').pop() || `exit ${r.code}`}`,
+    );
   const idle = / \(idle[^)]*\)\s*$/;
   return { id, name: text(rest.replace(idle, '').trim()), idle: idle.test(rest) };
 }
@@ -40,6 +48,12 @@ export function startBackground(h: Machine, root: Root, dir: string, asked: Star
 export function stopBackground(h: Machine, root: Root, id: string): string | null {
   const r = onRoot(h, root, ['stop', id]);
   return r.code === 0 ? null : `claude stop ${id} failed: ${lastLine(r)}`;
+}
+
+/** End a background session and take it off the list of Claude Code; its transcript stays. */
+export function removeBackground(h: Machine, root: Root, id: string): void {
+  onRoot(h, root, ['stop', id]);
+  onRoot(h, root, ['rm', id]);
 }
 
 /** The program and arguments that start a sleeping background session again, with its conversation. */

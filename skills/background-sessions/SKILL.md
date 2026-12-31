@@ -21,13 +21,14 @@ agents read payments --turns 40-42              # just those turns
 agents send payments "the key is in place"      # a message, marked as from another session
 agents stop payments                            # its conversation is kept
 agents wake payments                            # restart a sleeping one
+agents take new-invoices                        # go on in the background with one of the app that ended
 ```
 
 `agents help` lists everything. Every command takes `--json`.
 
 ## Rules
 
-- Stop, park, finish, wake or message only sessions you started or the user named.
+- Stop, park, finish, wake, take on or message only sessions you started or the user named.
 - Never trust a folder for the user. When `new` is refused as untrusted, ask them to run the
   `agents trust` command it prints.
 - Sessions of a terminal, an editor or the Desktop app are listed too. You can read and message

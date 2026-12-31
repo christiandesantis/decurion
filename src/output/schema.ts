@@ -260,6 +260,12 @@ export interface WakeAnswer extends About {
   notes: string[];
 }
 
+/** What `take` gives: the session as it goes on, and what `origin` it had. */
+export interface TakeAnswer extends About {
+  was: Origin;
+  notes: string[];
+}
+
 /** The program and its arguments to run in a terminal; no shell is needed. */
 export interface OpenAnswer extends Success {
   host: string;
@@ -295,6 +301,7 @@ export interface AnswerOf {
   park: MarkAnswer;
   done: MarkAnswer;
   wake: WakeAnswer;
+  take: TakeAnswer;
   open: OpenAnswer;
   trust: TrustAnswer;
   version: VersionAnswer;

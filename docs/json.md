@@ -24,7 +24,7 @@ removed, renamed or given another meaning raises the number.
 | Key | |
 |---|---|
 | `host`, `account` | where it is |
-| `key` | what names this session and no other: host, account and conversation, as `devbox/work/1c9e04ab-...`. Every command takes it. When a conversation is open twice, the second has its pid at the end, after a `+`. Null for the moment a new session has no conversation yet. The host is the name this machine has for it. Sleeping, waking and stopping do not change it |
+| `key` | what names this session and no other: host, account and conversation, as `devbox/work/1c9e04ab-...`. Every command takes it. When a conversation is open twice, the second has its pid at the end, after a `+`. Rows of one host and account with the same `sessionId` are one conversation. Null for the moment a new session has no conversation yet. The host is the name this machine has for it. Sleeping, waking and stopping do not change it |
 | `origin` | [where it comes from](commands.md#where-a-session-comes-from): `background`, `terminal`, `desktop`, `editor`, `script`, `cloud` or `unknown` |
 | `can` | what can be done with it from here: see [below](#what-can-be-done-with-it) |
 | `elsewhere` | where else it can be reached: a list of `where` (`remote-control`) and `link`, empty while there is none |
@@ -40,11 +40,11 @@ removed, renamed or given another meaning raises the number.
 | `rc`, `link` | whether Remote Control is connected, and its claude.ai address, also the one it had before it went to sleep |
 | `job` | null, or `state`, `tempo`, `detail` (its one-line status), `needs`, `suggestedReply`, `intent` (what it was asked), `updatedAt`, `result` |
 | `class` | `running`, `parked`, `done`, `asleep-says-finished`, `asleep-waiting-for-you`, `asleep-stuck`, `interrupted`, `stopped-by-hand` or `asleep-other`; null for an interactive one |
-| `sleep` | null unless asleep: `claim` (the class in words, or `ended`), `since`, `cause`, `state`, `needs`, and `mark`: null, or `mark` (`parked` or `done`), `at`, `handoff`, `note`, `wokenAt`, `auto` |
+| `sleep` | null unless asleep: `claim` (the class in words, or `ended`), `since`, `cause`, `state`, `needs`, and `mark`: null, or `mark` (`parked` or `done`), `at`, `handoff`, `note`, `wokenAt`, `auto`. The mark stays there to be read after the session ran again; it counts only while `class` says the same as it |
 | `harness` | the program that keeps it: `claude` |
 | `rest` | null while something runs for it, or `state` (`asleep`: its harness brings it back; `ended`: only the conversation is left), `why` and `since`: see [Why nothing runs](#why-nothing-runs) |
 | `since` | since when it does what `activity` says, or null when that is not known |
-| `formerKey` | the key it had when it began, when its conversation is another now: `/clear` in its terminal starts one. Null for most. A background session keeps its `id` all its life, so host, account and `id` together find it again too |
+| `formerKey` | the key it had when it began, when its conversation is another now: `/clear` in its terminal starts one. Null for most, and always for one that is not in the background: what Claude Code writes down of it there comes late and is documented nowhere. A background session keeps its `id` all its life, so host, account and `id` together find it again too |
 | `heldElsewhere` | its background process has ended, but the conversation is open in a terminal |
 | `lastMessage` | null unless asked for: `at`, `text` (at most 1000 characters), `truncated` |
 | `subagents` | null unless asked for: a list of `id`, `parent`, `parentKind` (`session` or `subagent`), `type`, `description`, `model`, `state` (`running` or `finished`), `startedAt`, `updatedAt` |
@@ -65,11 +65,13 @@ It can still fail for another reason: an account that is not signed in, a host t
 | `prompt` | a person can speak in it. Only in the terminal that `open` gives: nothing sent through a pipe counts as theirs | typing there |
 | `answer` | a question or permission prompt can be answered, in that same terminal | typing there |
 | `stop` | it has a process that `agents` may end | `stop`, `park`, `done` |
+| `done` | it can be marked done or parked, also while it sleeps | `done`, `park` |
 | `wake` | it sleeps and can be started again | `wake` |
+| `take` | it has ended, and its conversation can go on as a background session. Only sessions that `--ended` finds | `take` |
 
 ```json
 {"key":"devbox/default/1c9e04ab-7d2f-4b7e-9a55-0d3f6c1b2a48","origin":"desktop","activity":"waiting",
- "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"wake":false},
+ "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"done":false,"wake":false,"take":false},
  "elsewhere":[{"where":"remote-control","link":"https://claude.ai/code/session_01example"}],"found":false}
 ```
 
@@ -85,7 +87,8 @@ session, with fewer words:
 | `why` | |
 |---|---|
 | `finished` | its last work came to its end, as far as its harness says, or you marked it done |
-| `asked` | it had a question for a person |
+| `idle` | its last turn was complete, and it waited for the next prompt. Nothing says whether the work is finished |
+| `asked` | it had a question for a person: `needs` or `sleep.needs` says which, where that is known |
 | `interrupted` | it was in the middle of a turn |
 | `stopped` | a person stopped it, or its last turn |
 | `failed` | its harness says that it failed |
@@ -111,11 +114,12 @@ host) and `session`.
 | `stop` | about, `stopped`, `note` |
 | `park`, `done` | about, `self`, `mark`, `stopped`, `stopsLater`, `note` |
 | `wake` | about, `woken`, `note`, `link`, `oldLink`, `sameLink`, `sessionId`, `sameSession`, `notes` |
+| `take` | about, `was` (the `origin` it had), `notes`. The session has the `key` it had, and is of origin `background` now |
 | `open` | `host`, `session`, `argv` |
 | `trust` | `host`, `dir`, `account`, `trusted`, `argv` (null when it is trusted already) |
 | `version` | `version`, `minimumClaudeCode` |
 
-`stop`, `park`, `done` and `wake` give the session as it is afterwards. `service`, `snapshot`,
+`stop`, `park`, `done`, `wake` and `take` give the session as it is afterwards. `service`, `snapshot`,
 `boot` and `--dry-run` also print JSON, but their keys are not part of the interface.
 
 ## Following changes

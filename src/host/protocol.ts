@@ -81,7 +81,9 @@ const isAbilities: Guard<Abilities> = shape({
   answer: isFlag,
   attach: isFlag,
   stop: isFlag,
+  done: isFlag,
   wake: isFlag,
+  take: isFlag,
 });
 const isElsewhere: Guard<Elsewhere> = shape({ where: oneOf(['remote-control']), link: isText });
 const isSleep: Guard<Sleep> = shape({
@@ -171,9 +173,10 @@ const ASKS = {
       waitMs: isNumber,
     },
   ),
-  find: shape(QUERY, ACCOUNT),
+  find: shape(QUERY, { ...ACCOUNT, ended: isFlag }),
   resolve: shape(QUERY, ACCOUNT),
   stop: shape(QUERY, ACCOUNT),
+  take: shape(QUERY, { ...ACCOUNT, remoteControl: isFlag }),
   open: shape(QUERY, { ...ACCOUNT, say: isText }),
   peek: shape(QUERY, { ...ACCOUNT, lines: isNumber }),
   viewPlan: shape({}, { ...ACCOUNT, cwd: isText }),
@@ -245,6 +248,7 @@ const ANSWERS = {
   find: shape({ by: orNull(oneOf(['id', 'name', 'part'])), matches: listOf(isMatch) }, { home: isText }),
   resolve: shape(TARGET),
   stop: shape({ ...TARGET, stopped: isFlag }, { note: isText }),
+  take: shape({ ...TARGET, notes: NOTES }),
   open: shape({ ...TARGET, argv: isArgv }),
   peek: shape({
     ...TARGET,
