@@ -23,6 +23,7 @@ export interface Ear {
 }
 
 const CONNECT_MS = 5000;
+const END_MS = 2000; // that a server of our own has to end by itself
 const [CONTINUED, TEXT, CLOSE, PING, PONG] = [0, 1, 8, 9, 10];
 
 /** A WebSocket frame from a client, whose content has to be masked (RFC 6455). */
@@ -118,7 +119,7 @@ export function overSocket(socketPath: string, ear: Ear): Promise<Wire> {
   });
 }
 
-/** Run a server of our own. It ends when its stdin does, so nothing is left running. */
+/** Run a server of our own. It ends when its stdin does, or is ended, so nothing is left running. */
 export function overProgram(bin: string, args: readonly string[], env: Env, ear: Ear): Wire {
   const child = cp.spawn(bin, args, { env, stdio: ['pipe', 'pipe', 'ignore'] });
   let open = true;
@@ -144,6 +145,11 @@ export function overProgram(bin: string, args: readonly string[], env: Env, ear:
     close: () => {
       open = false;
       child.stdin.end();
+      const timer = setTimeout(() => child.kill('SIGKILL'), END_MS);
+      child.once('exit', () => {
+        clearTimeout(timer);
+      });
+      if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) clearTimeout(timer);
     },
   };
 }
