@@ -7,7 +7,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { invitationText, newCode } from '../src/gate/invitation.ts';
 import { loadKey } from '../src/gate/keys.ts';
-import { readPeers } from '../src/gate/peers.ts';
+import { readPeers, savePeer } from '../src/gate/peers.ts';
 import { talking } from '../src/link/client.ts';
 import { changeMachines, readMachines } from '../src/link/machines.ts';
 import { openTalk } from '../src/link/talk.ts';
@@ -215,6 +215,21 @@ test('what another machine or a pasted text says does not steer the terminal, no
   });
   assert.match(picking.stdout, /devbox: failed \(\)/);
   for (const { stdout } of [pasted, picking]) assert.ok(!/[\x07\x1b]/.test(stdout), JSON.stringify(stdout));
+});
+
+test('a machine that did not ask for a month may ask again once the person allows it anew', async (t) => {
+  const { devbox, laptop } = await two(t);
+  await pairUp(devbox, laptop, ['y', 'y', '']);
+  const month = Date.now() - 40 * 86400000;
+  savePeer(devbox.folders.gate, { ...readPeers(devbox.folders.gate)[0], added: month });
+  fs.rmSync(path.join(devbox.folders.gate, 'seen.json'), { force: true });
+  assert.match((await devbox.run(['link'])).stdout, /did not ask for 30 days/);
+  assert.match((await laptop.run(['ls'])).stdout, /devbox: failed \(that machine does not know this one/);
+  assert.match(
+    (await devbox.run(['link', 'allow', 'laptop', 'list'])).stdout,
+    /^laptop may now ask this machine: list/,
+  );
+  assert.match((await laptop.run(['ls'])).stdout, /payments/);
 });
 
 test('taking back a machine by either of its two names takes back all of it', async (t) => {

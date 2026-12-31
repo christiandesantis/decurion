@@ -204,7 +204,9 @@ function allow(parsed: CommandLine, h: Host, deps: Deps): number {
   if (!peer) throw notPaired(name, peers);
   const rights = rightsIn(words);
   const accounts = parsed.opts.account === undefined ? peer.accounts : accountsIn(parsed.opts.account, h);
-  savePeer(gate, { ...peer, rights, accounts });
+  // One that has not asked for too long is off the list. This yes counts from now, as a new one does.
+  const added = isUnused(gate, peer, h.now()) ? h.now() : peer.added;
+  savePeer(gate, { ...peer, rights, accounts, added });
   emit(parsed.opts, allowedView(peer.name, rights, accounts), json.answer({ name: peer.name, rights, accounts }));
   return 0;
 }

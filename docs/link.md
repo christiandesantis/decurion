@@ -96,7 +96,8 @@ agents unpair <name> takes one back at once.
 | switch all of it off | `agents link off`. The pairings are kept |
 | read more | `calls.log` in the folder of the gate has every call: who, what, which session, how it ended |
 
-A machine that has not asked for 30 days is off the list by itself.
+A machine that has not asked for 30 days is off the list by itself. `agents link allow` lets it ask again, and so
+does a new pairing.
 
 ## What others see, and what it costs
 
