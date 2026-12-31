@@ -71,11 +71,32 @@ export function updateFrom(before: List | null, after: List): Update | null {
 }
 
 /** The list after an update; null when a change comes before any list. */
-export function updated(before: List | null, update: Update): List | null {
+function updated(before: List | null, update: Update): List | null {
   if ('whole' in update) return update.whole;
   if (!before) return null;
   const rows = new Map<string, Row>(before.sessions.map((s) => [rowId(s), s]));
   for (const id of update.gone) rows.delete(id);
   for (const s of update.changed) rows.set(rowId(s), s);
   return { ...before, sessions: [...rows.values()], errors: update.errors };
+}
+
+/**
+ * Follows a list that another machine sends. That one may send new rows for ever, so what is kept here never holds
+ * more than one answer may.
+ * @returns what takes each update and gives the list after it; null when a change comes before any list
+ */
+export function createFollowed(max: number): (update: Update) => List | null {
+  let list: List | null = null;
+  let sizes = new Map<string, number>(); // of the rows, in characters of JSON
+  return (update) => {
+    if ('whole' in update) sizes = new Map();
+    else for (const id of update.gone) sizes.delete(id);
+    for (const s of 'whole' in update ? update.whole.sessions : update.changed)
+      sizes.set(rowId(s), JSON.stringify(s).length);
+    let size = 0;
+    for (const n of sizes.values()) size += n;
+    if (size > max) throw new Error('its list grew longer than one answer may be');
+    list = updated(list, update);
+    return list;
+  };
 }

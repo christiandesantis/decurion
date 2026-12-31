@@ -71,7 +71,8 @@ For a machine that is not your own only `list` is ticked.
 
 When a host of your [config](configuration.md) is the same machine, it stays one row under its name: the link
 is used for what it may do and ssh for the rest. It is recognised by its key, which `agents check` asks over
-ssh. When the link fails, the command says so. It never goes over ssh in its place; `--ssh` does that when you
+ssh. When the link fails, or a machine gives no answer within 25 seconds (60 for a conversation, a search or a
+message), the command says so. It never goes over ssh in its place; `--ssh` does that when you
 say so.
 
 ## Who may ask, and what they did
@@ -96,7 +97,8 @@ agents unpair <name> takes one back at once.
 | switch all of it off | `agents link off`. The pairings are kept |
 | read more | `calls.log` in the folder of the gate has every call: who, what, which session, how it ended |
 
-A machine that has not asked for 30 days is off the list by itself.
+A machine that has not asked for 30 days is off the list by itself. `agents link allow` lets it ask again, and so
+does a new pairing.
 
 ## What others see, and what it costs
 
@@ -119,6 +121,8 @@ A machine that has not asked for 30 days is off the list by itself.
 - A program that runs as you, a session too, can use every right that this machine has on another one, change
   who may ask this one, and read its key. Give a machine that runs many agents few rights elsewhere.
 - `read` is everything that was ever said in a session. A password that was once printed there is in it.
+- Strangers cannot take the places that are kept for paired machines. While an invitation is open, somebody with many
+  keys can hold up the machine that is just being paired: take the invitation back and make a new one.
 - Whoever takes over a paired machine has its rights until you unpair it. What it sends is shown as the words
   of another machine, never as yours.
 

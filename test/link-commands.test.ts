@@ -5,8 +5,13 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { readPeers } from '../src/gate/peers.ts';
-import { readMachines } from '../src/link/machines.ts';
+import { invitationText, newCode } from '../src/gate/invitation.ts';
+import { loadKey } from '../src/gate/keys.ts';
+import { readPeers, savePeer } from '../src/gate/peers.ts';
+import { talking } from '../src/link/client.ts';
+import { changeMachines, readMachines } from '../src/link/machines.ts';
+import { openTalk } from '../src/link/talk.ts';
+import { linkWay } from '../src/reach/link.ts';
 import { row, socketPath, WINDOWS, write, writeKey, type Arrived } from './helpers.ts';
 import { machine, network, type MachineOptions } from './network.ts';
 
@@ -178,6 +183,94 @@ test('taking back: at once, on either side, and the other one is told when it ca
   await pairUp(devbox, laptop, ['y', 'y', '']);
   assert.match((await laptop.run(['unpair', 'devbox'])).stdout, /devbox has taken it off its list/);
   assert.deepStrictEqual([readPeers(devbox.folders.gate), readMachines(laptop.folders.machines)], [[], []]);
+});
+
+test('what another machine or a pasted text says does not steer the terminal, nor look like a line of ours', async (t) => {
+  const escape = '\x1b]52;c;eA==\x07\x1b[2J';
+  const { devbox, laptop } = await two(t);
+  const text = invitationText({ key: devbox.key, code: newCode(), relay: `https://relay.example/${escape}` });
+  const pasted = await laptop.run(['pair', text]);
+  assert.match(pasted.stdout, /through the relay https:\/\/relay\.example\/\.\.\./);
+
+  await pairUp(devbox, laptop, ['y', 'y', '']);
+  const link = linkWay(laptop.folders.gate, () => {});
+  const road = () => link.open(readMachines(laptop.folders.machines)[0]);
+  const talk = await openTalk({ key: devbox.key, open: road }, talking(loadKey(laptop.folders.gate)), 5000);
+  await talk.send('may', {});
+  await talk.next();
+  talk.close();
+  const other = await openTalk({ key: devbox.key, open: road }, talking(loadKey(laptop.folders.gate)), 5000);
+  await other.send(`x: done\n  backup  list${escape}`, {});
+  assert.strictEqual((await other.next())?.ok, false);
+  other.close();
+  let status = '';
+  while (!status.includes('unknown')) status = (await devbox.run(['link'])).stdout;
+  assert.match(status, /^ {2}laptop {2}list, read, message; last asked .*, x: done backup list: unknown$/m);
+
+  const picking = await laptop.run(['open'], [''], {
+    link: {
+      ...link,
+      client: () => ({ ...link.client(), call: async () => ({ ok: false, error: escape, code: 'failed' }) }),
+    },
+  });
+  assert.match(picking.stdout, /devbox: failed \(\)/);
+  for (const { stdout } of [pasted, picking]) assert.ok(!/[\x07\x1b]/.test(stdout), JSON.stringify(stdout));
+});
+
+test('a machine that did not ask for a month may ask again once the person allows it anew', async (t) => {
+  const { devbox, laptop } = await two(t);
+  await pairUp(devbox, laptop, ['y', 'y', '']);
+  const month = Date.now() - 40 * 86400000;
+  savePeer(devbox.folders.gate, { ...readPeers(devbox.folders.gate)[0], added: month });
+  fs.rmSync(path.join(devbox.folders.gate, 'seen.json'), { force: true });
+  assert.match((await devbox.run(['link'])).stdout, /did not ask for 30 days/);
+  assert.match((await laptop.run(['ls'])).stdout, /devbox: failed \(that machine does not know this one/);
+  assert.match(
+    (await devbox.run(['link', 'allow', 'laptop', 'list'])).stdout,
+    /^laptop may now ask this machine: list/,
+  );
+  assert.match((await laptop.run(['ls'])).stdout, /payments/);
+});
+
+test('only the owner can read who is paired, whatever is written first', { skip: WINDOWS }, async (t) => {
+  const before = process.umask(0o022);
+  t.after(() => process.umask(before));
+  const { devbox, laptop } = await two(t);
+  const base = path.dirname(laptop.folders.gate);
+  await laptop.stop();
+  fs.chmodSync(base, 0o755); // as an earlier version may have left it
+  const road = async () => Promise.reject(new Error('no road'));
+  await laptop.run(['link', 'on'], ['y'], { road: async () => ({ version: 1, openRoad: road }) });
+  assert.strictEqual(fs.statSync(base).mode & 0o777, 0o700);
+  await laptop.again();
+  await pairUp(devbox, laptop, ['y', 'y', '']);
+  await laptop.run(['ls']);
+  const files = [
+    path.join(base, 'agreed.json'),
+    laptop.folders.machines,
+    ...['peers.json', 'seen.json', 'calls.log', 'key.json'].map((f) => path.join(devbox.folders.gate, f)),
+  ];
+  assert.deepStrictEqual(
+    files.map((f) => [path.basename(f), (fs.statSync(f).mode & 0o777).toString(8)]),
+    files.map((f) => [path.basename(f), '600']),
+  );
+});
+
+test('taking back a machine by either of its two names takes back all of it', async (t) => {
+  for (const name of ['lap', 'laptop']) {
+    const { devbox, laptop } = await two(t, {}, { config: { hosts: [{ name: 'lap', ssh: 'lap' }] } });
+    await pairUp(devbox, laptop, ['y', 'y', '']);
+    await pairUp(laptop, devbox, ['y', 'y', '']);
+    changeMachines(devbox.folders.machines, (all) => all.map((m) => ({ ...m, host: 'lap' })));
+    const status = (await devbox.run(['link'])).stdout;
+    assert.match(status, / {2}laptop {2}list, read, message;[^]* {2}lap {2}list, read, message; ssh for the rest/);
+
+    const said = await devbox.run(['unpair', name]);
+    assert.match(said.stdout, /may not ask this machine any more[^]*asks laptop for nothing any more/, name);
+    assert.deepStrictEqual(readPeers(devbox.folders.gate), [], name);
+    assert.deepStrictEqual(readMachines(devbox.folders.machines), [], name);
+    assert.deepStrictEqual(readPeers(laptop.folders.gate), [], 'and the other one was told');
+  }
 });
 
 test('one machine by two ways is one row: the link for what it may, ssh for the rest, and never one for the other', async (t) => {

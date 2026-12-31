@@ -122,14 +122,14 @@ function route(m: Machine, { random = false, udp = true } = {}): void {
   );
 }
 
-const argv = (m: Machine, line: readonly string[]) => [
+const argv = (m: Machine, line: readonly string[], script = 'dist/agents.js') => [
   'exec',
   '-i',
   '--workdir',
   '/code/shop',
   at(m),
   'node',
-  `/app/dist/agents.js`,
+  `/app/${script}`,
   ...line,
 ];
 
@@ -140,8 +140,10 @@ function run(m: Machine, ...line: string[]) {
 }
 
 /** A command that goes on, line by line. */
-function start(m: Machine, ...line: string[]) {
-  const child = cp.spawn('docker', argv(m, line), { stdio: ['pipe', 'pipe', 'inherit'] });
+const start = (m: Machine, ...line: string[]) => follow(argv(m, line));
+
+function follow(args: readonly string[]) {
+  const child = cp.spawn('docker', args, { stdio: ['pipe', 'pipe', 'inherit'] });
   const all: { at: number; said: Record<string, never> }[] = [];
   readline
     .createInterface({ input: child.stdout })
@@ -303,6 +305,18 @@ const CASES: Record<string, () => Promise<void>> = {
     assert.strictEqual(run('laptop', 'ls').hosts[1].error === null, false);
     watching.child.kill();
     await pair();
+  },
+  // The last one, because its invitation stays open.
+  strangers: async () => {
+    const inviting = start('devbox', 'pair', '--json', '--allow', 'list');
+    await inviting.find((l) => l.event === 'invitation');
+    const strangers = follow(argv('laptop', [String(run('devbox', 'link').key), RELAY], 'ci/strangers.ts'));
+    const { held } = (await strangers.find((l) => l.held)).said;
+    // Twice as many come as there are places. How many of those that lost theirs know it by now differs.
+    assert.ok(Number(held) >= 40, `${String(held)} connections of strangers`);
+    look(`an invitation is open and strangers hold ${String(held)} connections`);
+    strangers.child.stdin.end();
+    inviting.child.kill();
   },
 };
 

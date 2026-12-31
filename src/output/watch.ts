@@ -9,6 +9,7 @@ import type { HostReply } from '../reach/index.ts';
 import { sessionOf } from './json.ts';
 import { SCHEMA, type Session, type WatchEvent, type WatchLine } from './schema.ts';
 
+const MAX_KEPT = 8 * 1024 * 1024; // characters of sessions whose account fails, or a machine could add more for ever
 const LOCAL_SECONDS = 2; // one list here takes about a tenth of a second
 const REMOTE_SECONDS = 10; // each one is an ssh connection
 
@@ -83,7 +84,10 @@ export async function watch({
       if (error !== trouble) emit({ event: 'host', host: name, reachable: r.ok || r.code !== 'unreachable', error });
       trouble = error;
       if (r.ok) {
-        const kept = [...known.values()].filter((s) => failing.some((e) => e.account === s.account));
+        let room = MAX_KEPT;
+        const kept = [...known.values()].filter(
+          (s) => failing.some((e) => e.account === s.account) && (room -= JSON.stringify(s).length) >= 0,
+        );
         for (const e of diff(known, [...r.result.sessions.map((s) => sessionOf(name, s)), ...kept])) emit(e);
       }
       if (first && --pending === 0) emit({ event: 'ready' });

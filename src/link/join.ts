@@ -17,6 +17,8 @@ export interface LetIn {
   rights: Right[]; // what this one may ask it for
 }
 
+const ANSWER_MS = 6 * 60000; // the person there has five minutes
+
 const NOT_THAT = 'it broke the rules of pairing. Do not go on with this text';
 
 /**
@@ -32,7 +34,7 @@ export async function join(
 ): Promise<Reply<LetIn>> {
   const { own } = how;
   try {
-    const talk = await openTalk(machine, how);
+    const talk = await openTalk(machine, how, ANSWER_MS);
     try {
       /** The next answer, or why there is none. */
       const heard = async (): Promise<Reply<Fields>> => {

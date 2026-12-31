@@ -1,5 +1,6 @@
 /** The link between machines: switching it on and off, and seeing who is paired and what they did. */
 
+import path from 'node:path';
 import { setTimeout as pauseFor } from 'node:timers/promises';
 
 import { RIGHTS, type Right } from '../../gate/calls.ts';
@@ -21,7 +22,7 @@ import { loadRoad } from '../../road/load.ts';
 import { startServer } from '../../road/server.ts';
 import * as services from '../../service/index.ts';
 import { Failure, usage } from '../../util/errors.ts';
-import { readJson, writeJsonAtomic } from '../../util/files.ts';
+import { ownFolder, readJson, writeJsonAtomic } from '../../util/files.ts';
 import { partOf } from '../../util/parts.ts';
 import { count, errorText, fields, oneOf, text } from '../../util/unknown.ts';
 import type { CommandLine } from '../args.ts';
@@ -116,7 +117,8 @@ async function agree(parsed: CommandLine, h: Host, deps: Deps): Promise<void> {
     out(`${about}\n\n`);
     if (!(await isYes('Switch it on?', deps))) throw new Failure('refused: not switched on', 'refused');
   }
-  writeJsonAtomic(agreed, { link: true, relay, at: new Date(h.now()).toISOString() });
+  ownFolder(path.dirname(agreed)); // before anything else is in it
+  writeJsonAtomic(agreed, { link: true, relay, at: new Date(h.now()).toISOString() }, 0o600);
 }
 
 async function switchOn(parsed: CommandLine, h: Host, deps: Deps): Promise<number> {
@@ -204,7 +206,9 @@ function allow(parsed: CommandLine, h: Host, deps: Deps): number {
   if (!peer) throw notPaired(name, peers);
   const rights = rightsIn(words);
   const accounts = parsed.opts.account === undefined ? peer.accounts : accountsIn(parsed.opts.account, h);
-  savePeer(gate, { ...peer, rights, accounts });
+  // One that has not asked for too long is off the list. This yes counts from now, as a new one does.
+  const added = isUnused(gate, peer, h.now()) ? h.now() : peer.added;
+  savePeer(gate, { ...peer, rights, accounts, added });
   emit(parsed.opts, allowedView(peer.name, rights, accounts), json.answer({ name: peer.name, rights, accounts }));
   return 0;
 }
@@ -233,19 +237,23 @@ export async function unpair(parsed: CommandLine, deps: Deps): Promise<number> {
   if (!name || more.length) throw usage('agents unpair <name>');
   const { gate, machines } = linkFolders(context(deps.hostDeps).stateDir);
   const [peers, links] = [readPeers(gate), readMachines(machines)];
-  const peer = named(name, peers);
-  const linked = links.find((l) => l.host === name) ?? named(name, links);
-  if (!peer && !linked) throw notPaired(name, [...new Set([...peers, ...links])]);
-  if (peer) removePeer(gate, peer.key);
+  // One machine can have two names here, its own and that of a host in the config. Its key is the same for both.
+  const meant = [named(name, peers), links.find((l) => l.host === name) ?? named(name, links)];
+  const keys = new Set(meant.flatMap((m) => m?.key ?? []));
+  if (!keys.size) throw notPaired(name, [...new Set([...peers, ...links])]);
+  const off = peers.filter((p) => keys.has(p.key));
+  const left = links.filter((l) => keys.has(l.key));
+  for (const { key } of off) removePeer(gate, key);
   let told: boolean | null = null;
-  if (linked) {
-    changeMachines(machines, (all) => all.filter((m) => m.key !== linked.key));
+  if (left.length) {
+    changeMachines(machines, (all) => all.filter((m) => !keys.has(m.key)));
     if (deps.link) {
       const { client, open } = deps.link;
-      told = (await client().leave({ key: linked.key, open: () => open(linked) })).ok;
+      const answers = await Promise.all(left.map((l) => client().leave({ key: l.key, open: () => open(l) })));
+      told = answers.every((a) => a.ok);
     }
   }
-  const r = { name: peer?.name ?? linked?.name ?? name, peer: peer !== undefined, machine: linked !== undefined, told };
+  const r = { name: off[0]?.name ?? left[0]?.name ?? name, peer: off.length > 0, machine: left.length > 0, told };
   emit(parsed.opts, unpairedView(r), json.answer(r));
   return 0;
 }

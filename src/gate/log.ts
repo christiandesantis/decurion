@@ -51,7 +51,7 @@ export function lastCalls(
       if (!isText(at) || !isText(key) || !isText(op) || !isText(outcome)) continue;
       if (outcome === CODE_TWICE) codeTwiceAt = at;
       const whole = keys.find((k) => k.startsWith(key));
-      if (whole !== undefined) byKey.set(whole, { at, op, about: plainOrNull(text(about)), outcome });
+      if (whole !== undefined) byKey.set(whole, { at, op: plainName(op), about: plainOrNull(text(about)), outcome });
     }
   }
   return { byKey, codeTwiceAt };

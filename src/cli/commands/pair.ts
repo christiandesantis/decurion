@@ -21,7 +21,7 @@ import { relayProblem } from '../../util/relay.ts';
 import { errorText, isNumber, isText, needed, oneOf, shape, text } from '../../util/unknown.ts';
 import type { CommandLine } from '../args.ts';
 import type { Deps } from '../deps.ts';
-import { out } from '../output.ts';
+import { emit, tell } from '../output.ts';
 import { ask, isYes, onlyThePerson } from '../person.ts';
 import { interactive } from '../terminal.ts';
 import { rightsIn } from './link.ts';
@@ -29,8 +29,8 @@ import { rightsIn } from './link.ts';
 const WHY = 'decides which machine may reach which, so a session cannot use it. That is a rule and no wall';
 
 /** Print one step: a line of JSON for a program, or the words for a person. */
-function tell(parsed: CommandLine, line: PairLine, words: string): void {
-  out(parsed.opts.json ? `${JSON.stringify(json.answer(line))}\n` : `${words}\n`);
+function step(parsed: CommandLine, line: PairLine, words: string): void {
+  emit(parsed.opts, words, json.answer(line));
 }
 
 export async function pair(parsed: CommandLine, deps: Deps): Promise<number> {
@@ -67,7 +67,7 @@ async function letIn(parsed: CommandLine, h: Host, deps: Deps): Promise<number> 
     const { code, until } = isCode.read(await fromServer(server.next())) ?? {};
     if (code === undefined || until === undefined) throw new Failure('the link on this machine gave no code');
     const invitation = invitationText({ key, code, relay: text(relay) });
-    tell(
+    step(
       parsed,
       { event: 'invitation', text: invitation, until: new Date(until).toISOString() },
       view.invitationView(invitation),
@@ -77,7 +77,7 @@ async function letIn(parsed: CommandLine, h: Host, deps: Deps): Promise<number> 
     if (asking) {
       const names = [...readPeers(gate), ...readMachines(machines), ...others(deps)];
       const who = { ...asking, name: nameFor(asking.key, asking.name, names) };
-      tell(parsed, { event: 'asking', name: who.name, key: who.key, number: who.number }, view.askingView(who));
+      step(parsed, { event: 'asking', name: who.name, key: who.key, number: who.number }, view.askingView(who));
       const ended = server.next();
       ended.then(
         () => over.abort(),
@@ -132,7 +132,7 @@ async function choose(name: string, deps: Deps, signal: AbortSignal): Promise<Ri
   const isOwn = await isYes(`Is ${name} a machine of your own?`, deps, signal);
   const chosen = new Set<Right>(isOwn ? RIGHTS : ['list']);
   for (;;) {
-    out(`\n${view.rightsView(name, chosen)}\n`);
+    tell(`\n${view.rightsView(name, chosen)}`);
     const said = (await ask('Enter to allow what is ticked, a number to change one, n for no: ', deps, signal)).trim();
     if (!said) return RIGHTS.filter((r) => chosen.has(r));
     if (/^n(o)?$/i.test(said)) return [];
@@ -152,7 +152,7 @@ function finish(
     const peer = readPeers(gate).find((p) => p.name === ended.paired.name);
     const { name } = ended.paired;
     const rights = [...(peer?.rights ?? [])];
-    tell(parsed, { event: 'paired', name, rights, way: 'in' }, view.letInView(name, rights));
+    step(parsed, { event: 'paired', name, rights, way: 'in' }, view.letInView(name, rights));
     return 0;
   }
   throw new Failure(view.NOBODY[ended.nobody], ended.nobody === 'late' ? 'timeout' : 'refused');
@@ -164,11 +164,11 @@ async function beLetIn(parsed: CommandLine, h: Host, deps: Deps, pasted: string)
   const { gate, machines } = linkFolders(h.stateDir);
   const own = loadKey(gate);
   if (invited.key === own.id) throw usage('that is the text of this machine; paste it on the other one');
-  if (!parsed.opts.json) out(`${view.goingView(invited.relay)}\n`);
+  if (!parsed.opts.json) tell(view.goingView(invited.relay));
   const machine = { key: invited.key, open: () => roadThrough(gate, invited) };
   const answer = await join(machine, invited, deps.here, talking(own), ({ name, number }) => {
     const calls = nameFor(invited.key, name, []);
-    tell(parsed, { event: 'number', name: calls, number }, view.numberView(calls, number));
+    step(parsed, { event: 'number', name: calls, number }, view.numberView(calls, number));
   });
   if (!answer.ok) throw new Failure(answer.error, answer.code);
   const { rights } = answer.result;
@@ -186,7 +186,7 @@ async function beLetIn(parsed: CommandLine, h: Host, deps: Deps, pasted: string)
   // The same machine may be in the config, for ssh. Only its key says so.
   const [bound = linked] = await bindHosts([linked], machines, deps);
   const name = bound.host ?? bound.name;
-  tell(parsed, { event: 'paired', name, rights, way: 'out' }, view.wasLetInView(name, rights, bound.host !== null));
+  step(parsed, { event: 'paired', name, rights, way: 'out' }, view.wasLetInView(name, rights, bound.host !== null));
   return 0;
 }
 

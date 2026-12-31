@@ -58,6 +58,7 @@ export async function startServer({
     isAnybody: gate.isAnybody,
     // A stranger may come as far as the gate only while an invitation is open.
     isWelcome: (key) => isPeer(key) || gate.isInviting(),
+    isPaired: isPeer,
     serve: (stream, from) => void gate.serve(stream, from),
   });
 

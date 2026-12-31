@@ -66,14 +66,14 @@ export function noteSeen(folder: string, key: string, now: number): void {
   if (now - lastSeen(folder, key) < SEEN_EVERY_MS) return;
   const known = new Set(readPeers(folder).map((p) => p.key));
   const seen = Object.entries(fields(readJson(seenFile(folder)))).filter(([k]) => known.has(k));
-  writeJsonAtomic(seenFile(folder), { ...Object.fromEntries(seen), [key]: now });
+  writeJsonAtomic(seenFile(folder), { ...Object.fromEntries(seen), [key]: now }, 0o600);
 }
 
 function writePeers(folder: string, peers: readonly Peer[]): void {
   // Whoever was on a list that cannot be read would be gone after this.
   if (fs.existsSync(peersFile(folder)) && !isFields(readJson(peersFile(folder))))
     throw new Error(`${peersFile(folder)} cannot be read; put it right or delete it first`);
-  writeJsonAtomic(peersFile(folder), { peers });
+  writeJsonAtomic(peersFile(folder), { peers }, 0o600);
 }
 
 /** Let a machine in, or change what it may do. */
