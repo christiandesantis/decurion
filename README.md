@@ -245,7 +245,8 @@ See [docs/json.md](docs/json.md).
   Code and a stand-in for its API, but nobody uses it there every day yet.
 - The link is new. It was tried in CI on Linux, macOS and Windows, and in containers behind routers, with sleep, a
   killed server and no UDP. Nobody has used it for days yet, on a real laptop or behind a real router at home. On
-  Windows it runs only while a window is open.
+  Windows it runs only while a window is open. A machine that hangs is given up after 25 seconds, or 60 for a
+  conversation, a search or a message, and the other machines are shown all the same.
 - Not tried yet with the real app or editor: sending a message to a session of the Desktop app, taking one on, sessions
   that app runs on its own computer, and VS Code. Listing sessions of the app was tried.
 - Several accounts are for keeping things apart, such as work and private. Decurion does not move work
