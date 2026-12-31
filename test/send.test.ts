@@ -500,26 +500,32 @@ test('part of a name on another host does not win over an account here that cann
   assert.ok(calls.every((c) => c.req.op === 'find'));
 });
 
-test('a message that waits in the inbox of a session that hangs is not called undelivered', async (t) => {
-  const h = fleetHost(t);
-  const held: net.Socket[] = [];
-  // As one that was suspended: the system takes the message for it, and it reads nothing.
-  const server = net.createServer({ allowHalfOpen: true, pauseOnConnect: true }, (c) => held.push(c));
-  await new Promise<void>((r) => server.listen(h.sock, r));
-  t.after(() => server.close());
-  const { message } = send.build({ sender: terminal, target: at('devbox', 'work'), body: 'once only', id: 'mid-3' });
-  await assert.rejects(host.handle({ op: 'send', query: 'api-review', message }, h.deps), (e: Failure) => {
-    assert.match(e.message, /has the message and has not read it.*may still/);
-    return !e.message.includes('could not deliver');
-  });
-  const [one] = held;
-  const read = await new Promise<string>((resolve) => {
-    one.once('data', (d) => {
-      resolve(d.toString());
+test(
+  'a message that waits in the inbox of a session that hangs is not called undelivered',
+  { skip: WINDOWS && 'a pipe there takes nothing that is not read' },
+  async (t) => {
+    const h = fleetHost(t);
+    const held: net.Socket[] = [];
+    // As one that was suspended: the system takes the message for it, and it reads nothing.
+    const server = net.createServer({ allowHalfOpen: true, pauseOnConnect: true }, (c) => held.push(c));
+    await new Promise<void>((r) => server.listen(h.sock, r));
+    t.after(() => {
+      for (const c of held) c.destroy();
+      server.close();
     });
-    one.on('error', () => {});
-    one.resume();
-  });
-  assert.match(read, /once only/);
-  one.destroy();
-});
+    const { message } = send.build({ sender: terminal, target: at('devbox', 'work'), body: 'once only', id: 'mid-3' });
+    await assert.rejects(host.handle({ op: 'send', query: 'api-review', message }, h.deps), (e: Failure) => {
+      assert.match(e.message, /has the message and has not read it.*may still/);
+      return !e.message.includes('could not deliver');
+    });
+    const [one] = held;
+    const read = await new Promise<string>((resolve) => {
+      one.once('data', (d) => {
+        resolve(d.toString());
+      });
+      one.on('error', () => {});
+      one.resume();
+    });
+    assert.match(read, /once only/);
+  },
+);
