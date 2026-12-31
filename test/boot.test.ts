@@ -262,3 +262,26 @@ test('boot: a job that keeps no name is respawned, and the log says how to name 
     /aaaa0006 moved-to-bg \(snapshot\): respawned \(its background job keeps no name/,
   );
 });
+
+test('an account that cannot be looked at keeps what was noted of it, and the others are noted anew', async (t) => {
+  const { h, base, work } = rebooted(t);
+  await host.boot(h);
+  const file = path.join(h.stateDir, 'running.json');
+  write(file, {
+    savedAt: 1,
+    roots: { [base]: [{ id: 'aaaa0001' }], [work]: [{ id: 'bbbb0001' }] },
+    others: { [base]: ['one'], [work]: ['two'] },
+  });
+  write(path.join(work, 'sessions/88.json'), { pid: 88, kind: 'bg', jobId: 'bbbb0002', sessionId: 'x', name: 'n' });
+  h.isLive = (pid) => {
+    if (pid === 77) throw new Error('it does not answer');
+    return pid === 88;
+  };
+  const r = await host.snapshot(h);
+  assert.ok(r.saved);
+  assert.deepStrictEqual(r.failed, [{ account: 'default', error: 'it does not answer' }]);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const ids = (dir: string) => saved.roots[dir].map((e: { id: string }) => e.id);
+  assert.deepStrictEqual([ids(base), ids(work)], [['aaaa0001'], ['bbbb0002']]);
+  assert.deepStrictEqual(saved.others, { [base]: ['one'], [work]: [] });
+});
