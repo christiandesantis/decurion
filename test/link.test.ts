@@ -16,7 +16,8 @@ import { listenOn } from '../src/gate/listen.ts';
 import { removePeer, savePeer, type Peer } from '../src/gate/peers.ts';
 import { tokenFile, workerSocket } from '../src/gate/worker.ts';
 import { handle } from '../src/host/index.ts';
-import { createClient, type Machine } from '../src/link/client.ts';
+import { createClient } from '../src/link/client.ts';
+import type { Machine } from '../src/link/talk.ts';
 import { UNREAD } from '../src/link/view.ts';
 import { startWorker } from '../src/link/worker.ts';
 import { fakeExec, hostDeps, row, socketPath, tmpHome, WINDOWS, WORK, write, writeKey } from './helpers.ts';
@@ -127,15 +128,16 @@ async function devbox(t: TestContext) {
   };
 }
 
-/** Send one line as it is, and give the lines that come back. */
-async function raw(machine: Machine, line: string): Promise<string[]> {
+/** Send one line as it is, and give the lines that come back, or only the first. */
+async function raw(machine: Machine, line: string, { first = false } = {}): Promise<string[]> {
   const road = await machine.open();
   road.on('error', () => {});
   road.write(`${line}\n`);
   const lines: string[] = [];
   try {
-    for await (const l of linesOf(road, 1e7)) lines.push(l);
+    for await (const l of linesOf(road, 1e7)) if (lines.push(l) && first) break;
   } catch {}
+  road.destroy();
   return lines;
 }
 
@@ -320,7 +322,7 @@ test('an unknown call, and one that starts or steers, needs a right that nobody 
 /** One call as a client of another make would send it: the first answer, once the gate has told its time. */
 async function ask(machine: Machine, own: OwnKey, body: string, change = (line: string) => line) {
   const first = signRequest(own, machine.key, '', 0, body);
-  const [hello = ''] = await raw(machine, JSON.stringify(first));
+  const [hello = ''] = await raw(machine, JSON.stringify(first), { first: true });
   const { again } = JSON.parse(openAnswer(hello, machine.key, first.nonce, 0) ?? '{}');
   const request = signRequest(own, machine.key, again.epoch, again.now, body);
   const line = (await raw(machine, change(JSON.stringify(request)))).at(0);
@@ -365,7 +367,7 @@ test('a call is good once, for a moment, and only for this run of the gate', asy
   let copy = '';
   const said = await ask(machine, own, callBody('list', {}), (line) => (copy = line));
   assert.strictEqual(said.ok, true);
-  const replay = async () => JSON.parse(JSON.parse((await raw(machine, copy))[0] ?? '{}').body);
+  const replay = async () => JSON.parse(JSON.parse((await raw(machine, copy, { first: true }))[0] ?? '{}').body);
   assert.match((await replay()).error, /was made before/);
   clock.ahead = 5 * 60000;
   assert.ok((await replay()).again, 'too late');

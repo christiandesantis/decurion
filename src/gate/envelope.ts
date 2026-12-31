@@ -46,8 +46,16 @@ function sealed(kind: 'request' | 'answer', parts: readonly (string | number)[])
 const ofRequest = (r: Omit<SignedRequest, 'sig'>) => sealed('request', [r.to, r.from, r.epoch, r.at, r.nonce, r.body]);
 const ofAnswer = (a: Omit<SignedAnswer, 'sig'>) => sealed('answer', [a.from, a.re, a.n, a.body]);
 
-export function signRequest(own: OwnKey, to: string, epoch: string, at: number, body: string): SignedRequest {
+/** `body` can be made from the number of the request, for what has to belong to this one alone. */
+export function signRequest(
+  own: OwnKey,
+  to: string,
+  epoch: string,
+  at: number,
+  what: string | ((nonce: string) => string),
+): SignedRequest {
   const nonce = crypto.randomBytes(16).toString('base64url');
+  const body = typeof what === 'string' ? what : what(nonce);
   const request = { v: PROTOCOL, to, from: own.id, epoch, at, nonce, body };
   return { ...request, sig: own.sign(ofRequest(request)) };
 }

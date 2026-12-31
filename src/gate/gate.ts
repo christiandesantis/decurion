@@ -10,6 +10,7 @@
  *   3. it was made now, for this run of the gate, and is seen for the first time;
  *   4. both sides speak a common version;
  *   5. the peer has the right that the call needs. A call that is not known here has none.
+ * A machine that wants to be let in goes another way after the third: see pairing.ts.
  * Whoever fails the first gets no answer at all. Every other answer is signed.
  */
 
@@ -17,13 +18,14 @@ import crypto from 'node:crypto';
 import type { Duplex } from 'node:stream';
 
 import { errorText, text } from '../util/unknown.ts';
-import { callIn, outdated, rightFor, type Call } from './calls.ts';
+import { callIn, LEAVE, outdated, PAIR, refusal, rightFor, type Call } from './calls.ts';
 import { openRequest, signAnswer, type SignedRequest } from './envelope.ts';
 import { loadKey } from './keys.ts';
 import { createLimits } from './limits.ts';
 import { firstLine, writeLine } from './lines.ts';
 import { openLog } from './log.ts';
-import { noteSeen, peerWith, readPeers, type Peer } from './peers.ts';
+import { createPairing, type Pairing } from './pairing.ts';
+import { noteSeen, peerWith, readPeers, removePeer, savePeer, type Peer } from './peers.ts';
 import { piecesOf } from './pieces.ts';
 import { askWorker } from './worker.ts';
 
@@ -44,6 +46,9 @@ export interface From {
 export interface Gate {
   id: string; // the public key of this machine
   serve: (stream: Duplex, from: From) => Promise<void>;
+  invite: Pairing['invite'];
+  /** Whether anybody can get an answer here: a machine is paired, or an invitation is open. */
+  isAnybody: () => boolean;
 }
 
 type Say = (body: string) => Promise<void>;
@@ -60,10 +65,6 @@ interface Refused {
   op: string;
   no: string;
   body: string;
-}
-
-function refusal(error: string, code = 'refused'): string {
-  return JSON.stringify({ ok: false, error, code });
 }
 
 export function createGate({
@@ -84,6 +85,14 @@ export function createGate({
   const open = new Map<string, number>(); // by peer, the calls under way
   const strangers = createLimits(now); // whoever is not known to be paired
   const paired = createLimits(now);
+  const pairing = createPairing({
+    own: own.id,
+    save: (peer) => {
+      savePeer(folder, peer);
+    },
+    now,
+    alive,
+  });
 
   /** Whether a request is new, and noted from now on. */
   function isFirst({ from, nonce }: SignedRequest): boolean {
@@ -94,23 +103,35 @@ export function createGate({
     return first;
   }
 
+  const isAnybody = () => readPeers(folder).length > 0 || pairing.isOpen();
+
+  /** Whether a request was made now, and for this run of the gate. */
+  const isNow = (request: SignedRequest) => request.epoch === epoch && Math.abs(now() - request.at) <= WINDOW_MS;
+
+  const olderSide = (call: Call): string | null => {
+    const old = outdated(call);
+    return old && refusal(`update agents on ${old === 'there' ? 'this machine' : 'that machine'}`);
+  };
+
   function judge(request: SignedRequest): Admitted | Refused {
     const peer = peerWith(folder, request.from, now());
     const no = (outcome: string, body: string, op = ''): Refused => ({ peer, op, no: outcome, body });
     if (!peer)
       return no('not paired', refusal('that machine does not know this one, or not any more; pair them again'));
-    if (request.epoch !== epoch || Math.abs(now() - request.at) > WINDOW_MS)
-      return no('again', JSON.stringify({ ok: false, again: { epoch, now: now() } }));
     if (!isFirst(request)) return no('seen before', refusal('that call was made before, or there were too many'));
     const call = callIn(request.body);
     if (!call) return no('unreadable', refusal('that machine cannot read the call'));
-    const old = outdated(call);
-    if (old)
-      return no('version', refusal(`update agents on ${old === 'there' ? 'this machine' : 'that machine'}`), call.op);
+    const old = olderSide(call);
+    if (old) return no('version', old, call.op);
+    if (call.op === LEAVE) return { peer, call };
     const right = rightFor(call.op, call.ask);
     if (!right) return no('unknown', refusal('that machine does not know this call; update agents there'), call.op);
     if (!peer.rights.includes(right))
-      return no('no right', refusal(`that machine does not allow this one to ${right}`), call.op);
+      return no(
+        'no right',
+        refusal(`that machine does not allow this one to ${right}`, 'refused', { rights: peer.rights }),
+        call.op,
+      );
     if ((open.get(peer.key) ?? 0) >= MAX_OPEN_EACH) return no('busy', refusal('too many calls at once'), call.op);
     return { peer, call };
   }
@@ -163,16 +184,20 @@ export function createGate({
     return outcome === 'done' && !told ? 'gone' : outcome;
   }
 
-  async function answer(request: SignedRequest, stream: Duplex): Promise<void> {
+  /** Let a machine off the list that asks for it: it can only take from itself. */
+  async function leave({ peer }: Admitted, say: Say): Promise<string> {
+    removePeer(folder, peer.key);
+    await say(JSON.stringify({ ok: true, result: { left: true } }));
+    return 'done';
+  }
+
+  async function answer(request: SignedRequest, stream: Duplex, say: Say): Promise<void> {
     const began = now();
-    let n = 0;
-    const say: Say = (body) => writeLine(stream, JSON.stringify(signAnswer(own, request.nonce, n++, body)), STUCK_MS);
     const verdict = judge(request);
     const { peer } = verdict;
     if (!peer) log.stranger(request.from);
     if ('no' in verdict) {
-      if (peer && verdict.no !== 'again')
-        log.call({ peer: peer.name, key: peer.key, op: verdict.op, about: null, outcome: verdict.no, ms: 0 });
+      if (peer) log.call({ peer: peer.name, key: peer.key, op: verdict.op, about: null, outcome: verdict.no, ms: 0 });
       await say(verdict.body);
       return;
     }
@@ -180,7 +205,7 @@ export function createGate({
     open.set(request.from, (open.get(request.from) ?? 0) + 1);
     let outcome = 'gone';
     try {
-      outcome = await relay(verdict, stream, say);
+      outcome = await (verdict.call.op === LEAVE ? leave(verdict, say) : relay(verdict, stream, say));
     } finally {
       open.set(request.from, (open.get(request.from) ?? 1) - 1);
       const { name, key } = verdict.peer;
@@ -189,34 +214,73 @@ export function createGate({
     }
   }
 
-  /** The request on a stream; null when it is none that is meant for this machine. */
+  /** A machine that wants to be let in, on a stream of its own until that is over. */
+  async function pair(request: SignedRequest, call: Call, stream: Duplex, say: Say): Promise<void> {
+    const old = olderSide(call);
+    if (old) {
+      await say(old);
+      return;
+    }
+    const closed = new AbortController();
+    stream.once('close', () => {
+      closed.abort();
+    });
+    const next = async () => {
+      const line = await firstLine(stream, MAX_REQUEST, REQUEST_MS);
+      const more = line === null ? null : openRequest(line);
+      const same = more?.to === own.id && more.from === request.from && isNow(more) && more.nonce !== request.nonce;
+      return same ? callIn(more.body) : null;
+    };
+    const began = now();
+    const outcome = await pairing.serve(request, call, { say, next, closed: closed.signal });
+    if (outcome === null) log.stranger(request.from);
+    else log.call({ peer: '', key: request.from, op: PAIR, about: null, outcome, ms: now() - began });
+  }
+
+  /** The request on a stream; null when it is none that is meant for this machine, or from another one than the road says. */
   async function requestOn(stream: Duplex, from: From): Promise<SignedRequest | null> {
-    // A machine that the road has recognised as paired has a place that no stranger can take.
-    const known = from.key !== null && peerWith(folder, from.key, now()) !== null;
-    const place = (known ? paired : strangers).enter(stream, from.address);
-    if (!place) return null;
     const line = await firstLine(stream, MAX_REQUEST, REQUEST_MS);
-    place.leave();
     const request = line === null ? null : openRequest(line);
-    const meant = request?.to === own.id && (from.key === null || request.from === from.key);
-    if (!meant || !peerWith(folder, request.from, now())) strangers.wrong(from.address);
-    return meant ? request : null;
+    return request?.to === own.id && (from.key === null || request.from === from.key) ? request : null;
   }
 
   async function serve(stream: Duplex, from: From): Promise<void> {
     stream.on('error', () => {}); // it closes too, which is what counts
-    const request = readPeers(folder).length ? await requestOn(stream, from) : null;
-    if (!request) {
+    // A machine that the road has recognised as paired has a place that no stranger can take.
+    const known = from.key !== null && peerWith(folder, from.key, now()) !== null;
+    const place = isAnybody() ? (known ? paired : strangers).enter(stream, from.address) : null;
+    if (!place) {
       stream.destroy();
       return;
     }
     try {
-      await answer(request, stream);
-      stream.end();
+      for (let tries = 0; tries < 2; tries++) {
+        const request = await requestOn(stream, from);
+        const call = request && callIn(request.body);
+        const wants = call?.op === PAIR;
+        if (!request || !(wants || peerWith(folder, request.from, now()))) strangers.wrong(from.address);
+        if (!request) break;
+        let n = 0;
+        const say: Say = (body) =>
+          writeLine(stream, JSON.stringify(signAnswer(own, request.nonce, n++, body)), STUCK_MS);
+        // Only for one who may go on from here; to anybody else it says no, whatever the time.
+        if ((wants || peerWith(folder, request.from, now())) && !isNow(request)) {
+          await say(JSON.stringify({ ok: false, again: { epoch, now: now() } }));
+          continue;
+        }
+        place.leave();
+        if (call && wants) await pair(request, call, stream, say);
+        else await answer(request, stream, say);
+        stream.end();
+        return;
+      }
+      stream.destroy();
     } catch {
       stream.destroy();
+    } finally {
+      place.leave();
     }
   }
 
-  return { id: own.id, serve };
+  return { id: own.id, serve, invite: pairing.invite, isAnybody };
 }
