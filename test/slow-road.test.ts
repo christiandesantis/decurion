@@ -261,6 +261,8 @@ test('a machine that only says that it is alive is given up, and the list names 
   assert.strictEqual(!answer.ok && answer.error, why);
   await wait(400);
   assert.ok(closed, 'the road that came later is not left open');
+  const nowhere = await client.call({ key: devbox.key, open: () => new Promise(() => {}) }, 'list', {});
+  assert.strictEqual(!nowhere.ok && nowhere.error, why);
 });
 
 test('a worker that hangs is told of by its gate, and a watch may go on for as long as it likes', async (t) => {
