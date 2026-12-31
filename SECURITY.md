@@ -16,9 +16,15 @@ one that gets fixes.
   that makes `agents` run something, write somewhere, or pass off words as yours.
 - A way around a question that Claude Code wants a person to answer: trust, a permission, a sign-in.
 - Something that `agents` ends, overwrites or sends on without having been asked.
+- [The link](docs/link.md): a machine that gets an answer without having been paired, or more than it was allowed,
+  or still something after it was taken back; a way to be let in without the person's yes, or to make another
+  number look right; a stranger who keeps a paired machine out.
 
 ## What does not
 
 - Whoever can run programs as you can do all that you can, with or without Decurion. So can a machine
-  that you have given your ssh key.
+  that you have given your ssh key. That includes letting a machine in over the link: `agents pair` refuses a
+  session, which is a rule and no wall.
+- What a machine that you paired does with what you allowed it. `read` is everything that was ever said.
+- That a relay sees which machines talk, when and how much.
 - What Claude itself does with a message it was sent. Its own permissions decide that.

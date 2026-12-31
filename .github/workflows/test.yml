@@ -293,6 +293,12 @@ jobs:
       - run: npm run build
       - run: npm install --global --no-audit --no-fund ./package/decurion.tgz ./package/decurion-link.tgz
       - run: LINK_AGENTS="$(npm root --global)/decurion/dist/agents.js" node --test --test-timeout=240000 ci/link.ts
+      # An invented later version on either side.
+      - if: matrix.os == 'ubuntu-latest'
+        run: |
+          node ci/later.ts "$RUNNER_TEMP/later"
+          LINK_OTHER="$RUNNER_TEMP/later/dist/agents.js" node --test --test-timeout=240000 ci/link.ts
+          LINK_AGENTS="$RUNNER_TEMP/later/dist/agents.js" LINK_OTHER="$PWD/dist/agents.js" node --test --test-timeout=240000 ci/link.ts
 
   networks:
     name: Two machines behind two routers
