@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { readPeers } from '../src/gate/peers.ts';
-import { readMachines } from '../src/link/machines.ts';
+import { changeMachines, readMachines } from '../src/link/machines.ts';
 import { row, socketPath, WINDOWS, write, writeKey, type Arrived } from './helpers.ts';
 import { machine, network, type MachineOptions } from './network.ts';
 
@@ -178,6 +178,23 @@ test('taking back: at once, on either side, and the other one is told when it ca
   await pairUp(devbox, laptop, ['y', 'y', '']);
   assert.match((await laptop.run(['unpair', 'devbox'])).stdout, /devbox has taken it off its list/);
   assert.deepStrictEqual([readPeers(devbox.folders.gate), readMachines(laptop.folders.machines)], [[], []]);
+});
+
+test('taking back a machine by either of its two names takes back all of it', async (t) => {
+  for (const name of ['lap', 'laptop']) {
+    const { devbox, laptop } = await two(t, {}, { config: { hosts: [{ name: 'lap', ssh: 'lap' }] } });
+    await pairUp(devbox, laptop, ['y', 'y', '']);
+    await pairUp(laptop, devbox, ['y', 'y', '']);
+    changeMachines(devbox.folders.machines, (all) => all.map((m) => ({ ...m, host: 'lap' })));
+    const status = (await devbox.run(['link'])).stdout;
+    assert.match(status, / {2}laptop {2}list, read, message;[^]* {2}lap {2}list, read, message; ssh for the rest/);
+
+    const said = await devbox.run(['unpair', name]);
+    assert.match(said.stdout, /may not ask this machine any more[^]*asks laptop for nothing any more/, name);
+    assert.deepStrictEqual(readPeers(devbox.folders.gate), [], name);
+    assert.deepStrictEqual(readMachines(devbox.folders.machines), [], name);
+    assert.deepStrictEqual(readPeers(laptop.folders.gate), [], 'and the other one was told');
+  }
 });
 
 test('one machine by two ways is one row: the link for what it may, ssh for the rest, and never one for the other', async (t) => {

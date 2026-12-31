@@ -233,19 +233,23 @@ export async function unpair(parsed: CommandLine, deps: Deps): Promise<number> {
   if (!name || more.length) throw usage('agents unpair <name>');
   const { gate, machines } = linkFolders(context(deps.hostDeps).stateDir);
   const [peers, links] = [readPeers(gate), readMachines(machines)];
-  const peer = named(name, peers);
-  const linked = links.find((l) => l.host === name) ?? named(name, links);
-  if (!peer && !linked) throw notPaired(name, [...new Set([...peers, ...links])]);
-  if (peer) removePeer(gate, peer.key);
+  // One machine can have two names here, its own and that of a host in the config. Its key is the same for both.
+  const meant = [named(name, peers), links.find((l) => l.host === name) ?? named(name, links)];
+  const keys = new Set(meant.flatMap((m) => m?.key ?? []));
+  if (!keys.size) throw notPaired(name, [...new Set([...peers, ...links])]);
+  const off = peers.filter((p) => keys.has(p.key));
+  const left = links.filter((l) => keys.has(l.key));
+  for (const { key } of off) removePeer(gate, key);
   let told: boolean | null = null;
-  if (linked) {
-    changeMachines(machines, (all) => all.filter((m) => m.key !== linked.key));
+  if (left.length) {
+    changeMachines(machines, (all) => all.filter((m) => !keys.has(m.key)));
     if (deps.link) {
       const { client, open } = deps.link;
-      told = (await client().leave({ key: linked.key, open: () => open(linked) })).ok;
+      const answers = await Promise.all(left.map((l) => client().leave({ key: l.key, open: () => open(l) })));
+      told = answers.every((a) => a.ok);
     }
   }
-  const r = { name: peer?.name ?? linked?.name ?? name, peer: peer !== undefined, machine: linked !== undefined, told };
+  const r = { name: off[0]?.name ?? left[0]?.name ?? name, peer: off.length > 0, machine: left.length > 0, told };
   emit(parsed.opts, unpairedView(r), json.answer(r));
   return 0;
 }
