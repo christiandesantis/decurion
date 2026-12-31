@@ -5,8 +5,13 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { invitationText, newCode } from '../src/gate/invitation.ts';
+import { loadKey } from '../src/gate/keys.ts';
 import { readPeers } from '../src/gate/peers.ts';
+import { talking } from '../src/link/client.ts';
 import { changeMachines, readMachines } from '../src/link/machines.ts';
+import { openTalk } from '../src/link/talk.ts';
+import { linkWay } from '../src/reach/link.ts';
 import { row, socketPath, WINDOWS, write, writeKey, type Arrived } from './helpers.ts';
 import { machine, network, type MachineOptions } from './network.ts';
 
@@ -178,6 +183,38 @@ test('taking back: at once, on either side, and the other one is told when it ca
   await pairUp(devbox, laptop, ['y', 'y', '']);
   assert.match((await laptop.run(['unpair', 'devbox'])).stdout, /devbox has taken it off its list/);
   assert.deepStrictEqual([readPeers(devbox.folders.gate), readMachines(laptop.folders.machines)], [[], []]);
+});
+
+test('what another machine or a pasted text says does not steer the terminal, nor look like a line of ours', async (t) => {
+  const escape = '\x1b]52;c;eA==\x07\x1b[2J';
+  const { devbox, laptop } = await two(t);
+  const text = invitationText({ key: devbox.key, code: newCode(), relay: `https://relay.example/${escape}` });
+  const pasted = await laptop.run(['pair', text]);
+  assert.match(pasted.stdout, /through the relay https:\/\/relay\.example\/\.\.\./);
+
+  await pairUp(devbox, laptop, ['y', 'y', '']);
+  const link = linkWay(laptop.folders.gate, () => {});
+  const road = () => link.open(readMachines(laptop.folders.machines)[0]);
+  const talk = await openTalk({ key: devbox.key, open: road }, talking(loadKey(laptop.folders.gate)), 5000);
+  await talk.send('may', {});
+  await talk.next();
+  talk.close();
+  const other = await openTalk({ key: devbox.key, open: road }, talking(loadKey(laptop.folders.gate)), 5000);
+  await other.send(`x: done\n  backup  list${escape}`, {});
+  assert.strictEqual((await other.next())?.ok, false);
+  other.close();
+  let status = '';
+  while (!status.includes('unknown')) status = (await devbox.run(['link'])).stdout;
+  assert.match(status, /^ {2}laptop {2}list, read, message; last asked .*, x: done backup list: unknown$/m);
+
+  const picking = await laptop.run(['open'], [''], {
+    link: {
+      ...link,
+      client: () => ({ ...link.client(), call: async () => ({ ok: false, error: escape, code: 'failed' }) }),
+    },
+  });
+  assert.match(picking.stdout, /devbox: failed \(\)/);
+  for (const { stdout } of [pasted, picking]) assert.ok(!/[\x07\x1b]/.test(stdout), JSON.stringify(stdout));
 });
 
 test('taking back a machine by either of its two names takes back all of it', async (t) => {

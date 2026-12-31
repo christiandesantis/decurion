@@ -7,7 +7,7 @@ import { fanOut, hostFlag, hostOrder, pickHost, run } from '../../reach/index.ts
 import { onAccount } from './overview.ts';
 import type { CommandLine, Options } from '../args.ts';
 import type { Deps } from '../deps.ts';
-import { emit, out } from '../output.ts';
+import { emit, tell } from '../output.ts';
 import { fail, findTarget, onTarget, placeRequest, type Found } from '../target.ts';
 import { defaultAsk, interactive, terminalArgv } from '../terminal.ts';
 import * as json from '../../output/json.ts';
@@ -108,11 +108,11 @@ export async function trust(parsed: CommandLine, deps: Deps): Promise<number> {
   }
   if (!interactive(deps))
     throw new Failure('trust needs a person at a terminal; --print gives the command to run in one', 'refused');
-  out(`${harness} will ask whether you trust ${where}. Answer it, then leave with /exit.\n`);
+  tell(`${harness} will ask whether you trust ${where}. Answer it, then leave with /exit.`);
   const [bin, ...args] = argv;
   await deps.spawn(bin, args, here ? { cwd: dir } : {});
   if (!(await ask()).trusted) throw new Failure(`${where} is still not trusted`, 'untrusted');
-  out(`${where} is trusted now\n`);
+  tell(`${where} is trusted now`);
   return 0;
 }
 
@@ -134,8 +134,8 @@ async function pickSession({ opts }: CommandLine, deps: Deps): Promise<Found | n
   const down = hosts.flatMap((h) =>
     h.ok ? [] : [`${h.host}: ${h.code === 'unreachable' ? 'unreachable' : 'failed'} (${h.error})`],
   );
-  out(
-    `${[rows.length ? view.pickView(rows) : 'no background sessions', ...(down.length ? ['', ...down] : [])].join('\n')}\n`,
+  tell(
+    [rows.length ? view.pickView(rows) : 'no background sessions', ...(down.length ? ['', ...down] : [])].join('\n'),
   );
   if (!rows.length) return null;
   const text = (await (deps.ask ?? defaultAsk)(`open which (1-${rows.length}, Enter for none): `)).trim();
@@ -161,7 +161,7 @@ export async function open(parsed: CommandLine, deps: Deps): Promise<number> {
     );
   const t = query ? await findTarget(query, opts, deps) : await pickSession(parsed, deps);
   if (!t) {
-    out('nothing opened\n');
+    tell('nothing opened');
     return 0;
   }
   const s = t.session;

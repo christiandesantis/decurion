@@ -10,9 +10,15 @@ export function out(s: string): void {
   write(s);
 }
 
+/** Print words for a person. Some may come from a session, another machine or a pasted text, so none steers the terminal. */
+export function tell(text: string): void {
+  out(`${visible(text)}\n`);
+}
+
 /** Print an answer: the text for a person, or with --json the data. */
 export function emit(opts: { json?: boolean | undefined }, text: string, data: object): void {
-  out(opts.json ? `${JSON.stringify(data)}\n` : `${visible(text)}\n`);
+  if (opts.json) out(`${JSON.stringify(data)}\n`);
+  else tell(text);
 }
 
 /** Let some time pass. */
