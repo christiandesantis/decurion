@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert';
+import cp from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Host } from '../src/host/context.ts';
 import type { Env } from '../src/util/programs.ts';
 import * as host from './parts.ts';
-import { WORK, tmpHome, write, dirs, fakeExec, hostDeps } from './helpers.ts';
+import { WINDOWS, WORK, tmpHome, write, dirs, fakeExec, hostDeps } from './helpers.ts';
 
 const HOUR = 3600 * 1000;
 
@@ -306,3 +307,26 @@ test('a name in the log of boot stays on its line and steers no terminal', async
   assert.strictEqual(log.trimEnd().split('\n').length, plan.length);
   assert.doesNotMatch(log, /[\x00-\x09\x0b-\x1f]/);
 });
+
+test('boot runs no shell command again', async (t) => {
+  const { h, base, calls } = rebooted(t);
+  write(path.join(base, 'jobs/aaaa0001/state.json'), { state: 'done', sessionId: 'x', template: 'exec' });
+  const { plan } = await host.boot(h);
+  assert.match(plan.find((p) => p.id === 'aaaa0001')?.result ?? '', /^skipped: a shell command/);
+  assert.ok(!calls.some((c) => c.args[0] === 'respawn' && c.args[1] === 'aaaa0001'));
+});
+
+test(
+  'a process number that something else has by now is no session',
+  { skip: WINDOWS && 'it asks another program there' },
+  (t) => {
+    const run = (name: string) => {
+      const child = cp.spawn('sleep', ['30'], { argv0: name });
+      t.after(() => child.kill());
+      return child.pid ?? null;
+    };
+    const isLive = host.liveCheck(process.platform, host.runProgram, process.env);
+    const [ours, other] = [run('claude'), run('something')];
+    assert.deepStrictEqual([isLive(ours), isLive(other), isLive(null)], [true, false, false]);
+  },
+);
