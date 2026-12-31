@@ -22,6 +22,7 @@ import {
   hostDeps,
   cli,
   requestIn,
+  stubSsh,
   type Arrived,
 } from './helpers.ts';
 
@@ -461,4 +462,40 @@ test('send refuses a sleeping session before writing, an empty message, and a na
   const both = await cli(['send', 'e', 'hi', '--host', 'devbox'], { here: 'devbox', hostDeps: h.deps });
   assert.ok(both.error);
   assert.match(both.error.message, /"e" matches 2 sessions/);
+});
+
+test('a part of a name is not enough while an account cannot be listed: the session that was meant may be there', async (t) => {
+  const h = fleetHost(t);
+  const lines = await listener(t, h.sock);
+  const inner = h.deps.exec;
+  assert.ok(inner);
+  h.deps.exec = (bin, args, opts) =>
+    args[0] === 'agents' && !opts?.env?.CLAUDE_CONFIG_DIR
+      ? { code: 1, stdout: '', stderr: 'it hangs' }
+      : inner(bin, args, opts);
+  const say = (...argv: string[]) => cli(['send', ...argv], { here: 'devbox', hostDeps: h.deps, ssh: stubSsh().ssh });
+  for (const name of ['api', 'asleep-one']) {
+    const r = await say(name, 'hi');
+    assert.strictEqual(r.error?.code, 'failed', name);
+    assert.match(r.error.message, /sessions of the default account cannot be listed.*--account/);
+  }
+  assert.deepStrictEqual(lines, []);
+  assert.strictEqual((await say('api', 'hi', '--account', 'work')).code, 0);
+  assert.strictEqual((await say('api-review', 'hi')).code, 0);
+  assert.strictEqual((await say('wrk00001', 'hi')).code, 0);
+  assert.strictEqual(lines.length, 3);
+});
+
+test('part of a name on another host does not win over an account here that cannot be listed', async (t) => {
+  const h = fleetHost(t);
+  h.deps.exec = fakeExec({ home: h.home }).exec;
+  const inner = h.deps.exec;
+  h.deps.exec = (bin, args, opts) =>
+    args[0] === 'agents' ? { code: 1, stdout: '', stderr: 'it hangs' } : inner(bin, args, opts);
+  const far = { session: row({ name: 'build-docs' }), root: { account: 'default', dir: '/home/sam/.claude' } };
+  const { ssh, calls } = stubSsh({ laptop: () => ({ ok: true, result: { by: 'part', matches: [far], home: '/h' } }) });
+  const r = await cli(['send', 'build', 'hi'], { here: 'devbox', hostDeps: h.deps, ssh });
+  assert.strictEqual(r.error?.code, 'failed');
+  assert.match(r.error.message, /cannot be listed/);
+  assert.ok(calls.every((c) => c.req.op === 'find'));
 });
