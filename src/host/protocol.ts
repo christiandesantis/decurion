@@ -2,6 +2,10 @@
  * What a machine can be asked, and what it answers. Here that is a function call; between two
  * machines both travel as JSON, so each form is written as a guard that looks at what arrived, and
  * its type comes from the guard.
+ *
+ * The other machine may run another version. A request has to have exactly its form. An answer is read: a
+ * missing ability means no, an unknown word means `unknown` or whatever word its list has for all others,
+ * and a session that is still of no use is left out without taking the rest with it.
  */
 
 import { CLASSES, DIRECT, HARNESSES, MARKS, ORIGINS, REASONS } from '../harness/index.ts';
@@ -24,14 +28,21 @@ import type {
 } from '../harness/index.ts';
 import type { Code } from '../util/errors.ts';
 import {
+  allOf,
   either,
+  fields,
+  form,
   isFlag,
   isNumber,
   isText,
+  items,
   listOf,
+  needed,
   oneOf,
   orNull,
   shape,
+  textLike,
+  type Form,
   type Guard,
   type Guarded,
 } from '../util/unknown.ts';
@@ -39,13 +50,20 @@ import {
 const maybeText = orNull(isText);
 const maybeNumber = orNull(isNumber);
 
+// These end up in commands that a person pastes.
+const isAccount = textLike(/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
+const isId = textLike(/^[A-Za-z0-9][\w-]*$/);
+
+const isAnyHarness = oneOf([...HARNESSES, 'unknown'], 'unknown');
+
 /** What names a session on its host: account and conversation, and a pid when that is open twice. */
 export type LocalKey = `${string}/${string}`;
 
-const isLocalKey: Guard<LocalKey> = (v): v is LocalKey => isText(v) && v.includes('/');
+const hasKey = (v: unknown): v is LocalKey => isText(v) && /^[A-Za-z0-9][\w-]*\/[A-Za-z0-9][\w-]*(\+\w+)?$/.test(v);
+const isLocalKey: Form<LocalKey> = form(hasKey, (v) => (hasKey(v) ? v : undefined));
 
-const isRoot: Guard<RootRef> = shape({ account: isText, dir: isText });
-const isJob: Guard<JobFields> = shape({
+const isRoot: Form<RootRef> = shape({ account: isAccount, dir: isText });
+const isJob: Form<JobFields> = shape({
   state: maybeText,
   tempo: maybeText,
   detail: maybeText,
@@ -55,7 +73,7 @@ const isJob: Guard<JobFields> = shape({
   updatedAt: maybeText,
   result: maybeText,
 });
-const isMark: Guard<Mark> = shape({
+const isMark: Form<Mark> = shape({
   mark: oneOf(MARKS),
   at: isText,
   handoff: maybeText,
@@ -63,8 +81,8 @@ const isMark: Guard<Mark> = shape({
   wokenAt: maybeText,
   auto: isFlag,
 });
-const isSaid: Guard<Said> = shape({ at: maybeText, text: isText });
-const isSubagent: Guard<Subagent> = shape({
+const isSaid: Form<Said> = shape({ at: maybeText, text: needed(isText) });
+const isSubagent: Form<Subagent> = shape({
   id: isText,
   parent: maybeText,
   type: maybeText,
@@ -75,7 +93,7 @@ const isSubagent: Guard<Subagent> = shape({
   updatedAt: maybeText,
 });
 
-const isAbilities: Guard<Abilities> = shape({
+const isAbilities: Form<Abilities> = shape({
   read: isFlag,
   message: isFlag,
   prompt: isFlag,
@@ -87,14 +105,14 @@ const isAbilities: Guard<Abilities> = shape({
   take: isFlag,
   interrupt: isFlag,
 });
-const isAsk: Guard<Ask> = shape({
-  id: isText,
+const isAsk: Form<Ask> = shape({
+  id: needed(isText),
   kind: oneOf(['permission', 'question']),
   text: isText,
   choices: listOf(isText),
 });
-const isElsewhere: Guard<Elsewhere> = shape({ where: oneOf(['remote-control']), link: isText });
-const isSleep: Guard<Sleep> = shape({
+const isElsewhere: Form<Elsewhere> = shape({ where: oneOf(['remote-control']), link: needed(isText) });
+const isSleep: Form<Sleep> = shape({
   claim: isText,
   since: maybeText,
   cause: maybeText,
@@ -103,18 +121,22 @@ const isSleep: Guard<Sleep> = shape({
   mark: orNull(isMark),
 });
 
-const isRest: Guard<Rest> = shape({ state: oneOf(['asleep', 'ended']), why: oneOf(REASONS), since: maybeText });
+const isRest: Form<Rest> = shape({
+  state: oneOf(['asleep', 'ended'], 'asleep'),
+  why: oneOf(REASONS, 'unknown'),
+  since: maybeText,
+});
 
 const ROW = {
-  account: isText,
-  harness: oneOf(HARNESSES),
-  id: maybeText, // null for any but a background session
-  sessionId: maybeText,
+  account: isAccount,
+  harness: isAnyHarness,
+  id: orNull(isId), // null for any but a background session
+  sessionId: orNull(isId),
   name: maybeText,
   key: orNull(isLocalKey), // without its host, whose name only the one who asks knows
   formerKey: orNull(isLocalKey), // of the conversation it began with, when that is another
-  kind: oneOf(['background', 'interactive']),
-  origin: oneOf(ORIGINS),
+  kind: oneOf(['background', 'interactive'], 'interactive'),
+  origin: oneOf(ORIGINS, 'unknown'),
   running: isFlag,
   pid: maybeNumber,
   status: maybeText,
@@ -126,7 +148,7 @@ const ROW = {
   rc: isFlag,
   link: maybeText,
   job: orNull(isJob),
-  class: orNull(oneOf(CLASSES)), // null for any but a background session
+  class: orNull(oneOf(CLASSES, 'asleep-other')), // null for any but a background session
   heldElsewhere: isFlag,
   sleep: orNull(isSleep),
   rest: orNull(isRest), // null while something runs
@@ -142,11 +164,17 @@ const ROW = {
 /** What a row has only when it was asked for, or when another machine reported it. */
 const ROW_EXTRA = { lastMessage: orNull(isSaid), subagents: orNull(listOf(isSubagent)), reported: isFlag };
 
-export const isRow = shape(ROW, ROW_EXTRA);
+const isWholeRow = shape(ROW, ROW_EXTRA);
+
+export const isRow: Form<Guarded<typeof isWholeRow>> = form(isWholeRow, (v) => {
+  const s = isWholeRow.read(v);
+  return s?.running && s.class !== null ? { ...s, class: 'running' } : s;
+});
 
 /** A session, of any kind. */
 export type Row = Guarded<typeof isRow>;
 
+const isRoots = listOf(isRoot);
 const isMatch = shape({ session: isRow, root: isRoot });
 
 export type Match = Guarded<typeof isMatch>;
@@ -155,7 +183,14 @@ export const isAccountError = shape({ account: isText, error: isText });
 
 export type AccountError = Guarded<typeof isAccountError>;
 
-export const isMessage: Guard<Message> = shape({
+/** Says of a list from another machine how many of its sessions could not be read; none when all could. */
+export function leftOut(sent: unknown, read: readonly Row[]): AccountError[] {
+  const lost = items(sent).length - read.length;
+  if (lost <= 0) return [];
+  return [{ account: 'unknown', error: `${lost} of its sessions cannot be read by this version of agents` }];
+}
+
+export const isMessage: Form<Message> = shape({
   id: isText,
   text: isText,
   note: maybeText,
@@ -209,12 +244,13 @@ const ASKS = {
 
 const TARGET = { session: isRow, root: isRoot, home: isText };
 const NOTES = listOf(isText);
-const isArgv: Guard<Argv> = (v): v is Argv => listOf(isText)(v) && v.length > 0;
-const isCall: Guard<ToolCall> = shape({ tool: isText, input: isText });
+const hasArgv = (v: unknown): v is Argv => listOf(isText)(v) && v.length > 0;
+const isArgv: Form<Argv> = form(hasArgv, (v) => (hasArgv(v) ? v : undefined));
+const isCall: Form<ToolCall> = shape({ tool: isText, input: isText });
 const TURN = { turn: isNumber, at: maybeText };
-const isTurnFrom = oneOf(['user', 'peer', 'notification', 'command']);
+const isTurnFrom = oneOf(['user', 'peer', 'notification', 'command', 'unknown'], 'unknown');
 const isPrompt = shape({ ...TURN, text: isText });
-const isTurn: Guard<Turn> = shape({
+const isTurn: Form<Turn> = shape({
   ...TURN,
   from: isTurnFrom,
   prompt: isText,
@@ -222,11 +258,11 @@ const isTurn: Guard<Turn> = shape({
     either(
       either(
         shape({ type: oneOf(['text']), at: maybeText, text: isText }),
-        shape({ type: oneOf(['output', 'meta']), text: isText }),
+        shape({ type: oneOf(['tool']), name: isText, input: isText }),
       ),
       either(
-        shape({ type: oneOf(['tool']), name: isText, input: isText }),
         shape({ type: oneOf(['result']), error: isFlag, text: isText }),
+        shape({ type: needed(oneOf(['output', 'meta'], 'meta')), text: needed(isText) }),
       ),
     ),
   ),
@@ -234,7 +270,7 @@ const isTurn: Guard<Turn> = shape({
 const isReady = shape({
   harnesses: listOf(
     shape({
-      id: oneOf(HARNESSES),
+      id: isAnyHarness,
       name: isText,
       program: isText,
       version: maybeText,
@@ -243,21 +279,27 @@ const isReady = shape({
       problem: maybeText,
     }),
   ),
-  accounts: listOf(
-    shape({ account: isText, harness: oneOf(HARNESSES), dir: isText, signedIn: orNull(isFlag), login: isText }),
+  accounts: needed(
+    listOf(shape({ account: isText, harness: isAnyHarness, dir: isText, signedIn: orNull(isFlag), login: isText })),
   ),
   config: maybeText,
   state: isText,
 });
-const isReport = shape({ reportedAt: isText });
+const isReport = shape({ reportedAt: needed(isText) });
+
+const isWholeList = shape(
+  { home: maybeText, roots: isRoots, sessions: needed(listOf(isRow)), errors: listOf(isAccountError) },
+  { platform: isText, reportedAt: isText },
+);
+const isList: Form<Guarded<typeof isWholeList>> = form(isWholeList, (v) => {
+  const list = isWholeList.read(v);
+  return list && { ...list, errors: [...list.errors, ...leftOut(fields(v).sessions, list.sessions)] };
+});
 
 /** What each operation answers. Those that only ever run on the machine they are about are not here. */
 const ANSWERS = {
   check: either(isReport, isReady),
-  list: shape(
-    { home: maybeText, roots: listOf(isRoot), sessions: listOf(isRow), errors: listOf(isAccountError) },
-    { platform: isText, reportedAt: isText },
-  ),
+  list: isList,
   start: shape({
     id: maybeText,
     name: maybeText,
@@ -269,7 +311,7 @@ const ANSWERS = {
     remoteControl: isFlag,
     notes: NOTES,
   }),
-  find: shape({ by: orNull(oneOf(['id', 'name', 'part'])), matches: listOf(isMatch) }, { home: isText }),
+  find: shape({ by: orNull(oneOf(['id', 'name', 'part'], 'part')), matches: allOf(isMatch) }, { home: isText }),
   resolve: shape(TARGET),
   stop: shape({ ...TARGET, stopped: isFlag }, { note: isText }),
   take: shape({ ...TARGET, notes: NOTES }),
@@ -313,7 +355,7 @@ const ANSWERS = {
       shape({
         ...TURN,
         from: isTurnFrom,
-        part: oneOf(['prompt', 'reply', 'output', 'meta', 'tool', 'result']),
+        part: oneOf(['prompt', 'reply', 'output', 'meta', 'tool', 'result'], 'meta'),
         snippet: isText,
       }),
     ),
@@ -334,7 +376,7 @@ const ANSWERS = {
     { note: isText },
   ),
   markWoken: shape({ mark: orNull(isMark) }),
-  send: shape({ session: isRow, root: isRoot, msgId: isText, seen: orNull(isFlag), notes: NOTES }),
+  send: shape({ session: isRow, root: isRoot, msgId: needed(isText), seen: orNull(isFlag), notes: NOTES }),
 };
 
 export interface AutoDone {
@@ -378,6 +420,6 @@ export type Reply<T> = { ok: true; result: T } | Refused;
 /** Which session a request means, as everything about one session answers it. */
 export type Target = Answers['resolve'];
 
-/** Whether something that arrived is a request, or an answer, of that operation. */
+/** Whether something that arrived is a request of that operation, and what an answer to it says. */
 export const isAsked: { [O in Op]: Guard<Asked[O]> } = ASKS;
-export const isAnswer: { [O in FarOp]: Guard<Answers[O]> } = ANSWERS;
+export const answers: { [O in FarOp]: Form<Answers[O]> } = ANSWERS;

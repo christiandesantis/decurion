@@ -27,6 +27,8 @@ New:
 
 Put right:
 
+- Control characters in a name, a message or a folder reached the terminal. Another machine could have moved
+  the cursor with them, or changed what a line seemed to say.
 - A background session that was cleared with `/clear` showed its old conversation, under the old key, while
   it slept.
 - A session marked done or parked that was opened in Claude Code itself counted as marked again once it slept.

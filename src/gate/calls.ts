@@ -1,6 +1,6 @@
 /** What one machine can ask another for, and which right each of it needs. */
 
-import { isFields, isNumber, isText, shape, tryJson, type Fields, type Guarded } from '../util/unknown.ts';
+import { isNumber, isObject, isText, shape, tryJson, type Fields, type Guarded } from '../util/unknown.ts';
 
 /** What a machine can be allowed. None of them holds another. */
 export const RIGHTS = ['list', 'read', 'message'] as const;
@@ -31,7 +31,7 @@ export function rightFor(op: string, ask: Fields): Right | null {
   return NEEDS.get(op)?.(ask) ?? null;
 }
 
-const isCall = shape({ op: isText, ask: isFields, oldest: isNumber, newest: isNumber });
+const isCall = shape({ op: isText, ask: isObject, oldest: isNumber, newest: isNumber });
 
 export type Call = Guarded<typeof isCall>;
 

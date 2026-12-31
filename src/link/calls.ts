@@ -4,8 +4,20 @@
  */
 
 import { rowId } from '../host/list.ts';
-import { isAccountError, isAnswer, isRow, type Answers, type Row } from '../host/protocol.ts';
-import { either, isFlag, isText, listOf, orNull, shape, type Guarded } from '../util/unknown.ts';
+import { answers, isAccountError, isRow, leftOut, type Answers, type Row } from '../host/protocol.ts';
+import {
+  either,
+  fields,
+  form,
+  isFlag,
+  isText,
+  listOf,
+  needed,
+  orNull,
+  shape,
+  type Form,
+  type Guarded,
+} from '../util/unknown.ts';
 
 /** The operations of src/host that go over the link as they are. None of them starts or steers anything. */
 export const PLAIN = ['check', 'list', 'find', 'resolve', 'summary', 'search', 'read', 'peek'] as const;
@@ -21,7 +33,7 @@ export const isMessage = shape({ query: isText, text: isText, from: isText }, { 
 export type Message = Guarded<typeof isMessage>;
 
 /** That a message was delivered, and with `verify` whether it was seen. Nothing of the session: a right to message is none to look. */
-export const isDelivered = shape({ msgId: isText, seen: orNull(isFlag) });
+export const isDelivered = shape({ msgId: needed(isText), seen: orNull(isFlag) });
 
 export type Delivered = Guarded<typeof isDelivered>;
 
@@ -29,10 +41,16 @@ export const isWatch = shape({}, { lastMessage: isFlag, subagents: isFlag });
 
 export type Watch = Guarded<typeof isWatch>;
 
+const isWhole = shape({ whole: needed(answers.list) });
+const isChange = shape({ changed: needed(listOf(isRow)), gone: listOf(isText), errors: listOf(isAccountError) });
+
 /** A line of the list as it changes: the whole of it first, and then what is different. */
-export const isUpdate = either(
-  shape({ whole: isAnswer.list }),
-  shape({ changed: listOf(isRow), gone: listOf(isText), errors: listOf(isAccountError) }),
+export const isUpdate: Form<Guarded<typeof isWhole> | Guarded<typeof isChange>> = either(
+  isWhole,
+  form(isChange, (v) => {
+    const change = isChange.read(v);
+    return change && { ...change, errors: [...change.errors, ...leftOut(fields(v).changed, change.changed)] };
+  }),
 );
 
 export type Update = Guarded<typeof isUpdate>;

@@ -95,9 +95,9 @@ export function createGate({
     if (!call) return no('unreadable', refusal('that machine cannot read the call'));
     const old = outdated(call);
     if (old)
-      return no('version', refusal(`update Decurion on ${old === 'there' ? 'this machine' : 'that machine'}`), call.op);
+      return no('version', refusal(`update agents on ${old === 'there' ? 'this machine' : 'that machine'}`), call.op);
     const right = rightFor(call.op, call.ask);
-    if (!right) return no('unknown', refusal('that machine does not know this call; update Decurion there'), call.op);
+    if (!right) return no('unknown', refusal('that machine does not know this call; update agents there'), call.op);
     if (!peer.rights.includes(right))
       return no('no right', refusal(`that machine does not allow this one to ${right}`), call.op);
     if ((open.get(peer.key) ?? 0) >= MAX_OPEN_EACH) return no('busy', refusal('too many calls at once'), call.op);
@@ -137,7 +137,7 @@ export function createGate({
     } catch (e) {
       if (!over.signal.aborted) {
         outcome = `failed: ${errorText(e)}`;
-        await say(refusal('Decurion does not answer behind the gate of that machine', 'unreachable'));
+        await say(refusal('nothing answers behind the gate of that machine', 'unreachable'));
       }
     } finally {
       clearInterval(alive);

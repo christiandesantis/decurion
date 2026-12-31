@@ -10,6 +10,7 @@ import type {
   Direct,
   Elsewhere,
   HarnessId,
+  HarnessName,
   JobFields,
   Kind,
   Mark,
@@ -34,6 +35,7 @@ export type {
   Elsewhere,
   Exit,
   HarnessId,
+  HarnessName,
   JobFields,
   Kind,
   Mark,
@@ -100,7 +102,7 @@ export interface Session {
   can: Abilities;
   elsewhere: Elsewhere[];
   found: boolean;
-  harness: HarnessId;
+  harness: HarnessName;
   rest: Rest | null;
   since: string | null;
   formerKey: SessionKey | null;
@@ -151,7 +153,7 @@ export interface ListAnswer extends Success {
 
 /** A program that keeps sessions, on a host. `preview` says what nobody has proven of it yet, `problem` why it cannot be used. */
 export interface CheckedHarness {
-  id: HarnessId;
+  id: HarnessName;
   name: string;
   program: string;
   version: string | null;
@@ -165,7 +167,7 @@ export interface CheckedHost {
   ok: boolean;
   error: string | null;
   harness: { name: string; program: string; version: string | null; minimum: string } | null;
-  accounts: { account: string; dir: string; signedIn: boolean | null; harness: HarnessId }[];
+  accounts: { account: string; dir: string; signedIn: boolean | null; harness: HarnessName }[];
   config: string | null;
   state: string | null;
   harnesses: CheckedHarness[];

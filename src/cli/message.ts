@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 
 import { harnesses, harnessOf } from '../harness/index.ts';
-import type { HarnessId, Message, Self } from '../harness/index.ts';
+import type { HarnessName, Message, Self } from '../harness/index.ts';
 import { roots } from '../host/folders.ts';
 import type { Host } from '../host/context.ts';
 import { usage } from '../util/errors.ts';
@@ -49,7 +49,7 @@ export function build({
   id = crypto.randomUUID(),
 }: {
   sender: Sender;
-  target: { host: string; account: string; harness: HarnessId };
+  target: { host: string; account: string; harness: HarnessName };
   body: string;
   id?: string;
 }): Outgoing {
@@ -62,7 +62,7 @@ export function build({
   }
   const { account, host, mode, ref } = sender;
   const sameHost = host === target.host;
-  const sameHarness = harnessOf(sender) === harnessOf(target);
+  const sameHarness = sender.harness === target.harness;
   const address = sameHost && sameHarness ? sender.address : null;
   const name = `${plainName(sender.name)} (${account} account${sameHost ? '' : `, ${host}`})`;
   const answer = `Reply with: agents send ${shq(ref)} --account ${account} --host ${host} "<your reply>"`;

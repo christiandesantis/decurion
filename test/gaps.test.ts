@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ListAnswer } from '../src/output/schema.ts';
-import { WORK, localArgv, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli, stubSsh } from './helpers.ts';
+import { WORK, localArgv, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli, row, stubSsh } from './helpers.ts';
 
 const NOW = Date.parse('2026-11-30T20:00:00.000Z');
 const ID = '00000001-1111-4222-8333-444444444444';
@@ -239,4 +239,22 @@ test('agent view opens in the default folder rather than at the home folder, whi
     },
   });
   assert.deepStrictEqual(spawned, [path.join(home, 'scratch')]);
+});
+
+test('what another machine calls its sessions cannot steer the terminal, nor look like another line', async (t) => {
+  const { ssh } = stubSsh({
+    devbox: () => ({
+      ok: true,
+      result: {
+        home: null,
+        roots: [],
+        errors: [{ account: 'default', error: 'no\x1b[2J\r\x07' }],
+        sessions: [row({ name: 'one\x1b]0;title\x07\x1b[31m\nlaptop  default  two\u202e', cwd: '/a\tb\x9b2J' })],
+      },
+    }),
+  });
+  const d = deps(tmpHome(t), { hosts: [{ name: 'devbox' }] }, { ssh });
+  const { stdout } = await cli(['ls', '--host', 'devbox'], d);
+  assert.doesNotMatch(stdout, /[^\n\x20-\x7e]/);
+  assert.match(stdout, /^one laptop {2}default {2}two .* \/a b2J$/m);
 });

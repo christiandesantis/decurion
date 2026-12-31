@@ -8,7 +8,7 @@ import os from 'node:os';
 import type { HostConfig } from '../host/config.ts';
 import type { HostDeps } from '../host/context.ts';
 import { handle } from '../host/index.ts';
-import { isAnswer } from '../host/protocol.ts';
+import { answers } from '../host/protocol.ts';
 import type { Answers, FarOp, Reply as AnyReply, Request } from '../host/protocol.ts';
 import { Failure, isCode, usage } from '../util/errors.ts';
 import type { Env } from '../util/programs.ts';
@@ -99,8 +99,8 @@ function replyIn<O extends FarOp>(op: O, stdout: string): Reply<O> | null {
   const { ok, result, error, code } = fields(tryJson(stdout.trim().split('\n').pop() ?? ''));
   if (ok === false) return { ok, error: text(error) ?? 'it did not say why', code: isCode(code) ? code : 'failed' };
   if (ok !== true) return null;
-  const isResult = isAnswer[op];
-  if (isResult(result)) return { ok, result };
+  const read = answers[op].read(result);
+  if (read !== undefined) return { ok, result: read };
   return { ok: false, error: `it answered ${op} with something that this version cannot read`, code: 'failed' };
 }
 

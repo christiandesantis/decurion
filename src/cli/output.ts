@@ -1,5 +1,7 @@
 /** Printing an answer, for a person or as JSON. */
 
+import { visible } from '../util/text.ts';
+
 type Write = (s: string) => unknown;
 
 const toStdout: Write = (s) => process.stdout.write(s);
@@ -11,7 +13,7 @@ export function out(s: string): void {
 
 /** Print an answer: the text for a person, or with --json the data. */
 export function emit(opts: { json?: boolean | undefined }, text: string, data: object): void {
-  out(opts.json ? `${JSON.stringify(data)}\n` : `${text}\n`);
+  out(opts.json ? `${JSON.stringify(data)}\n` : `${visible(text)}\n`);
 }
 
 /** Let some time pass. */

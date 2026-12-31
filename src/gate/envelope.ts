@@ -6,13 +6,16 @@
 
 import crypto from 'node:crypto';
 
-import { isNumber, isText, oneOf, shape, tryJson, type Guard, type Guarded } from '../util/unknown.ts';
+import { isNumber, isText, oneOf, shape, tryJson, textLike, type Guarded } from '../util/unknown.ts';
 import { hasSigned, isKey, type OwnKey } from './keys.ts';
 
-const isNonce: Guard<string> = (v): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{22}$/.test(v);
+// The name of what the two speak. It is no name of the tool and stays when that gets another.
+export const PROTOCOL = 'agents-link-1';
+
+const isNonce = textLike(/^[A-Za-z0-9_-]{22}$/);
 
 const isRequest = shape({
-  v: oneOf(['decurion-1']),
+  v: oneOf([PROTOCOL]),
   to: isKey,
   from: isKey,
   epoch: isText, // of the gate that is asked; empty when it is not known yet
@@ -23,7 +26,7 @@ const isRequest = shape({
 });
 
 const isAnswer = shape({
-  v: oneOf(['decurion-1']),
+  v: oneOf([PROTOCOL]),
   from: isKey,
   re: isNonce, // the request that it answers
   n: isNumber, // its place among the answers to that, from 0
@@ -36,7 +39,7 @@ export type SignedAnswer = Guarded<typeof isAnswer>;
 
 /** What is signed: every part with its length in front, so that no two messages look the same. */
 function sealed(kind: 'request' | 'answer', parts: readonly (string | number)[]): Buffer {
-  const all = ['decurion-1', kind, ...parts].map(String);
+  const all = [PROTOCOL, kind, ...parts].map(String);
   return Buffer.from(all.map((part) => `${Buffer.byteLength(part)}:${part}`).join(','));
 }
 
@@ -45,12 +48,12 @@ const ofAnswer = (a: Omit<SignedAnswer, 'sig'>) => sealed('answer', [a.from, a.r
 
 export function signRequest(own: OwnKey, to: string, epoch: string, at: number, body: string): SignedRequest {
   const nonce = crypto.randomBytes(16).toString('base64url');
-  const request = { v: 'decurion-1' as const, to, from: own.id, epoch, at, nonce, body };
+  const request = { v: PROTOCOL, to, from: own.id, epoch, at, nonce, body };
   return { ...request, sig: own.sign(ofRequest(request)) };
 }
 
 export function signAnswer(own: OwnKey, re: string, n: number, body: string): SignedAnswer {
-  const answer = { v: 'decurion-1' as const, from: own.id, re, n, body };
+  const answer = { v: PROTOCOL, from: own.id, re, n, body };
   return { ...answer, sig: own.sign(ofAnswer(answer)) };
 }
 

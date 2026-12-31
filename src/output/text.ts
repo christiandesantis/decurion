@@ -74,7 +74,8 @@ export function statusText(s: Row, now = Date.now()): string {
   return parts.join(', ') || '-';
 }
 
-function table(rows: readonly string[][], headers: readonly string[]): string {
+function table(cells: readonly string[][], headers: readonly string[]): string {
+  const rows = cells.map((r) => r.map((c) => c.replace(/[\t\n]+/g, ' '))); // a line of the table is one session
   const widths = headers.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]?.length ?? 0)));
   const fmt = (r: readonly string[]) =>
     r

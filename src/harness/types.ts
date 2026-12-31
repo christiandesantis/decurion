@@ -13,6 +13,9 @@ export const HARNESSES = ['claude', 'codex'] as const;
 
 export type HarnessId = (typeof HARNESSES)[number];
 
+/** The same for a session of another machine, whose version may know one more. */
+export type HarnessName = HarnessId | 'unknown';
+
 /** The kinds that Claude Code itself tells apart. */
 export type Kind = 'background' | 'interactive';
 
@@ -211,7 +214,7 @@ export interface Said {
   text: string;
 }
 
-export type TurnFrom = 'user' | 'peer' | 'notification' | 'command';
+export type TurnFrom = 'user' | 'peer' | 'notification' | 'command' | 'unknown'; // the last from a later version
 
 export type TurnItem =
   | { type: 'text'; at: string | null; text: string }
@@ -255,7 +258,7 @@ export interface More {
  */
 export interface Found {
   account: string;
-  harness: HarnessId;
+  harness: HarnessName;
   sessionId: string | null; // the conversation
   former?: string | null | undefined; // the one it began with, when that is another
   name: string | null;

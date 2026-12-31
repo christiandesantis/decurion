@@ -18,7 +18,7 @@ import { handleAs } from '../host/index.ts';
 import type { Message } from '../harness/index.ts';
 import { Failure } from '../util/errors.ts';
 import { plainName } from '../util/text.ts';
-import { isFields, isText, listOf, oneOf, orNull, shape, tryJson, type Guarded } from '../util/unknown.ts';
+import { isObject, isText, listOf, oneOf, orNull, shape, tryJson, type Guarded } from '../util/unknown.ts';
 import { isMessage, isWatch, PLAIN, type Delivered, type Plain } from './calls.ts';
 import { createWatchers } from './watchers.ts';
 import { UNREAD } from './view.ts';
@@ -30,7 +30,7 @@ const STUCK_MS = 60000;
 const isCall = shape({
   token: isText,
   op: isText,
-  ask: isFields,
+  ask: isObject,
   peer: shape({ name: isText, rights: listOf(oneOf(RIGHTS)), accounts: orNull(listOf(isText)) }),
 });
 

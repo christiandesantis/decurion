@@ -107,7 +107,7 @@ export async function markAndStop(h: Host, req: Asked['mark']): Promise<Answers[
   saveMark(h, mark);
   // One without a short id is let go of by its harness, once its reply has finished.
   if (running && req.self && s.id === null)
-    return { ...t, mark, stopped: false, stopsLater: false, note: `${harnessOf(s).name} lets go of it by itself` };
+    return { ...t, mark, stopped: false, stopsLater: false, note: `${harnessOf(root).name} lets go of it by itself` };
   if (running && req.self) {
     // Only a session here can stop itself. A host this was sent to has no file to run again (src/reach/bundle.ts).
     if (!isInstalled()) throw new Failure('a session can stop itself only on its own host', 'refused');
@@ -251,10 +251,11 @@ export async function answer(h: Host, req: Asked['answer']): Promise<Answers['an
 export async function interrupt(h: Host, req: Asked['interrupt']): Promise<Answers['interrupt']> {
   const t = await resolve(h, req.query, req);
   const { session: s } = t;
-  await withSessions(h, accountOf(h, t), async (all) => {
+  const root = accountOf(h, t);
+  await withSessions(h, root, async (all) => {
     if (!all.interrupt)
       throw new Failure(
-        `refused: ${harnessOf(s).name} ends a turn only in its terminal; agents stop ends the session`,
+        `refused: ${harnessOf(root).name} ends a turn only in its terminal; agents stop ends the session`,
         'refused',
       );
     if (s.can.interrupt) await all.interrupt(s);

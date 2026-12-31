@@ -3,137 +3,39 @@
 import fs from 'node:fs';
 
 import { matching } from '../host/find.ts';
-import type { Answers, FarOp, Request, Row } from '../host/protocol.ts';
-import { abilities, CLASSES, elsewhere, HARNESSES, MARKS, ORIGINS, REASONS } from '../harness/index.ts';
-import type { Elsewhere, JobFields, Mark, Rest, Said, Sleep, Subagent } from '../harness/index.ts';
-import {
-  count,
-  errorCode,
-  errorText,
-  fields,
-  isFields,
-  items,
-  oneOf,
-  text,
-  tryJson,
-  type Fields,
-} from '../util/unknown.ts';
+import { isRow, type Answers, type FarOp, type Request, type Row } from '../host/protocol.ts';
+import { errorCode, errorText, fields, text, tryJson, type Fields } from '../util/unknown.ts';
 import { toMs } from '../util/text.ts';
 import type { Reply } from './index.ts';
 
-const isOrigin = oneOf(ORIGINS);
-const isClass = oneOf(CLASSES);
-const isMarkName = oneOf(MARKS);
-const isHarness = oneOf(HARNESSES);
-const isReason = oneOf(REASONS);
-
-function jobIn(v: unknown): JobFields | null {
-  if (!isFields(v)) return null;
-  return {
-    state: text(v.state),
-    tempo: text(v.tempo),
-    detail: text(v.detail),
-    needs: text(v.needs),
-    suggestedReply: text(v.suggestedReply),
-    intent: text(v.intent),
-    updatedAt: text(v.updatedAt),
-    result: text(v.result),
-  };
-}
-
-function markIn(v: unknown): Mark | null {
-  const { mark, at, handoff, note, wokenAt, auto } = fields(v);
-  if (!isMarkName(mark)) return null;
-  return { mark, at: text(at) ?? '', handoff: text(handoff), note: text(note), wokenAt: text(wokenAt), auto: !!auto };
-}
-
-function sleepIn(v: unknown): Sleep | null {
-  if (!isFields(v)) return null;
-  const { claim, since, cause, state, needs, mark } = v;
-  return {
-    claim: text(claim) ?? '',
-    since: text(since),
-    cause: text(cause),
-    state: text(state),
-    needs: text(needs),
-    mark: markIn(mark),
-  };
-}
-
-function restIn(v: unknown): Rest | null {
-  if (!isFields(v)) return null;
-  const { state, why, since } = v;
-  return { state: state === 'ended' ? state : 'asleep', why: isReason(why) ? why : 'unknown', since: text(since) };
-}
-
-function saidIn(v: unknown): Said | null {
-  const { at, text: said } = fields(v);
-  return typeof said === 'string' ? { at: text(at), text: said } : null;
-}
-
-function subagentsIn(v: unknown): Subagent[] | null {
+/** The subagents as the JSON tells them, which names a parent and a state where a row has neither. */
+function subagentsIn(v: unknown): Fields[] | null {
   if (!Array.isArray(v)) return null;
   return v.map(fields).map((a) => ({
-    id: text(a.id) ?? '',
-    parent: a.parentKind === 'subagent' ? text(a.parent) : null,
-    type: text(a.type),
-    description: text(a.description),
-    model: text(a.model),
+    ...a,
+    parent: a.parentKind === 'subagent' ? a.parent : null,
     running: a.state === 'running',
-    startedAt: text(a.startedAt),
-    updatedAt: text(a.updatedAt),
   }));
-}
-
-function elsewhereIn(v: unknown): Elsewhere[] {
-  return items(v)
-    .map(fields)
-    .flatMap((e) => elsewhere(e.where === 'remote-control' ? text(e.link) : null));
 }
 
 /**
  * A session as another machine's `agents ls --json` printed it, as a row of src/host/list.ts. That may
- * have been another version, so what is missing or unknown here is left empty. Its abilities were
- * true over there; from here it can only be looked at.
+ * have been another version. Its abilities were true over there; from here it can only be looked at.
  */
-function reportedRow(s: Fields, account: string, here: string): Row {
-  const key = text(s.key);
-  return {
-    account,
-    harness: isHarness(s.harness) ? s.harness : 'claude', // before 0.4.0 there was no other
-    id: text(s.id),
-    sessionId: text(s.sessionId),
-    name: text(s.name),
-    key: key?.startsWith(`${here}/${account}/`) ? `${account}/${key.slice(here.length + account.length + 2)}` : null,
-    kind: s.kind === 'background' ? 'background' : 'interactive',
-    origin: isOrigin(s.origin) ? s.origin : 'unknown',
-    running: s.running === true,
-    pid: count(s.pid),
-    status: text(s.status),
-    state: text(s.state),
-    waitingFor: text(s.waitingFor),
-    needs: text(s.needs),
-    cwd: text(s.cwd),
-    startedAt: count(s.startedAt),
-    rc: s.rc === true,
-    link: text(s.link),
-    job: jobIn(s.job),
-    class: isClass(s.class) ? s.class : null,
-    heldElsewhere: s.heldElsewhere === true,
-    sleep: sleepIn(s.sleep),
-    rest: restIn(s.rest),
-    since: text(s.since),
-    formerKey: null,
-    found: s.found === true,
-    wontOpen: null,
-    elsewhere: elsewhereIn(s.elsewhere),
-    can: abilities(),
-    direct: [],
-    ask: null,
-    lastMessage: saidIn(s.lastMessage),
+function reportedRow(s: Fields, here: string): Row[] {
+  const row = isRow.read({
+    ...s,
+    harness: s.harness ?? 'claude', // before 0.4.0 there was no other
+    key: text(s.key)?.startsWith(`${here}/`) ? text(s.key)?.slice(here.length + 1) : null,
     subagents: subagentsIn(s.subagents),
     reported: true,
-  };
+    can: undefined,
+    direct: undefined,
+    ask: undefined,
+    formerKey: undefined,
+    wontOpen: undefined,
+  });
+  return row ? [row] : [];
 }
 
 /** Why nothing can be done on a host, or with one of its sessions, that only sends its list. */
@@ -152,10 +54,9 @@ function reportIn(source: string): Report | null {
   const { schema, ok, at, here, sessions } = fields(tryJson(source));
   const time = toMs(at);
   if (schema !== 1 || ok !== true || !Array.isArray(sessions) || !Number.isFinite(time)) return null;
-  const rows = sessions.map(fields).flatMap((s) => {
-    const account = text(s.account);
-    return account && typeof here === 'string' && s.host === here ? [reportedRow(s, account, here)] : [];
-  });
+  const rows = sessions
+    .map(fields)
+    .flatMap((s) => (typeof here === 'string' && s.host === here ? reportedRow(s, here) : []));
   return { sessions: rows, reportedAt: new Date(time).toISOString() };
 }
 
