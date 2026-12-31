@@ -14,7 +14,7 @@ import { addressOf, permissionClass, selfOf, selfSessionId } from './inbox.ts';
 import { lifecycle, liveIds, safeLifecycle } from './lifecycle.ts';
 import { endedRow, listRoot } from './list.ts';
 import { loginCommand, MIN_CLAUDE, NAME, NETWORK_NAME, programVersion, requireProgram, signedIn } from './program.ts';
-import { revive } from './revive.ts';
+import { isOpen, revive } from './revive.ts';
 import { jobIds, jobState, registry } from './sessions.ts';
 import { classify } from './supervisor.ts';
 import { lastMessage, lastPermissionMode, subagents, transcriptFile } from './transcripts.ts';
@@ -66,7 +66,7 @@ function dormant(h: Machine, root: Root, memory: Memory): Dormant[] {
   const events = safeLifecycle(h, root).sessions;
   return jobIds(root).flatMap((id) => {
     const st = jobState(root, id);
-    if (!st || live.has(id) || (st.sessionId && live.has(st.sessionId))) return [];
+    if (!st || live.has(id) || isOpen(st, live)) return [];
     const c = classify(
       { kind: 'background', running: false, state: st.state },
       { ev: events[id], st, mark: memory.mark(id) },

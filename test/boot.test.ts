@@ -285,3 +285,14 @@ test('an account that cannot be looked at keeps what was noted of it, and the ot
   assert.deepStrictEqual([ids(base), ids(work)], [['aaaa0001'], ['bbbb0002']]);
   assert.deepStrictEqual(saved.others, { [base]: ['one'], [work]: [] });
 });
+
+test('a session that was cleared counts as running when the conversation it goes on with is open, and not the old one', async (t) => {
+  const { h, base } = rebooted(t);
+  write(path.join(base, 'jobs/aaaa0001/state.json'), { state: 'done', sessionId: 'old', resumeSessionId: 'new' });
+  const skipped = async (open: string) => {
+    write(path.join(base, 'sessions/78.json'), { pid: 78, kind: 'interactive', sessionId: open });
+    h.isLive = (pid) => pid === 78;
+    return (await planOf(h)).find((p) => p.id === 'aaaa0001')?.skip;
+  };
+  assert.deepStrictEqual([await skipped('old'), await skipped('new')], [null, 'already running']);
+});

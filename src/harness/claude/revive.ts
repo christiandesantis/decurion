@@ -56,7 +56,7 @@ export function bootPlan(h: Machine, root: Root, memory: Memory, before: readonl
   const live = liveIds(h, root);
   return [...ids].map(([id, from]): BootStep => {
     const st = jobState(root, id);
-    const runs = live.has(id) || (st?.sessionId ? live.has(st.sessionId) : false);
+    const runs = live.has(id) || isOpen(st, live);
     const skip = whyLeft(st, memory.mark(id), events[id]) ?? (runs ? 'already running' : null);
     // A job that keeps no name comes back as its id; the snapshot still has the name it ran under.
     const lost = st && !st.name ? nameIn(before, id) : null;
@@ -70,6 +70,11 @@ export function bootPlan(h: Machine, root: Root, memory: Memory, before: readonl
       ...(lost ? { nameLost: true } : {}),
     };
   });
+}
+
+/** Whether something has the conversation open that a session would go on with, which after a `/clear` is not the one it began with. */
+export function isOpen(st: JobState | null, live: ReadonlySet<string>): boolean {
+  return live.has(st?.resumes ?? st?.sessionId ?? '');
 }
 
 /** The name a session ran under, or null. One that already came back nameless runs under its id, which is no name. */
