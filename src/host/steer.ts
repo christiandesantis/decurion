@@ -7,6 +7,7 @@ import { abilities, harnessOf } from '../harness/index.ts';
 import type { Direct, Mark, Reason, SessionClass } from '../harness/index.ts';
 import { Failure } from '../util/errors.ts';
 import { isInstalled, partOf } from '../util/parts.ts';
+import { oneLine } from '../util/text.ts';
 import type { Host } from './context.ts';
 import { backgroundOnly, resolve } from './find.ts';
 import { accountOf, expandHome, roots } from './folders.ts';
@@ -146,7 +147,7 @@ export async function stopWhenIdle(h: Host, req: Asked['stopWhenIdle']): Promise
     fs.mkdirSync(h.stateDir, { recursive: true });
     fs.appendFileSync(
       path.join(h.stateDir, 'park.log'),
-      `${new Date(h.now()).toISOString()} ${root.account} ${req.query}: ${result.stopped ? 'stopped' : 'not stopped'}, ${result.why}${result.error ? ` (${result.error})` : ''}\n`,
+      `${oneLine(`${new Date(h.now()).toISOString()} ${root.account} ${req.query}: ${result.stopped ? 'stopped' : 'not stopped'}, ${result.why}${result.error ? ` (${result.error})` : ''}`)}\n`,
     );
   } catch {}
   return result;

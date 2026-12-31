@@ -7,6 +7,7 @@ import path from 'node:path';
 
 import type { BootStep, Ran } from '../harness/index.ts';
 import { readJson, writeJsonAtomic } from '../util/files.ts';
+import { oneLine } from '../util/text.ts';
 import { count, errorText, fields } from '../util/unknown.ts';
 import { autoMarkDone } from './autodone.ts';
 import type { Host } from './context.ts';
@@ -95,7 +96,9 @@ export async function boot(h: Host, { dryRun = false }: Asked['boot'] = {}): Pro
     noteRestart(h, bootTime(h), before);
     const at = h.now();
     const time = new Date(at).toISOString();
-    const log = plan.map((p) => `${time} ${p.account} ${p.id} ${p.name ?? ''} (${p.from}): ${p.result}\n`);
+    const log = plan.map(
+      (p) => `${oneLine(`${time} ${p.account} ${p.id} ${p.name ?? ''} (${p.from}): ${p.result}`)}\n`,
+    );
     fs.mkdirSync(h.stateDir, { recursive: true });
     fs.appendFileSync(path.join(h.stateDir, 'boot.log'), log.join('') || `${time} nothing to respawn\n`);
     writeJsonAtomic(path.join(h.stateDir, 'boot.json'), { at, plan });

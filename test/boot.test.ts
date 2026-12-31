@@ -296,3 +296,13 @@ test('a session that was cleared counts as running when the conversation it goes
   };
   assert.deepStrictEqual([await skipped('old'), await skipped('new')], [null, 'already running']);
 });
+
+test('a name in the log of boot stays on its line and steers no terminal', async (t) => {
+  const { h, base } = rebooted(t);
+  const name = 'mine\n2026-12-01T00:00:00.000Z default aaaa0009 other\x1b]0;title\x07\x1b[2J';
+  write(path.join(base, 'jobs/aaaa0001/state.json'), { state: 'done', sessionId: 'aaaa0001-full', name });
+  const { plan } = await host.boot(h);
+  const log = fs.readFileSync(path.join(h.stateDir, 'boot.log'), 'utf8');
+  assert.strictEqual(log.trimEnd().split('\n').length, plan.length);
+  assert.doesNotMatch(log, /[\x00-\x09\x0b-\x1f]/);
+});
