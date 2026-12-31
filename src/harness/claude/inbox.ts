@@ -87,13 +87,20 @@ export function pipeAuth(root: RootRef, pid: number, socket: string): string | n
   return token === null ? null : JSON.stringify({ type: 'auth', token });
 }
 
-/** Write to a Unix socket or a Windows named pipe and close it; resolves once the far side has it, rejects on an error or after a timeout. */
+/** The system took all of a message for a session, which did not read it in time. It still can. */
+export class NotRead extends Error {}
+
+/**
+ * Write to a Unix socket or a Windows named pipe and close it; resolves once the far side has it, rejects on an error or after a timeout.
+ * @throws {NotRead}
+ */
 function writeSocket(socketPath: string, text: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const c = net.createConnection(socketPath);
     const timer = setTimeout(() => {
+      const why = `no answer within ${SEND_TIMEOUT_MS / 1000} s`;
+      reject(c.writableFinished ? new NotRead(why) : new Error(why));
       c.destroy();
-      reject(new Error(`no answer within ${SEND_TIMEOUT_MS / 1000} s`));
     }, SEND_TIMEOUT_MS);
     c.on('connect', () => c.end(text));
     c.on('error', (e) => {

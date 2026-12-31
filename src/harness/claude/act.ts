@@ -16,7 +16,7 @@ import {
   startBackground,
   stopBackground,
 } from './control.ts';
-import { deliver, frameOf, inboxProblem, selfSocket } from './inbox.ts';
+import { deliver, frameOf, inboxProblem, NotRead, selfSocket } from './inbox.ts';
 import { listRoot, newRow, takesMessages } from './list.ts';
 import { lastLine, requireLogin } from './program.ts';
 import { renameHint } from './revive.ts';
@@ -212,6 +212,10 @@ export async function message(
   try {
     await deliver(h, root, reg, frameOf(m));
   } catch (e) {
+    if (e instanceof NotRead)
+      throw new Failure(
+        `${who} has the message and has not read it: its process hangs or was suspended. It may still read it, so look before you send it again`,
+      );
     throw new Failure(`could not deliver to ${who} through ${reg.socket}: ${errorText(e)}`);
   }
   const transcript = () => transcriptFile(root, s, s.kind === 'background' ? jobState(root, s.id) : null);
