@@ -19,6 +19,8 @@ export interface RoadOptions {
   isAnybody: () => boolean;
   /** Whether a machine whose key is proven may go on. */
   isWelcome: (key: string) => boolean;
+  /** Whether it is on the list. Such a one has places that nobody else can take. */
+  isPaired: (key: string) => boolean;
   serve: (stream: Duplex, from: From) => void;
 }
 

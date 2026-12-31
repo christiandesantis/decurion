@@ -21,7 +21,7 @@ it.
 | `src/road` | the server of the link, and the way from a command to it | `server`, `control` (the door for commands), `road` (what is asked of a road), `load` (finding the second package), `keep` (keeps the worker running) |
 | `src/gate` | who may ask this machine for what; knows nothing of sessions | `gate` decides, `envelope` signs, `keys`, `peers`, `pairing` lets a machine in, with `invitation` (the text) and `compare` (the number), `calls` (which right each needs), `worker` (the way there), `lines`, `pieces` (long answers), `limits` (strangers), `listen`, `log` |
 | `src/util` | files, programs, text, errors; knows nothing of all this | |
-| `link/src` | a package of its own: the road by key, over iroh | `index`, and `stream`, which makes a stream of Node out of a connection |
+| `link/src` | a package of its own: the road by key, over iroh | `index`, `door` (who may come in), `places` (for how many there is room), and `stream`, which makes a stream of Node out of a connection |
 
 `src/agents.ts` only starts `src/cli/main.ts`. `test/bundle.test.ts` holds the folders to this order.
 
@@ -142,9 +142,15 @@ machine both are the same user, and the server keeps the worker running beside i
   second, and an answer that takes long never looks like silence.
 - **A road may go silent without a word.** Who asks gives up after 15 seconds without a sign of life and opens
   another one.
-- **Strangers** share 64 places in front of the gate and cannot take the place of a machine that the road has
-  recognised. When all are taken, whoever has waited longest without showing a line makes room. An address with
-  30 wrong lines in a minute is not looked at for the rest of it. While nobody is paired, nobody gets an answer.
+- **Strangers** share 64 places in front of the gate, and as many at the door of the road before that, and cannot
+  take the place of a machine that is paired. When all are taken, whoever has waited longest makes room; at the door
+  that is one of those who hold the most. An address with 30 wrong lines in a minute is not looked at for the rest
+  of it. While nobody is paired, nobody gets an answer.
+- **At the door** (`link/src/door.ts`) a paired machine is known by its key when a relay says it, and by the network it
+  last came from when it comes directly. Either has places of its own. One that comes directly from a network it
+  was never seen in is a stranger until its handshake is over, which takes a moment. A stranger has four places, by its
+  key, its IPv4 address or the first half of its IPv6 address. A handshake cannot be broken off, so one that was given
+  up still counts until it ends; there are never more than 256.
 - **One connection for each call,** and one stream on it. The binding cannot break off a read or a write that is
   under way, but closing a connection does, together with all that has not arrived. So a machine that is taken
   back loses within half a second what is on its way too, which the gate alone could not reach.
