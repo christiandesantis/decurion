@@ -166,6 +166,20 @@ test('the text works once, and for five minutes', async (t) => {
   assert.ok(gate.isAnybody(), 'one is paired');
 });
 
+test('an invitation that nobody takes ends by itself after five minutes, and makes room for another', async (t) => {
+  const { invite } = devbox(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const late = invite();
+  let how: unknown = null;
+  void late.ended.then((e) => (how = e));
+  t.mock.timers.tick(5 * MINUTE - 1);
+  await Promise.resolve();
+  assert.strictEqual(how, null);
+  t.mock.timers.tick(1);
+  assert.deepStrictEqual(await late.ended, { nobody: 'late' });
+  invite();
+});
+
 test('two machines with the same text: neither gets in, even if the person says yes then', async (t) => {
   const { asked, folder, invite, come, newKey } = devbox(t);
   let yes: (g: Grant) => void = () => {};

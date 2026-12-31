@@ -21,6 +21,7 @@ import type { Machine } from '../src/link/talk.ts';
 import { UNREAD } from '../src/link/view.ts';
 import { startWorker } from '../src/link/worker.ts';
 import { fakeExec, hostDeps, row, socketPath, tmpHome, WINDOWS, WORK, write, writeKey } from './helpers.ts';
+import { pretendRoad } from './road.ts';
 
 const DAY = 86400000;
 const SECRET = 'the deploy key is under the mat';
@@ -466,6 +467,38 @@ test('whoever is taken off the list, or may do less, loses what it has open', as
   assert.match(JSON.stringify(await client.call(machine, 'list', {})), /not any more/);
 });
 
+test('whoever is taken off the list loses a watch in which nothing happens too', async (t) => {
+  const { home, workerFolder } = await devbox(t);
+  const folder = path.join(home, 'quiet');
+  const gate = createGate({ folder, worker: workerFolder, alive: 30 });
+  const own = loadKey(path.join(home, 'own'));
+  savePeer(folder, { key: own.id, name: 'laptop', rights: RIGHTS, accounts: null, added: Date.now() });
+  const road = pretendRoad((stream) => void gate.serve(stream, { address: 'x', key: own.id }));
+  const watching = createClient(own).watch({ key: gate.id, open: road.open }, {});
+  assert.ok((await watching.next()).value?.ok);
+  removePeer(folder, own.id);
+  const { value } = await watching.next();
+  assert.match(value && !value.ok ? value.error : 'more came', /has changed what this one may ask for/);
+});
+
+test('one machine has eight calls at once, and the next one after that', async (t) => {
+  const { machine, caller } = await devbox(t);
+  const { client } = caller(RIGHTS);
+  const watches = Array.from({ length: 8 }, () => client.watch(machine, {}));
+  for (const w of watches) assert.ok((await w.next()).value?.ok);
+  const ninth = await client.call(machine, 'list', {});
+  assert.match(ninth.ok ? 'an answer' : ninth.error, /too many calls at once/);
+  assert.ok((await caller(RIGHTS).client.call(machine, 'list', {})).ok, 'another machine has its own');
+  await watches[0].return();
+  let again = ninth;
+  for (let n = 0; n < 100 && !again.ok; n++) {
+    await wait(20);
+    again = await client.call(machine, 'list', {});
+  }
+  assert.ok(again.ok);
+  for (const w of watches) await w.return();
+});
+
 test('a machine that has not called for a month is not known any more', async (t) => {
   const { machine, caller, clock } = await devbox(t);
   const { client } = caller(RIGHTS);
@@ -511,11 +544,17 @@ test('the worker takes a call only with its token, and does no more than its lis
   const before = calls.length;
   for (const op of ['stop', 'start', 'send', 'boot'])
     assert.strictEqual((await tell({ token, op, ask: { query: 'payments' }, peer }))[0].code, 'refused', op);
-  assert.strictEqual(
-    (await tell({ token, op: 'read', ask: { query: 'payments', turns: '1' }, peer: { ...peer, rights: ['list'] } }))[0]
-      .code,
-    'refused',
-  );
+  // The gate has looked at the rights before. The worker does not count on that.
+  const [query, text] = ['payments', 'hello'];
+  for (const [op, ask, rights] of [
+    ['read', { query, turns: '1' }, ['list']],
+    ['message', { query, text, from: 'x' }, ['list', 'read']],
+    ['list', {}, ['message']],
+    ['resolve', { query }, ['message']],
+  ] as const) {
+    const [said] = await tell({ token, op, ask, peer: { ...peer, rights } });
+    assert.deepStrictEqual([said.code, said.error], ['refused', `this machine does not do ${op} for that one`]);
+  }
   assert.strictEqual(calls.length, before);
   await assert.rejects(startWorker(workerFolder), /already listens/);
   worker.close();
