@@ -1,4 +1,5 @@
-# Hands a tagged version to npm, where it waits until a person approves it: see RELEASING.md.
+# Makes the release of a tagged version on GitHub, as a draft, and hands it to npm, where it waits until a person
+# approves it: see RELEASING.md. Until npm knows this project, the variable NPM_READY is not set and npm is left out.
 # There is no token. npm trusts this file in this repository, which is why its name must not change.
 name: publish
 
@@ -37,6 +38,7 @@ jobs:
   # No development tool runs in the two jobs that may do something.
   stage:
     needs: pack
+    if: vars.NPM_READY == 'true'
     runs-on: ubuntu-latest # npm accepts GitHub's own runners only
     timeout-minutes: 5
     permissions:
@@ -51,9 +53,10 @@ jobs:
         with: { name: package, path: package }
       - run: cd package && sha256sum --check decurion.tgz.sha256 && npm stage publish ./decurion.tgz
 
-  # The same file, for install.sh and install.ps1. A draft, which a person publishes after the approval at npm.
+  # The same file, for install.sh and install.ps1. A draft, which a person publishes, after the approval at npm if there is one.
   release:
-    needs: stage
+    needs: [pack, stage]
+    if: ${{ !cancelled() && needs.pack.result == 'success' && needs.stage.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -61,7 +64,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: package, path: package }
-      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md." package/decurion.tgz package/decurion.tgz.sha256 package/decurion-link.tgz package/decurion-link.tgz.sha256
+      - name: Make the draft, unless this version has its release already
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then echo "$GITHUB_REF_NAME is there"; exit 0; fi
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md." package/decurion.tgz package/decurion.tgz.sha256 package/decurion-link.tgz package/decurion-link.tgz.sha256
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
