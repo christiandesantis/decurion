@@ -640,3 +640,18 @@ test('take: a session that does not say which conversation it has is named, and 
     'it may well be the conversation itself',
   );
 });
+
+test('a session whose conversation is open elsewhere is not to be woken for a message, and that is what send says', async (t) => {
+  const { process_, job, talk, run } = await machine(t);
+  job(1, 'held');
+  process_(1, 'in a terminal', 'cli');
+  talk(1);
+  const { key } = byName(await run('ls')).held;
+  assert.ok(key);
+  for (const more of [[], ['--wake']]) {
+    const r = await run('send', key, 'hello', ...more);
+    assert.strictEqual(r.code, 'refused');
+    assert.match(r.error, /has its conversation open in another process/);
+    assert.doesNotMatch(r.error, /wake/);
+  }
+});

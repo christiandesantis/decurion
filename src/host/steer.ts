@@ -192,6 +192,7 @@ export async function send(h: Host, req: Asked['send']): Promise<Answers['send']
   if (s.found && !s.can.wake) throw new Failure(`refused: ${who} has ended, so nothing is listening`, 'refused');
   if (!s.running) {
     const ref = s.id ?? s.sessionId;
+    if (s.wontOpen) throw new Failure(`refused: ${who} is asleep and ${s.wontOpen}`, 'refused');
     throw new Failure(
       `refused: ${who} is asleep, so nothing is listening; wake it with agents wake ${ref} (or agents open ${ref}), then send again`,
       'refused',
