@@ -9,9 +9,11 @@ import { callBody } from '../gate/calls.ts';
 import { openAnswer, signRequest } from '../gate/envelope.ts';
 import type { OwnKey } from '../gate/keys.ts';
 import { linesOf, writeLine } from '../gate/lines.ts';
+import { createJoiner, MAX_PIECE_LINE } from '../gate/pieces.ts';
 import { MAX_ANSWER } from '../gate/worker.ts';
 import { answers, type Answers, type Asked, type Refused, type Reply } from '../host/protocol.ts';
 import {
+  errorCode,
   errorText,
   fields,
   isFields,
@@ -27,7 +29,6 @@ import { isDelivered, isUpdate, updated, type Delivered, type Message, type Plai
 
 const SILENT_MS = 15000; // the gate gives a sign of life every five seconds
 const WRITE_MS = 10000;
-const MAX_LINE = 3 * MAX_ANSWER; // an answer is a text inside of JSON, which makes quotes and new lines longer
 
 /** A machine that can be asked: its key, and a way to get a new road to it. */
 export interface Machine {
@@ -42,13 +43,18 @@ export interface Client {
   watch: (machine: Machine, ask: Watch) => AsyncGenerator<Reply<Answers['list']>, void>;
 }
 
+const NO_ANSWER = 'it hung up without an answer. It may not know this machine, or not any more';
+
 const lost = (error: string): Refused => ({ ok: false, error, code: 'unreachable' });
 
 function refusedIn({ error, code }: Fields): Refused {
   return { ok: false, error: text(error) ?? 'it did not say why', code: isCode(code) ? code : 'failed' };
 }
 
-export function createClient(own: OwnKey, now: () => number = Date.now): Client {
+export function createClient(
+  own: OwnKey,
+  { now = Date.now, silent: silentMs = SILENT_MS }: { now?: () => number; silent?: number } = {},
+): Client {
   const gates = new Map<string, { epoch: string; ahead: number }>(); // by key: the run of that gate, and how far its clock is ahead
 
   /** One call on one road: what the machine says, line by line, each with its signature checked. */
@@ -56,18 +62,24 @@ export function createClient(own: OwnKey, now: () => number = Date.now): Client 
     const gate = gates.get(machine.key) ?? { epoch: '', ahead: 0 };
     const request = signRequest(own, machine.key, gate.epoch, now() + gate.ahead, callBody(op, ask));
     const road = await machine.open();
+    let n = 0;
     road.on('error', () => {}); // reading it says so too
-    const silent = setTimeout(() => road.destroy(new Error('it has gone silent')), SILENT_MS);
+    const silent = setTimeout(() => road.destroy(new Error('it has gone silent')), silentMs);
     try {
       await writeLine(road, JSON.stringify(request), WRITE_MS);
-      let n = 0;
-      for await (const line of linesOf(road, MAX_LINE)) {
+      const join = createJoiner(MAX_ANSWER);
+      for await (const line of linesOf(road, MAX_PIECE_LINE)) {
         const body = openAnswer(line, machine.key, request.nonce, n++);
         if (body === null) throw new Error('what answers there is not that machine');
         silent.refresh();
         const said = fields(tryJson(body));
-        if (said.alive !== true) yield said;
+        if (said.alive === true) continue;
+        const whole = join(said, body);
+        if (whole !== null) yield whole === body ? said : fields(tryJson(whole));
       }
+    } catch (e) {
+      if (errorCode(e) !== 'ERR_STREAM_PREMATURE_CLOSE') throw e;
+      throw new Error(n ? 'it hung up in the middle of its answer' : NO_ANSWER, { cause: e });
     } finally {
       clearTimeout(silent);
       road.destroy();
@@ -98,7 +110,7 @@ export function createClient(own: OwnKey, now: () => number = Date.now): Client 
         if (result !== undefined) return { ok: true, result };
         return { ok: false, error: `it answered ${op} with something that this version cannot read`, code: 'failed' };
       }
-      return lost('it hung up without an answer');
+      return lost(NO_ANSWER);
     } catch (e) {
       return lost(errorText(e));
     }

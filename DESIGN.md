@@ -18,7 +18,7 @@ it.
 | `src/link` | one machine asking another without ssh: not in use yet, see [below](#the-link) | `worker` answers, `watchers` tells of changes, `view` names what is shown to who may not read, `client` asks, `calls` is what both know |
 | `src/host` | answering a request on the machine it is about | `index` takes it, `context` is this machine, `config`, `folders` (which folder, which account), `list`, `find`, `start`, `steer`, `read`, `reboot`, `autodone`, `check`, and `state`, which holds what Decurion itself remembers |
 | `src/harness` | all that is known of the harnesses | `contract` is what one has to answer, `types` and `can` its words, and in `claude/` are `index` (the answers), `program`, `accounts`, `sessions`, `list`, `act` (start, stop, wake, message), `control` (its commands), `transcripts`, `turns`, `supervisor` and `lifecycle` (its log, and what we keep of it), `revive` (after a reboot), `inbox`, `on-account` (Windows only). In `codex/` are `index` (the answers), `program`, `wire` and `client` (the way to its server), `threads`, `turns`, `asks` (questions and answers), `trust` |
-| `src/gate` | who may ask this machine for what; knows nothing of sessions | `gate` decides, `envelope` signs, `keys`, `peers`, `calls` (which right each needs), `worker` (the way there), `lines`, `listen`, `log` |
+| `src/gate` | who may ask this machine for what; knows nothing of sessions | `gate` decides, `envelope` signs, `keys`, `peers`, `calls` (which right each needs), `worker` (the way there), `lines`, `pieces` (long answers), `limits` (strangers), `listen`, `log` |
 | `src/util` | files, programs, text, errors; knows nothing of all this | |
 
 `src/agents.ts` only starts `src/cli/main.ts`. `test/bundle.test.ts` holds the folders to this order.
@@ -128,6 +128,14 @@ to a group that both are in, and the worker is started with `--shared`. `ci/two-
   which to update. Within one, keys are only added, and [each reads the other](#two-versions).
 - **`agents-link-1`** is what the two speak. It stands in every signature and in the name of the pipe on
   Windows, and is no name of this tool.
+- **A road may be slow.** An answer of more than 4 KB is compressed and cut into pieces of 16 KB, each signed
+  and each sent only if the peer may still have it. So a list of 150 sessions takes about a second at 45 KB a
+  second, and an answer that takes long never looks like silence.
+- **A road may go silent without a word.** Who asks gives up after 15 seconds without a sign of life and opens
+  another one.
+- **Strangers** share 64 places in front of the gate and cannot take the place of a machine that the road has
+  recognised. When all are taken, whoever has waited longest without showing a line makes room. An address with
+  30 wrong lines in a minute is not looked at for the rest of it. While nobody is paired, nobody gets an answer.
 - **Following the list:** the whole of it once, then changes. The worker looks once for everybody and only
   while somebody follows. A sign of life every five seconds tells silence from a machine that is gone.
 - **The log** (`calls.log`) has who, what, which session and how it ended; never what was said or searched

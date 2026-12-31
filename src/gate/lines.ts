@@ -49,9 +49,11 @@ export async function writeLine(stream: Duplex, line: string, ms: number): Promi
   if (stream.destroyed || stream.writableEnded) throw new Error('the other side is gone');
   if (stream.write(`${line}\n`)) return;
   const stuck = setTimeout(() => stream.destroy(new Error('the other side takes nothing')), ms);
+  const over = new AbortController(); // takes both listeners off again
   try {
-    await Promise.race([once(stream, 'drain'), once(stream, 'close')]);
+    await Promise.race([once(stream, 'drain', over), once(stream, 'close', over)]);
   } finally {
+    over.abort();
     clearTimeout(stuck);
   }
 }

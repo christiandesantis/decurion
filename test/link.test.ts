@@ -90,7 +90,7 @@ async function devbox(t: TestContext) {
   const now = () => Date.now() + clock.ahead;
   const state = { gate: createGate({ folder, worker: workerFolder, now }) };
   const road = roadIn(home);
-  const server = await listenOn(road, false, (stream) => void state.gate.serve(stream));
+  const server = await listenOn(road, false, (stream) => void state.gate.serve(stream, { address: 'here', key: null }));
   t.after(() => server.close());
   const machine: Machine = {
     key: state.gate.id,
@@ -447,6 +447,7 @@ test('watch: the whole list, then what changes, and one look for everybody', asy
 test('whoever is taken off the list, or may do less, loses what it has open', async (t) => {
   const { machine, caller, folder, agents, usual } = await devbox(t);
   const { client, own, peer } = caller(RIGHTS);
+  caller(['list']); // without anybody else it would not even say no
   // What the watch itself needs is a right to list, which stays: what was said must still stop at once.
   const less: Partial<Peer>[] = [{ rights: ['list'] }, { accounts: ['work'] }, { rights: [] }];
   for (const over of less) {
