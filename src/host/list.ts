@@ -9,7 +9,9 @@ import { errorText } from '../util/unknown.ts';
 import type { Host } from './context.ts';
 import { rootRef, roots } from './folders.ts';
 import type { AccountError, Answers, Asked, LocalKey, Row } from './protocol.ts';
-import { readMark, safeLifecycle, sleepFields } from './state.ts';
+import { readMark, readRestarts, safeLifecycle, sleepFields } from './state.ts';
+import type { Restart } from './state.ts';
+import { isoOrNull, toMs } from '../util/text.ts';
 
 /**
  * What can be done with a session from here. This is what the commands go by too, so a program
@@ -33,6 +35,8 @@ export function abilities({
 }: Partial<Abilities> = {}): Abilities {
   return { read, message, prompt: attach, answer: attach, attach, stop, wake };
 }
+
+const HARNESS = 'claude' as const;
 
 /** Where else a session can be reached than through `agents`. */
 export function elsewhere(link: string | null): Elsewhere[] {
@@ -112,6 +116,8 @@ function listRoot(h: Host, root: Root, extra: Asked['list'] = {}): Row[] {
       class: sleeps?.class ?? 'running',
       heldElsewhere,
       sleep: sleeps && sleepFields(sleeps),
+      rest: sleeps && { state: 'asleep', why: harness.reasonOf(sleeps), since: sleeps.since },
+      since: sleeps ? sleeps.since : isoOrNull(reg?.statusAt ?? NaN),
       wontOpen,
       elsewhere: elsewhere(reg?.link ?? null),
       can: abilities({
@@ -124,14 +130,25 @@ function listRoot(h: Host, root: Root, extra: Asked['list'] = {}): Row[] {
       ...asked(extra, { sessionId: e.sessionId, running: live }, transcript, reg),
     });
   }
-  if (extra.ended) rows.push(...endedRows(root, rows, extra));
+  if (extra.ended) rows.push(...endedRows(h, root, rows, extra));
   return setKeys(rows);
 }
 
 /** What a row says of any session that Claude Code lists. */
 function common(root: Root, e: Listed) {
   const { id, sessionId, name, state, cwd, startedAt } = e;
-  return { account: root.account, id, sessionId, name, key: null, state, cwd, startedAt, found: false };
+  return {
+    account: root.account,
+    harness: HARNESS,
+    id,
+    sessionId,
+    name,
+    key: null,
+    state,
+    cwd,
+    startedAt,
+    found: false,
+  };
 }
 
 /** The row of a session that something else than Claude Code's own supervisor runs. */
@@ -153,6 +170,8 @@ function interactiveRow(h: Host, root: Root, e: Listed, reg: Registered | null, 
     class: null,
     heldElsewhere: false,
     sleep: null,
+    rest: null,
+    since: isoOrNull(reg?.statusAt ?? NaN),
     wontOpen: null,
     elsewhere: elsewhere(reg?.link ?? null),
     can: abilities({ read: transcript !== null, message: e.pid !== null && takesMessages(h, root, reg) }),
@@ -189,6 +208,7 @@ export function safeRows(h: Host, root: Root): Row[] {
 
 /** What a row says of a session of which nothing more is known yet. */
 const UNKNOWN = {
+  harness: HARNESS,
   pid: null,
   status: null,
   state: null,
@@ -217,17 +237,34 @@ export function newRow(root: Root, id: string, dir: string): Row {
     startedAt: null,
     class: 'running',
     sleep: null,
+    rest: null,
+    since: null,
     found: false,
     elsewhere: [],
     can: abilities({ attach: true, stop: true }),
   };
 }
 
+/** The start of this machine that ended a conversation: it ran shortly before, and nothing was said in it since. */
+function restartOf(restarts: readonly Restart[], root: Root, sessionId: string, endedAt: string | null): string | null {
+  const said = toMs(endedAt);
+  const ended = restarts.findLast((r) => r.at > said && r.roots[root.dir]?.includes(sessionId));
+  return ended ? isoOrNull(ended.at) : null;
+}
+
 /** The row of a conversation that only its transcript tells of; null for a transcript nothing was said in. */
-export function endedRow(root: Root, sessionId: string, file: string, extra: Asked['list'] = {}): Row | null {
+export function endedRow(
+  root: Root,
+  sessionId: string,
+  file: string,
+  restarts: readonly Restart[],
+  extra: Asked['list'] = {},
+): Row | null {
   const facts = harness.transcriptFacts(file);
   if (!facts) return null;
   const { origin, name, cwd, startedAt, endedAt } = facts;
+  const restart = restartOf(restarts, root, sessionId, endedAt);
+  const since = restart ?? endedAt;
   return {
     ...UNKNOWN,
     account: root.account,
@@ -242,6 +279,8 @@ export function endedRow(root: Root, sessionId: string, file: string, extra: Ask
     startedAt,
     class: null,
     sleep: { claim: 'ended', since: endedAt, cause: null, state: null, needs: null, mark: null },
+    rest: { state: 'ended', why: restart ? 'restart' : facts.why, since },
+    since,
     found: true,
     elsewhere: [],
     can: abilities({ read: true }),
@@ -250,11 +289,12 @@ export function endedRow(root: Root, sessionId: string, file: string, extra: Ask
 }
 
 /** The conversations of an account that ended and that no row is about, the latest first. */
-function endedRows(root: Root, rows: readonly Row[], extra: Asked['list']): Row[] {
+function endedRows(h: Host, root: Root, rows: readonly Row[], extra: Asked['list']): Row[] {
+  const restarts = readRestarts(h);
   const known = new Set(rows.map((s) => s.sessionId));
   return [...harness.transcripts(root)]
     .filter(([id]) => !known.has(id))
-    .flatMap(([id, file]) => endedRow(root, id, file, extra) ?? [])
+    .flatMap(([id, file]) => endedRow(root, id, file, restarts, extra) ?? [])
     .sort((a, b) => String(b.sleep?.since).localeCompare(String(a.sleep?.since)));
 }
 

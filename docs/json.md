@@ -41,6 +41,9 @@ removed, renamed or given another meaning raises the number.
 | `job` | null, or `state`, `tempo`, `detail` (its one-line status), `needs`, `suggestedReply`, `intent` (what it was asked), `updatedAt`, `result` |
 | `class` | `running`, `parked`, `done`, `asleep-says-finished`, `asleep-waiting-for-you`, `asleep-stuck`, `interrupted`, `stopped-by-hand` or `asleep-other`; null for an interactive one |
 | `sleep` | null unless asleep: `claim` (the class in words, or `ended`), `since`, `cause`, `state`, `needs`, and `mark`: null, or `mark` (`parked` or `done`), `at`, `handoff`, `note`, `wokenAt`, `auto` |
+| `harness` | the program that keeps it: `claude` |
+| `rest` | null while something runs for it, or `state` (`asleep`: its harness brings it back; `ended`: only the conversation is left), `why` and `since`: see [Why nothing runs](#why-nothing-runs) |
+| `since` | since when it does what `activity` says, or null when that is not known |
 | `heldElsewhere` | its background process has ended, but the conversation is open in a terminal |
 | `lastMessage` | null unless asked for: `at`, `text` (at most 1000 characters), `truncated` |
 | `subagents` | null unless asked for: a list of `id`, `parent`, `parentKind` (`session` or `subagent`), `type`, `description`, `model`, `state` (`running` or `finished`), `startedAt`, `updatedAt` |
@@ -72,6 +75,21 @@ It can still fail for another reason: an account that is not signed in, a host t
 Three kinds of background session cannot be opened or woken: one whose conversation is open in
 another process, which Claude Code refuses; a shell command (`claude --bg --exec`), which would run
 again; and one whose transcript is gone, which would get its first prompt again.
+
+## Why nothing runs
+
+`class` and `sleep` are what Claude Code's background sessions tell. `rest` is there for every kind of
+session, with fewer words:
+
+| `why` | |
+|---|---|
+| `finished` | its last work came to its end, as far as its harness says, or you marked it done |
+| `asked` | it had a question for a person |
+| `interrupted` | it was in the middle of a turn |
+| `stopped` | a person stopped it, or its last turn |
+| `failed` | its harness says that it failed |
+| `restart` | it ran shortly before the machine restarted. Known only where `agents service install` was run |
+| `unknown` | nothing says it. That is the usual answer for a session of the Desktop app, a terminal or an editor whose last turn was complete: they leave no reason |
 
 ## What each command prints
 

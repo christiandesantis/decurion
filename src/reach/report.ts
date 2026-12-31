@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import { matching } from '../host/find.ts';
 import { abilities, elsewhere } from '../host/list.ts';
 import type { Answers, FarOp, Request, Row } from '../host/protocol.ts';
-import { CLASSES, MARKS, ORIGINS } from '../harness/index.ts';
-import type { Elsewhere, JobFields, Mark, Said, Sleep, Subagent } from '../harness/index.ts';
+import { CLASSES, HARNESSES, MARKS, ORIGINS, REASONS } from '../harness/index.ts';
+import type { Elsewhere, JobFields, Mark, Rest, Said, Sleep, Subagent } from '../harness/index.ts';
 import {
   count,
   errorCode,
@@ -25,6 +25,8 @@ import type { Reply } from './index.ts';
 const isOrigin = oneOf(ORIGINS);
 const isClass = oneOf(CLASSES);
 const isMarkName = oneOf(MARKS);
+const isHarness = oneOf(HARNESSES);
+const isReason = oneOf(REASONS);
 
 function jobIn(v: unknown): JobFields | null {
   if (!isFields(v)) return null;
@@ -57,6 +59,12 @@ function sleepIn(v: unknown): Sleep | null {
     needs: text(needs),
     mark: markIn(mark),
   };
+}
+
+function restIn(v: unknown): Rest | null {
+  if (!isFields(v)) return null;
+  const { state, why, since } = v;
+  return { state: state === 'ended' ? state : 'asleep', why: isReason(why) ? why : 'unknown', since: text(since) };
 }
 
 function saidIn(v: unknown): Said | null {
@@ -93,6 +101,7 @@ function reportedRow(s: Fields, account: string, here: string): Row {
   const key = text(s.key);
   return {
     account,
+    harness: isHarness(s.harness) ? s.harness : 'claude', // before 0.4.0 there was no other
     id: text(s.id),
     sessionId: text(s.sessionId),
     name: text(s.name),
@@ -113,6 +122,8 @@ function reportedRow(s: Fields, account: string, here: string): Row {
     class: isClass(s.class) ? s.class : null,
     heldElsewhere: s.heldElsewhere === true,
     sleep: sleepIn(s.sleep),
+    rest: restIn(s.rest),
+    since: text(s.since),
     found: s.found === true,
     wontOpen: null,
     elsewhere: elsewhereIn(s.elsewhere),

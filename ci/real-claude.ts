@@ -364,10 +364,14 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
     const ended = (await json('ls', '--ended')).sessions.filter((s) => s.found);
     assert.deepStrictEqual(ended.map((s) => s.origin).sort(), ['desktop', 'editor', 'script', 'unknown']);
     assert.deepStrictEqual(
+      ended.map((s) => [s.rest?.state, s.rest?.why]),
+      ended.map(() => ['ended', 'unknown']),
+    );
+    assert.deepStrictEqual(
       [ended.find((s) => s.origin === 'desktop')?.key, (await json('summary', key)).prompts[0].text],
       [key, 'hello from the desktop'],
     );
-    step('ls --ended: they are found again under the same key, and can be read');
+    step('ls --ended: they are found again under the same key, can be read, and nothing says why they ended');
   },
 
   /** A second account from the config file, in the place it has by default, with sessions of its own. */

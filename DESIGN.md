@@ -191,8 +191,17 @@ origins` does the same with the real Claude Code. What it is based on:
 - When its transcript is gone, `respawn` runs its first prompt again (documented), and so did
   `attach` (seen). `respawn` runs a shell command again (seen).
 - Claude Code has no command that answers a question or a permission prompt of another session, or
-  stops one that is not in the background. Signals would end the process, but not cleanly, so
+  stops one that is not in the background. A `PermissionRequest` hook in the settings can answer prompts
+  of every kind of session (documented, seen), and whichever of it and the person is first counts. `agents`
+  sets up none: any program of the same user could give the answer. Signals would end the process, but not cleanly, so
   `agents` sends none.
+
+**Sleeping and ending.** Only background sessions sleep. One of the Desktop app over SSH stays, idle, until
+it is archived there or the app was away for 30 days (documented), and takes its memory for as long; `since`
+says for how long it has been idle, from its registry file. When the process of any but a background session
+ends, nothing says why. What `rest` tells comes from two places: the last entry of the transcript, which can
+be a question, a step without a result or a message without an answer, and a note of our own. `snapshot`
+writes down which sessions run, and `boot` keeps from that what ran before the restart.
 
 **Ended sessions.** Claude Code drops an interactive session from its list when its process ends;
 the transcript stays. `ls --ended` reads both ends of each transcript that belongs to no listed

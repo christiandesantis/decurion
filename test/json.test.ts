@@ -56,6 +56,9 @@ const SESSION = [
   'can',
   'elsewhere',
   'found',
+  'harness',
+  'rest',
+  'since',
 ];
 const CAN = ['read', 'message', 'prompt', 'answer', 'attach', 'stop', 'wake'];
 const JOB = ['state', 'tempo', 'detail', 'needs', 'suggestedReply', 'intent', 'updatedAt', 'result'];
@@ -265,6 +268,9 @@ test('ls: the envelope, the hosts and every key of a session', async (t) => {
     can: { read: true, message: true, prompt: true, answer: true, attach: true, stop: true, wake: false },
     elsewhere: [{ where: 'remote-control', link: 'https://claude.ai/code/session_01pay' }],
     found: false,
+    harness: 'claude',
+    rest: null,
+    since: null,
   });
   keys(waiting, SESSION);
   keys(waiting.can, CAN);

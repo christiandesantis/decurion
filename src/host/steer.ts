@@ -34,6 +34,8 @@ function stoppedRow(h: Host, s: Row, cls: SessionClass, claim: string, mark: Mar
     elsewhere: [],
     can: abilities({ ...s.can, message: false, stop: false, wake: s.can.attach }),
     sleep: sleepFields({ claim, since: at, cause: 'killed', state: s.state, needs: s.needs, mark }),
+    rest: { state: 'asleep', why: harness.reasonOf({ class: cls, state: s.state }), since: at },
+    since: at,
   };
 }
 
@@ -188,6 +190,8 @@ export function wake(h: Host, req: Asked['wake']): Answers['wake'] {
     status: 'idle',
     class: 'running',
     sleep: null,
+    rest: null,
+    since: new Date(h.now()).toISOString(),
     rc: link !== null,
     link: link ?? oldLink,
     sessionId: now,

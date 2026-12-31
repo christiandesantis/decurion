@@ -11,6 +11,7 @@ import type {
   Lifecycle,
   LogPosition,
   Mark,
+  Reason,
   RootRef,
   SessionClass,
   SessionEvent,
@@ -152,6 +153,24 @@ export function readLogSince(
   } finally {
     fs.closeSync(fd);
   }
+}
+
+const REASON_OF: Record<Exclude<SessionClass, 'running'>, Reason> = {
+  parked: 'stopped',
+  done: 'finished',
+  'asleep-says-finished': 'finished',
+  'asleep-waiting-for-you': 'asked',
+  'asleep-stuck': 'interrupted',
+  interrupted: 'interrupted',
+  'stopped-by-hand': 'stopped',
+  'asleep-other': 'unknown',
+};
+
+/** The class of a sleeping session in the words that fit any kind of session. */
+export function reasonOf(c: Pick<Classified, 'class' | 'state'>): Reason {
+  if (c.class === 'running') return 'unknown';
+  const why = REASON_OF[c.class];
+  return why === 'unknown' && c.state === 'failed' ? 'failed' : why;
 }
 
 /** Whether a mark still holds: not woken through `agents`, and the session has not started again since. */

@@ -22,7 +22,8 @@ account that have Remote Control switched on. Decurion covers all of them:
 
 - **One list** over all machines and accounts. It also shows the sessions that are open in a terminal,
   in an editor or in the Claude Desktop app.
-- **Why a session sleeps:** it finished, it waits for you, or it was cut off in the middle of a step.
+- **Why a session sleeps:** it finished, it waits for you, or it was cut off in the middle of a step. One
+  that never sleeps says how long it has been idle.
 - **Reading and messaging any session,** also on another machine: what it was asked, what it did, where
   a word came up. One that sleeps is woken for a message when you say so.
 - **Starting, stopping and waking** sessions in the background, on this machine or another.
@@ -217,8 +218,12 @@ See [docs/json.md](docs/json.md).
   When such a file changes, that detail is missing until Decurion is updated, and the command still works.
 - It never answers a permission prompt, a trust question or a sign-in for you, and cannot pass a
   message off as typed by you.
-- Sessions that are not in the background can be read and messaged, but not opened, answered or
-  stopped from outside. Claude Code has no way to do that.
+- Sessions that are not in the background can be read and messaged, but Decurion cannot open, answer or
+  stop them. One thing Claude Code does allow from outside: a
+  [hook](https://code.claude.com/docs/en/hooks#permissionrequest) in your own settings can answer the
+  permission prompts of any session. Decurion sets up none, because every program of yours could then answer.
+- Why a session of the app, a terminal or an editor ended is often not known, because they leave no
+  reason. Decurion then says so.
 - It was developed on Linux. On macOS and Windows it is tested in CI, there also with the real Claude
   Code and a stand-in for its API, but nobody uses it there every day yet.
 - Not tried yet with the real app or editor: sending a message to a session of the Desktop app, sessions

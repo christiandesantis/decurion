@@ -15,6 +15,7 @@ import { accountOf, roots } from './folders.ts';
 import type { Answers, Asked, BootStep } from './protocol.ts';
 import {
   liveIds,
+  noteRestart,
   readMark,
   readSnapshot,
   recordLifecycle,
@@ -32,8 +33,8 @@ function bootTime(h: Host): number {
 type Saved = { saved: false; file: string; reason: string } | { saved: true; file: string; count: number };
 
 /**
- * Record which background sessions run right now, per root, for `boot` to bring back after a
- * reboot. Read from the registry (no supervisor is started). Skipped until `boot` has run since
+ * Record which sessions run right now, per root: the background ones for `boot` to bring back after a
+ * reboot, the others so that it is known what the reboot ended. Read from the registry (no supervisor is started). Skipped until `boot` has run since
  * this machine started, so an early run cannot overwrite the list a reboot left behind.
  */
 export function snapshot(h: Host): Saved {
@@ -44,15 +45,15 @@ export function snapshot(h: Host): Saved {
   if (prev && prev.savedAt < since && !(booted !== null && booted >= since)) {
     return { saved: false, file, reason: 'the list predates this boot and boot has not run yet' };
   }
-  const out: Snapshot = { savedAt: h.now(), roots: {} };
+  const out: Snapshot = { savedAt: h.now(), roots: {}, others: {} };
   let running = 0;
   for (const root of roots(h)) {
-    const live = harness
-      .registry(root)
-      .flatMap((e) =>
-        e.background && e.id && h.isLive(e.pid) ? [{ id: e.id, sessionId: e.sessionId, name: e.name }] : [],
-      );
+    const alive = harness.registry(root).filter((e) => h.isLive(e.pid));
+    const live = alive.flatMap((e) =>
+      e.background && e.id ? [{ id: e.id, sessionId: e.sessionId, name: e.name }] : [],
+    );
     out.roots[root.dir] = live;
+    out.others[root.dir] = alive.flatMap((e) => (e.background ? [] : (e.sessionId ?? [])));
     running += live.length;
   }
   writeJsonAtomic(file, out);
@@ -145,6 +146,7 @@ export function boot(h: Host, { dryRun = false }: Asked['boot'] = {}): Answers['
     else p.result = dryRun ? 'would respawn' : respawn(h, p);
   }
   if (!dryRun) {
+    noteRestart(h, bootTime(h), readSnapshot(h));
     const at = h.now();
     const time = new Date(at).toISOString();
     const log = plan.map((p) => `${time} ${p.account} ${p.id} ${p.name ?? ''} (${p.from}): ${p.result}\n`);

@@ -8,6 +8,11 @@ export const ORIGINS = ['background', 'terminal', 'desktop', 'editor', 'script',
 
 export type Origin = (typeof ORIGINS)[number];
 
+/** The programs that keep sessions and that this knows. */
+export const HARNESSES = ['claude'] as const;
+
+export type HarnessId = (typeof HARNESSES)[number];
+
 /** The kinds that Claude Code itself tells apart. */
 export type Kind = 'background' | 'interactive';
 
@@ -135,6 +140,18 @@ export interface Classified {
   state: string | null;
   needs: string | null;
   mark: Mark | null;
+}
+
+export const REASONS = ['finished', 'asked', 'interrupted', 'stopped', 'failed', 'restart', 'unknown'] as const;
+
+/** Why nothing runs for a conversation. `unknown` is an ordinary answer: most programs leave no reason. */
+export type Reason = (typeof REASONS)[number];
+
+/** That nothing runs for a conversation, in words that are true of every kind of session. */
+export interface Rest {
+  state: 'asleep' | 'ended'; // its harness brings it back, or only the conversation is left
+  why: Reason;
+  since: string | null;
 }
 
 /** Why a session sleeps, and since when. */

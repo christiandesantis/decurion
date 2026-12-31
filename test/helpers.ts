@@ -199,6 +199,7 @@ export async function cli(argv: readonly string[], deps: Parameters<typeof main>
 export function row(over: Partial<Row> = {}): Row {
   return {
     account: 'default',
+    harness: 'claude',
     id: 'dev00001',
     sessionId: 'dev00001-full',
     name: 'dev-one',
@@ -219,6 +220,8 @@ export function row(over: Partial<Row> = {}): Row {
     class: 'running',
     heldElsewhere: false,
     sleep: null,
+    rest: null,
+    since: null,
     found: false,
     wontOpen: null,
     elsewhere: [],

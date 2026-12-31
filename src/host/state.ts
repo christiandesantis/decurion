@@ -180,10 +180,11 @@ export function sleepFields(c: Omit<Classified, 'class'>): Sleep {
   return { claim, since, cause, state, needs, mark };
 }
 
-/** Which background sessions ran, account by account, when it was last looked. */
+/** Which sessions ran, account by account, when it was last looked. */
 export interface Snapshot {
   savedAt: number;
-  roots: Record<string, { id: string; sessionId: string | null; name: string | null }[]>; // by config folder
+  roots: Record<string, { id: string; sessionId: string | null; name: string | null }[]>; // the background ones, by config folder
+  others: Record<string, string[]>; // the conversations of all the rest
 }
 
 export function snapshotFile(h: Host): string {
@@ -193,7 +194,9 @@ export function snapshotFile(h: Host): string {
 export function readSnapshot(h: Host): Snapshot | null {
   const saved = readJson(snapshotFile(h));
   if (!isFields(saved)) return null;
-  const snap: Snapshot = { savedAt: count(saved.savedAt) ?? 0, roots: {} };
+  const snap: Snapshot = { savedAt: count(saved.savedAt) ?? 0, roots: {}, others: {} };
+  for (const [dir, list] of Object.entries(fields(saved.others)))
+    snap.others[dir] = items(list).flatMap((id) => text(id) ?? []);
   for (const [dir, list] of Object.entries(fields(saved.roots)))
     snap.roots[dir] = items(list)
       .map(fields)
@@ -202,6 +205,38 @@ export function readSnapshot(h: Host): Snapshot | null {
         return id ? [{ id, sessionId: text(e.sessionId), name: text(e.name) }] : [];
       });
   return snap;
+}
+
+const RESTARTS_KEPT = 20;
+
+/** A start of this machine, and the conversations that ran shortly before it and did not come back by themselves. */
+export interface Restart {
+  at: number;
+  roots: Record<string, string[]>; // by config folder
+}
+
+function restartsFile(h: Host): string {
+  return path.join(h.stateDir, 'restarts.json');
+}
+
+/** The starts of this machine that were noted, the latest first. */
+export function readRestarts(h: Host): Restart[] {
+  return items(fields(readJson(restartsFile(h))).restarts)
+    .map(fields)
+    .flatMap((r) => {
+      const at = count(r.at);
+      if (at === null) return [];
+      const roots: Restart['roots'] = {};
+      for (const [dir, ids] of Object.entries(fields(r.roots))) roots[dir] = items(ids).flatMap((id) => text(id) ?? []);
+      return [{ at, roots }];
+    });
+}
+
+/** Note what ran before this start of the machine and is no background session, which nothing brings back. */
+export function noteRestart(h: Host, at: number, before: Snapshot | null): void {
+  if (!before || before.savedAt >= at || !Object.values(before.others).some((ids) => ids.length)) return;
+  const known = readRestarts(h).filter((r) => r.at < at - 1000 || r.at > at + 1000);
+  writeJsonAtomic(restartsFile(h), { restarts: [{ at, roots: before.others }, ...known].slice(0, RESTARTS_KEPT) });
 }
 
 /**
