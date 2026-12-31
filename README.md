@@ -1,5 +1,8 @@
 # Decurion
 
+[![test](https://github.com/christiandesantis/decurion/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/christiandesantis/decurion/actions/workflows/test.yml)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+
 One list of all your Claude Code sessions, on every machine and account, and one command to start,
 read, message and bring back any of them. The tool is Decurion, the command you type is `agents`.
 
@@ -55,7 +58,7 @@ flowchart LR
 | decides what a message may make it do | delivers the message, marked as sent by a program and not typed by you |
 
 **Today the harness is Claude Code.** Codex comes next and does not work yet. All that is known of
-Claude Code sits in one folder, [`lib/harness/claude`](lib/harness/claude), and Codex gets a folder
+Claude Code sits in one folder, [`src/harness/claude`](src/harness/claude), and Codex gets a folder
 beside it.
 
 ## How it works
@@ -104,7 +107,7 @@ compares. It runs with the real Claude Code too, where the app and the editor ar
 
 ## Install
 
-You need Node 20 or later and Claude Code 2.1.299 or later, on Linux, macOS or
+You need Node 22 or later and Claude Code 2.1.299 or later, on Linux, macOS or
 [Windows](docs/windows.md).
 
 **It is not on npm yet.** A package of this name there would not be ours, so install it from here:
@@ -131,7 +134,8 @@ Up to 0.2.0 it was called session-herd. If you have that,
 [remove it first](docs/configuration.md#coming-from-session-herd).
 
 When npm's global folder is not yours to write to, `install.sh` installs into `~/.local`. Run either
-again to update.
+again to update. Both take the package of the latest release, compare it with its checksum and hand it to
+npm.
 
 To let Claude Code use the command itself, copy the skill that comes with it:
 
@@ -241,4 +245,4 @@ another tool for coding agents that has the same name. It is not affiliated with
 supported by Anthropic either: Claude and Claude Code are Anthropic's, and this uses the `claude` you
 installed, with your own sign-in.
 
-[How it is built](DESIGN.md) · [Contributing](CONTRIBUTING.md) · [Changes](CHANGELOG.md) · MIT licence
+[How it is built](DESIGN.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changes](CHANGELOG.md) · MIT licence

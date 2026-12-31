@@ -5,13 +5,65 @@
   "license": "MIT",
   "author": "Christian De Santis",
   "homepage": "https://github.com/christiandesantis/decurion#readme",
-  "repository": { "type": "git", "url": "git+https://github.com/christiandesantis/decurion.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/christiandesantis/decurion.git"
+  },
   "bugs": "https://github.com/christiandesantis/decurion/issues",
-  "type": "commonjs",
-  "bin": { "agents": "agents.js" },
-  "files": ["agents.js", "lib", "skills", "docs", "DESIGN.md", "CHANGELOG.md"],
-  "engines": { "node": ">=20" },
-  "os": ["linux", "darwin", "win32"],
-  "keywords": ["claude-code", "claude", "sessions", "background-sessions", "coding-agents", "cli"],
-  "scripts": { "test": "node --test" }
+  "keywords": [
+    "claude-code",
+    "claude",
+    "sessions",
+    "background-sessions",
+    "coding-agents",
+    "cli"
+  ],
+  "type": "module",
+  "bin": {
+    "agents": "dist/agents.js"
+  },
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "docs",
+    "DESIGN.md",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "os": [
+    "linux",
+    "darwin",
+    "win32"
+  ],
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "check": "npm run format:check && npm run types && npm run lint && npm test",
+    "coverage": "npm run build && node --test --experimental-test-coverage \"--test-coverage-include=src/**\" \"test/**/*.test.ts\"",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint --max-warnings 0 .",
+    "package": "node scripts/package.ts",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test --test-timeout=120000 \"test/**/*.test.ts\"",
+    "types": "npm run build && tsc && tsc --project test && tsc --project ci"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.8",
+    "esbuild": "0.28.2",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.79.0"
+  }
 }

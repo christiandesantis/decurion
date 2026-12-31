@@ -1,0 +1,148 @@
+/** Acting on one session: stop, park, done, wake, send. */
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+import * as harness from '../../harness/index.ts';
+import type { Mark } from '../../harness/index.ts';
+import { Failure, usage } from '../../util/errors.ts';
+import { context } from '../../host/context.ts';
+import { pickHost } from '../../reach/index.ts';
+import { build, senderIdentity } from '../message.ts';
+import type { CommandLine } from '../args.ts';
+import type { Deps } from '../deps.ts';
+import { emit } from '../output.ts';
+import { findTarget, onTarget, type Found } from '../target.ts';
+import * as json from '../../output/json.ts';
+import * as view from '../../output/text.ts';
+
+export async function stop(parsed: CommandLine, deps: Deps): Promise<number> {
+  const t = await findTarget(parsed.positional[0], parsed.opts, deps);
+  const r = await onTarget(t, (which) => ({ op: 'stop', ...which }), deps);
+  const s = r.session;
+  emit(
+    parsed.opts,
+    r.stopped
+      ? `stopped ${s.name || '(unnamed)'} (${s.id}) on ${t.host}; its conversation is kept: agents open ${r.hostFlag ? `${r.hostFlag} ` : ''}${s.id} restarts it`
+      : `${s.name || s.id} on ${t.host}: ${r.note}`,
+    json.stopJson(r),
+  );
+  return 0;
+}
+
+/** A session name as part of a file name: lower case, words joined by dashes, at most 40 characters. */
+function kebab(name: string | null): string {
+  return (name ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/, '');
+}
+
+/** The session that runs this command, found by the CLAUDE_CODE_SESSION_ID Claude Code sets in it. */
+async function findSelf(verb: string, { opts, positional }: CommandLine, deps: Deps): Promise<Found> {
+  const id = harness.selfSessionId(deps.env ?? process.env);
+  if (!id)
+    throw new Failure('--self works only inside a Claude Code session, which sets CLAUDE_CODE_SESSION_ID', 'refused');
+  if (positional.length) throw usage(`agents ${verb} <name|id>, or --self; not both`);
+  if (pickHost(opts, deps)) throw usage('--self is this session, on this host; it takes no host');
+  return findTarget(id, { account: opts.account }, { ...deps, hosts: [] });
+}
+
+/**
+ * `park` and `done`: put a mark on a background session, then stop it. `--self` is the session
+ * running the command; a session
+ * stopping itself is stopped a few seconds later, once its reply has finished. Naming a session
+ * that turns out to be the caller does the same. `--dry-run` shows the session and a place for
+ * a handoff, and does nothing.
+ */
+export async function mark(parsed: CommandLine, deps: Deps, mark: Mark['mark']): Promise<number> {
+  const { opts, positional } = parsed;
+  const verb = mark === 'parked' ? 'park' : 'done';
+  if (mark === 'done' && opts.handoff !== undefined) throw usage('--handoff belongs to agents park');
+  if (!opts.self && !positional[0])
+    throw usage(
+      `agents ${verb} <name|id> [--note ...]${mark === 'parked' ? ' [--handoff <path>]' : ''}, or --self inside a session`,
+    );
+  const t = opts.self ? await findSelf(verb, parsed, deps) : await findTarget(positional[0], opts, deps);
+  const { host, session } = t;
+  const here = host === deps.here;
+  const selfId = harness.selfSessionId(deps.env ?? process.env);
+  const self = selfId !== null && here && session.sessionId === selfId;
+  if (opts.dryRun) {
+    const h = context(deps.hostDeps);
+    const day = new Date(h.now()).toISOString().slice(0, 10);
+    const file = `${day}-${kebab(session.name) || session.id}.md`;
+    const handoffPath = mark === 'parked' && here ? path.join(h.stateDir, 'handoffs', file) : null;
+    emit(
+      opts,
+      view.markPlanView({ host, account: t.root.account, session, self, mark, handoffPath }),
+      json.answer({ dryRun: true, host, session: json.sessionOf(host, session), self, mark, handoffPath }),
+    );
+    return 0;
+  }
+  // A relative handoff path is the caller's, which is only meaningful on this host.
+  const relative =
+    opts.handoff !== undefined && here && !path.isAbsolute(opts.handoff) && !opts.handoff.startsWith('~');
+  const handoff = relative ? path.resolve(deps.cwd, opts.handoff ?? '') : opts.handoff;
+  const { note } = opts;
+  const done = await onTarget(t, (which) => ({ op: 'mark', ...which, mark, note, handoff, self }), deps);
+  const r = { ...done, self };
+  emit(opts, view.markView(r), json.markJson(r));
+  return 0;
+}
+
+export async function wake(parsed: CommandLine, deps: Deps): Promise<number> {
+  const t = await findTarget(parsed.positional[0], parsed.opts, deps);
+  const r = await onTarget(t, (which) => ({ op: 'wake', ...which }), deps);
+  emit(parsed.opts, view.wakeView(r), json.wakeJson(r));
+  return 0;
+}
+
+/** The message to send: the words after the session, or stdin when that is a lone `-`. */
+function messageText(parsed: CommandLine, deps: Deps): string {
+  const words = [...parsed.positional.slice(1), ...parsed.after];
+  if (words.length === 1 && words[0] === '-') return deps.stdin ?? fs.readFileSync(0, 'utf8');
+  return words.join(' ');
+}
+
+/**
+ * `send`: a message to any running session, on any account and host, that its receiver takes as
+ * a message from another session (see src/cli/message.ts). Inside a session it comes from that
+ * session, with its socket as the reply address when the receiver is on the same host; from
+ * anywhere else it says it cannot be answered. `--verify` waits a few seconds for it to show up
+ * in the receiver's transcript.
+ */
+export async function send(parsed: CommandLine, deps: Deps): Promise<number> {
+  const { opts } = parsed;
+  if (!parsed.positional[0]) throw usage('agents send <name|id> <message...> (or - to read it from stdin)');
+  const body = messageText(parsed, deps);
+  if (!body.trim()) throw usage('the message is empty; give it after the session, or - to read it from stdin');
+  let t = await findTarget(parsed.positional[0], opts, deps);
+  if (opts.wake && !t.session.running && !t.session.found)
+    t = { ...t, session: (await onTarget(t, (which) => ({ op: 'wake', ...which }), deps)).session };
+  const s = t.session;
+  if (s.found)
+    throw new Failure(`refused: ${s.name || s.sessionId} on ${t.host} has ended, so nothing is listening`, 'refused');
+  if (!s.running) {
+    throw new Failure(
+      `refused: ${s.name || s.id} (${t.root.account} account) on ${t.host} is asleep, so nothing is listening; add --wake to wake it first`,
+      'refused',
+    );
+  }
+  const sender = senderIdentity(context(deps.hostDeps), deps.here);
+  const msg = build({ sender, target: { host: t.host, account: t.root.account }, body });
+  const { frame, native, hint: replyHint, msgId, fromName, from, fromMode } = msg;
+  const selfSocket = sender.kind === 'session' && sender.host === t.host ? sender.socket : undefined;
+  const verify = opts.verify ?? false;
+  const res = await onTarget(t, (which) => ({ op: 'send', ...which, frame, verify, selfSocket }), deps);
+  const notes: string[] = [];
+  if (native)
+    notes.push(`Claude's own SendMessage tool reaches it too (to: "${s.name || s.sessionId}"): same account and host`);
+  if (res.receiverMode === 'bypassPermissions' && fromMode !== 'bypass')
+    notes.push('it runs in bypass mode, so Claude Code holds this message until someone approves it there');
+  const r = { ...res, msgId, fromName, from, fromMode, replyHint, notes };
+  emit(opts, view.sendView(r), json.sendJson(r));
+  return 0;
+}

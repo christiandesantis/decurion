@@ -13,25 +13,55 @@ permissions:
 concurrency: publish
 
 jobs:
-  stage:
-    runs-on: ubuntu-latest # npm accepts GitHub's own runners only
+  pack:
+    runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write # proves to npm which workflow this is
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: This is the tag of the version in package.json, and it is on main
+        run: |
+          test "$GITHUB_REF" = "refs/tags/v$(node -p 'require("./package.json").version')"
+          git merge-base --is-ancestor HEAD origin/main
+      - uses: ./.github/actions/setup
+        with: { cache: '' }
+      - run: npm run check
+      - run: npm run package -- "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
+
+  # No development tool runs in the two jobs that may do something.
+  stage:
+    needs: pack
+    runs-on: ubuntu-latest # npm accepts GitHub's own runners only
+    timeout-minutes: 5
+    permissions:
+      id-token: write # proves to npm which workflow this is
+    steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24 # npm stage needs npm 11.15 or later
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      - name: This is the tag of the version in package.json, and it is on main
-        run: |
-          test "$GITHUB_REF" = "refs/tags/v$(node -p 'require("./package.json").version')"
-          git merge-base --is-ancestor HEAD origin/main
-      - run: npm test
-      - run: npm stage publish
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: package, path: package }
+      - run: cd package && sha256sum --check decurion.tgz.sha256 && npm stage publish ./decurion.tgz
+
+  # The same file, for install.sh and install.ps1. A draft, which a person publishes after the approval at npm.
+  release:
+    needs: stage
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # makes the draft
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: package, path: package }
+      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md." package/decurion.tgz package/decurion.tgz.sha256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

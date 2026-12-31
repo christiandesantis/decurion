@@ -16,8 +16,14 @@ import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const rehearsal = process.env.REHEARSAL === '1';
-const allowed = process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted';
-const options = { skip: allowed ? false : 'it makes the kernel end a process, so it runs on a runner of GitHub only', timeout: 90_000 };
+const allowed =
+  process.platform === 'linux' &&
+  process.env.GITHUB_ACTIONS === 'true' &&
+  process.env.RUNNER_ENVIRONMENT === 'github-hosted';
+const options = {
+  skip: allowed ? false : 'it makes the kernel end a process, so it runs on a runner of GitHub only',
+  timeout: 90_000,
+};
 
 const LIMIT_MB = 256;
 const SWAP_MB = 64;
@@ -67,7 +73,9 @@ async function until(what, look, seconds = 60) {
 /** What the journal of the user says about a unit, by the number of the message. */
 const journal = (unit, since) =>
   // it may end with an error when there is no entry at all
-  spawnSync('journalctl', ['--user', '--output=json', `--since=@${since}`, `MESSAGE_ID=${KILLED}`], { encoding: 'utf8' })
+  spawnSync('journalctl', ['--user', '--output=json', `--since=@${since}`, `MESSAGE_ID=${KILLED}`], {
+    encoding: 'utf8',
+  })
     .stdout.split('\n')
     .filter((line) => line.startsWith('{'))
     .map((line) => JSON.parse(line))
@@ -107,45 +115,49 @@ after(() => {
   console.log(JSON.stringify(results, null, 2));
 });
 
-test('a process that runs already is put into a limited scope, and only what takes too much there is ended', options, async () => {
-  const since = seconds();
-  const scope = `${tag}.scope`;
-  const shell = session();
-  started.push(shell);
-  // prettier-ignore
-  run('busctl', '--user', 'call', ...MANAGER, 'StartTransientUnit', 'ssa(sv)a(sa(sv))', scope, 'fail', '5',
+test(
+  'a process that runs already is put into a limited scope, and only what takes too much there is ended',
+  options,
+  async () => {
+    const since = seconds();
+    const scope = `${tag}.scope`;
+    const shell = session();
+    started.push(shell);
+    // prettier-ignore
+    run('busctl', '--user', 'call', ...MANAGER, 'StartTransientUnit', 'ssa(sv)a(sa(sv))', scope, 'fail', '5',
     'PIDs', 'au', '1', String(shell.pid),
     'MemoryMax', 't', String(LIMIT_MB * 1024 * 1024),
     'MemorySwapMax', 't', String(SWAP_MB * 1024 * 1024),
     'OOMPolicy', 's', 'continue',
     'CollectMode', 's', 'inactive-or-failed',
     '0');
-  await until('it is in its scope', () => groupOf(shell.pid).endsWith(`/${scope}`));
-  assert.equal(inGroup(shell.pid, 'memory.max'), String(LIMIT_MB * 1024 * 1024));
-  assert.equal(kills(shell.pid), 0);
+    await until('it is in its scope', () => groupOf(shell.pid).endsWith(`/${scope}`));
+    assert.equal(inGroup(shell.pid, 'memory.max'), String(LIMIT_MB * 1024 * 1024));
+    assert.equal(kills(shell.pid), 0);
 
-  const began = Date.now();
-  shell.stdin.write('go\n');
-  const [, code] = await until('the program ended', () => /ended (\d+)/.exec(shell.said) ?? undefined);
-  await sleep(1000); // the journal is written a moment later
-  results.scope = {
-    exitCodeInShell: Number(code),
-    secondsUntilItEnded: Math.round((Date.now() - began - 1000) / 100) / 10,
-    killsCounted: kills(shell.pid),
-    sessionGoesOn: lives(shell.pid),
-    neighbourGoesOn: lives(neighbour.pid),
-    unit: show(scope, 'ActiveState', 'SubState', 'Result'),
-    journal: journal(scope, since),
-  };
-  assert.equal(results.scope.sessionGoesOn, true);
-  assert.equal(results.scope.neighbourGoesOn, true);
-  assert.deepEqual(results.scope.unit, { ActiveState: 'active', SubState: 'running', Result: 'success' });
-  if (rehearsal) return assert.deepEqual([code, results.scope.killsCounted, results.scope.journal], ['0', 0, []]);
-  assert.equal(code, '137');
-  assert.ok(results.scope.killsCounted >= 1);
-  assert.ok(results.scope.journal.length >= 1);
-  assert.equal(results.scope.journal[0].USER_UNIT, scope);
-});
+    const began = Date.now();
+    shell.stdin.write('go\n');
+    const [, code] = await until('the program ended', () => /ended (\d+)/.exec(shell.said) ?? undefined);
+    await sleep(1000); // the journal is written a moment later
+    results.scope = {
+      exitCodeInShell: Number(code),
+      secondsUntilItEnded: Math.round((Date.now() - began - 1000) / 100) / 10,
+      killsCounted: kills(shell.pid),
+      sessionGoesOn: lives(shell.pid),
+      neighbourGoesOn: lives(neighbour.pid),
+      unit: show(scope, 'ActiveState', 'SubState', 'Result'),
+      journal: journal(scope, since),
+    };
+    assert.equal(results.scope.sessionGoesOn, true);
+    assert.equal(results.scope.neighbourGoesOn, true);
+    assert.deepEqual(results.scope.unit, { ActiveState: 'active', SubState: 'running', Result: 'success' });
+    if (rehearsal) return assert.deepEqual([code, results.scope.killsCounted, results.scope.journal], ['0', 0, []]);
+    assert.equal(code, '137');
+    assert.ok(results.scope.killsCounted >= 1);
+    assert.ok(results.scope.journal.length >= 1);
+    assert.equal(results.scope.journal[0].USER_UNIT, scope);
+  },
+);
 
 test('a service that limits itself outlives what it runs, and can count what was ended', options, async () => {
   const since = seconds();

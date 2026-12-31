@@ -1,0 +1,18 @@
+name: setup
+description: Node and the development tools, without running what they bring along
+inputs:
+  node-version:
+    default: '24'
+  cache:
+    description: Whether to keep npm's downloads; a release takes none from another run
+    default: npm
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: ${{ inputs.cache }}
+        package-manager-cache: false
+    - run: npm ci --ignore-scripts --no-audit --no-fund
+      shell: bash

@@ -30,7 +30,21 @@ Changed:
 - `agents open` and `agents wake` refuse a session whose conversation is open elsewhere, a shell
   command, and a session whose transcript is gone, which Claude Code would send its first prompt
   again. `agents boot` leaves shell commands alone.
-- `install.sh` and `install.ps1` take `AGENTS_REPO` and `AGENTS_REF`.
+- It needs Node 22 or later, on other machines too: Node 20 gets no more fixes since April 2026.
+- Decurion is written in TypeScript, and the package holds what is built from it: the command is
+  `dist/agents.js`, which matters only to a program that runs it by its path. `import type` from `decurion`
+  gives the types of the JSON.
+- `install.sh` and `install.ps1` install the package of a release, once its checksum fits. They take
+  `AGENTS_VERSION` and `AGENTS_FROM`.
+- What Claude Code, another machine or a report file says is looked at before it is used.
+
+Fixed:
+
+- A session listed right after `agents stop` could be called interrupted instead of stopped by hand.
+- A letter such as é could arrive broken from another machine.
+- `agents search --offset` past the last hit ended in an error of the program.
+- `code` in the JSON is always one of those in docs/json.md, never an error code of the system.
+- A background session that has no id yet is refused with a reason.
 
 ## 0.2.0
 

@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    // A test that reads past what is there fails by itself.
+    "noUncheckedIndexedAccess": false
+  },
+  "include": [".", "../src", "../ci"]
+}
