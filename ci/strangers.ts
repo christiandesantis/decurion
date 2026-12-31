@@ -14,7 +14,7 @@ import {
   RelayMode,
 } from '../link/node_modules/@number0/iroh/index.js';
 
-const STRANGERS = 20;
+const STRANGERS = 32;
 const EACH = 4;
 const ALPN = Buffer.from('agents-link-1');
 
