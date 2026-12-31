@@ -3,7 +3,7 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  globalIgnores(['dist/', 'coverage/']),
+  globalIgnores(['**/dist/', 'coverage/']),
   js.configs.recommended,
   {
     files: ['**/*.ts'],
@@ -40,7 +40,7 @@ export default defineConfig(
     },
   },
   {
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.ts', 'link/**/*.ts'],
     rules: {
       // On Windows a shell reads a prompt's quotes as its own, and nothing here needs one.
       'no-restricted-imports': [

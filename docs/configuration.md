@@ -20,7 +20,8 @@ Optional, and everything in it is off by default. The file is
     { "name": "travelbook", "away": true },
     { "name": "tablet", "reports": "~/reports/tablet.json" }
   ],
-  "autoDoneAfterDays": 30
+  "autoDoneAfterDays": 30,
+  "link": { "relay": "https://relay.example" }
 }
 ```
 
@@ -33,8 +34,9 @@ Optional, and everything in it is off by default. The file is
 | `defaultFolder` | none | Where `new` starts when you name no folder and are in your home folder, which can hold no session, or ask another host. A folder you are in is never exchanged for it. It has to be trusted like any other |
 | `defaultAccount` | `default` | What your usual account is called, in place of `default` |
 | `accounts` | none | More Claude Code config folders, each signed in to its own account (`CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`). Sessions in an account's `folders` start on it; `--account` overrides that. Your usual one is not listed here. With `"harness": "codex"` it is an account of [Codex](codex.md), whose folder is `~/.codex` unless `configDir` says otherwise |
-| `hosts` | none | Other machines, over ssh. `ssh` is the destination (default: the name), `flag` a letter so `-d` means `--host devbox`, `hostnames` what the machine calls itself when that is not its name. `away` and `reports` are for [hosts you cannot always reach](#hosts-you-cannot-always-reach) |
+| `hosts` | none | Other machines, over ssh. A machine that you [paired](link.md) needs no entry; with one it stays a single row, and ssh does what the link may not. `ssh` is the destination (default: the name), `flag` a letter so `-d` means `--host devbox`, `hostnames` what the machine calls itself when that is not its name. `away` and `reports` are for [hosts you cannot always reach](#hosts-you-cannot-always-reach) |
 | `autoDoneAfterDays` | off | `agents snapshot` marks sessions done that have slept this many days, never a parked one |
+| `link` | the free relays of iroh | `relay` names the relay that [the link](link.md) uses, on both machines the same. It starts with `https://`, or with `http://` for an address in your own network. After a change, `agents link on` starts the link with it |
 
 Another host needs Linux or macOS, Node, a signed-in Claude Code, and ssh that logs in without a
 password prompt. It does not need this package, and it reads its own config file for its accounts.

@@ -11,15 +11,17 @@ it.
 
 | Folder | Its one job | Its files |
 |---|---|---|
-| `src/cli` | what a person or program types: one command line from start to exit status | `main` runs it, `args` reads it, `target` finds the session it means, `commands/` has the commands by purpose, `message` writes what `send` sends, `terminal` and `output` are the two ends, `help` |
-| `src/output` | what they get back | `json` picks every key by name, `text` is for people, `watch` compares one list with the next |
-| `src/service` | what brings sessions back after a reboot | `systemd`, `launchd` |
-| `src/reach` | a request to a machine: this one directly, another over ssh, or from the list it sent | `index`, `ssh`, `bundle`, `report` |
-| `src/link` | one machine asking another without ssh: not in use yet, see [below](#the-link) | `worker` answers, `watchers` tells of changes, `view` names what is shown to who may not read, `client` asks and `join` gets this machine let in, both through `talk`, `calls` is what both know |
+| `src/cli` | what a person or program types: one command line from start to exit status | `main` runs it, `args` reads it, `target` finds the session it means, `commands/` has the commands by purpose, `person` asks the person and refuses a session what only they may do, `message` writes what `send` sends, `terminal` and `output` are the two ends, `help` |
+| `src/output` | what they get back | `json` picks every key by name, `text` and `link-text` are for people, `watch` compares one list with the next |
+| `src/service` | what brings sessions back after a reboot, and what keeps the link running | `systemd`, `launchd` |
+| `src/reach` | a request to a machine: this one directly, another over the link or over ssh, or from the list it sent | `index` chooses the way, `link`, `ssh`, `bundle`, `report`, and `bind` finds out which paired machine is a host of the config |
+| `src/link` | one machine asking another without ssh: see [below](#the-link) | `worker` answers, `watchers` tells of changes, `view` names what is shown to who may not read, `client` asks and `join` gets this machine let in, both through `talk`, `calls` is what both know, `machines` are those that this one may ask |
 | `src/host` | answering a request on the machine it is about | `index` takes it, `context` is this machine, `config`, `folders` (which folder, which account), `list`, `find`, `start`, `steer`, `read`, `reboot`, `autodone`, `check`, and `state`, which holds what Decurion itself remembers |
 | `src/harness` | all that is known of the harnesses | `contract` is what one has to answer, `types` and `can` its words, and in `claude/` are `index` (the answers), `program`, `accounts`, `sessions`, `list`, `act` (start, stop, wake, message), `control` (its commands), `transcripts`, `turns`, `supervisor` and `lifecycle` (its log, and what we keep of it), `revive` (after a reboot), `inbox`, `on-account` (Windows only). In `codex/` are `index` (the answers), `program`, `wire` and `client` (the way to its server), `threads`, `turns`, `asks` (questions and answers), `trust` |
+| `src/road` | the server of the link, and the way from a command to it | `server`, `control` (the door for commands), `road` (what is asked of a road), `load` (finding the second package), `keep` (keeps the worker running) |
 | `src/gate` | who may ask this machine for what; knows nothing of sessions | `gate` decides, `envelope` signs, `keys`, `peers`, `pairing` lets a machine in, with `invitation` (the text) and `compare` (the number), `calls` (which right each needs), `worker` (the way there), `lines`, `pieces` (long answers), `limits` (strangers), `listen`, `log` |
 | `src/util` | files, programs, text, errors; knows nothing of all this | |
+| `link/src` | a package of its own: the road by key, over iroh | `index`, and `stream`, which makes a stream of Node out of a connection |
 
 `src/agents.ts` only starts `src/cli/main.ts`. `test/bundle.test.ts` holds the folders to this order.
 
@@ -94,20 +96,27 @@ its API. The marks, the keys, the restart of the machine, the link and the outpu
 
 ## The link
 
-Not in use yet: no command starts it, and there is no road between machines. What is there is the part that
-decides, in two programs, and a socket on this machine to try them with.
+A person's view of it is in [docs/link.md](docs/link.md).
 
 ```
-another machine ── any road ──> gate ── socket ──> worker ──> src/host
-                                key, peers,         as the user whose
-                                rights, log         sessions these are
+laptop                                    devbox
+agents ── socket ──> server ══ road ══> server: gate ── socket ──> worker ──> src/host
+signs each call      gets the road                key, peers,       as the user whose
+                                                  rights, log       sessions these are
 ```
 
-**The gate** (`dist/gate.js`, made of `src/gate` and `src/util` alone, so that it can be read in one sitting)
-takes one signed line, decides, and passes the call on. **The worker** (`dist/worker.js`) does it. They are
+**The server** (`agents link run`, which a service starts) holds the road, on both machines. The command asks its
+own server for a road to a key, and then signs and speaks by itself, so the server only carries bytes. That way iroh
+is loaded in the server and nowhere else. It is a package of its own, `link/`, pinned to one version, and it is
+found beside this one. The main package has no dependency.
+
+**The gate** (`src/gate`, which uses nothing but `src/util`, so that it can be read in one sitting) takes one
+signed line, decides, and passes the call on. **The worker** (`dist/worker.js`) does it. They are
 two programs so that they can be two users: then nobody who can run something as the worker, which every
 agent can, is able to let a machine in, read the gate's key or change its log. The worker's folder belongs
-to a group that both are in, and the worker is started with `--shared`. `ci/two-users.ts` tries that.
+to a group that both are in, and the worker is started with
+`--shared`. `ci/two-users.ts` tries that with `dist/gate.js`, the gate as a program of its own. On a person's own
+machine both are the same user, and the server keeps the worker running beside it.
 
 - **A machine is its key,** Ed25519, whatever road leads to it. Each call and each answer is signed, so the
   two sides do not have to trust the road for more than hiding the content.
@@ -136,6 +145,15 @@ to a group that both are in, and the worker is started with `--shared`. `ci/two-
 - **Strangers** share 64 places in front of the gate and cannot take the place of a machine that the road has
   recognised. When all are taken, whoever has waited longest without showing a line makes room. An address with
   30 wrong lines in a minute is not looked at for the rest of it. While nobody is paired, nobody gets an answer.
+- **One connection for each call,** and one stream on it. The binding cannot break off a read or a write that is
+  under way, but closing a connection does, together with all that has not arrived. So a machine that is taken
+  back loses within half a second what is on its way too, which the gate alone could not reach.
+- **Nobody is let in for nothing:** while nobody is paired and no invitation is open, a connection is refused
+  before its handshake. A key that is not on the list is hung up on, but for the five minutes of an invitation.
+- **Which way:** the link for what a right is named for, ssh for the rest, and never one in place of the other. A
+  host of the config is taken for a paired machine only when it gave the same key over ssh (`bind`).
+- **The door for commands** is a socket in the gate's folder and a token beside it. On Windows its name is made
+  anew each time, because any user could take a known one first.
 - **Following the list:** the whole of it once, then changes. The worker looks once for everybody and only
   while somebody follows. A sign of life every five seconds tells silence from a machine that is gone.
 - **The log** (`calls.log`) has who, what, which session and how it ended; never what was said or searched

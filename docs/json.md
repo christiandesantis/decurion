@@ -105,8 +105,8 @@ host) and `session`.
 
 | Command | Keys |
 |---|---|
-| `ls` | `at`, `here`, `hosts` (`host`, `reachable`, `error`, `roots`, `errors`, `away`, and `reportedAt`, the time of the report for a host that `reports` and is not `reachable`), `sessions`, `unfinished`, `hiddenDone`. `--last-message` and `--subagents` fill those keys of each session, subagents only for running ones |
-| `check` | `hosts`: `host`, `ok` (ready to run sessions), `error`, `harness` (Claude Code: `name`, `program`, `version`, `minimum`), `accounts` (`account`, `dir`, `signedIn`, null when it was not said, `harness`), `config` (null without a file), `state`, `harnesses` (all of them: `id`, `name`, `program`, `version`, `minimum`, `preview`, null or what nobody has proven yet, `problem`, null or why it cannot be used) |
+| `ls` | `at`, `here`, `hosts` (`host`, `reachable`, `error`, `roots`, `errors`, `away`, and `reportedAt`, the time of the report for a host that `reports` and is not `reachable`, and `way`, how it was asked: `here`, `link`, `ssh` or `report`), `sessions`, `unfinished`, `hiddenDone`. `--last-message` and `--subagents` fill those keys of each session, subagents only for running ones |
+| `check` | `hosts`: `host`, `ok` (ready to run sessions), `error`, `harness` (Claude Code: `name`, `program`, `version`, `minimum`), `accounts` (`account`, `dir`, `signedIn`, null when it was not said, `harness`), `config` (null without a file), `state`, `harnesses` (all of them: `id`, `name`, `program`, `version`, `minimum`, `preview`, null or what nobody has proven yet, `problem`, null or why it cannot be used), `link` (the public key by which other machines know it over [the link](link.md), or null), `way` |
 | `new` | about, `id`, `name`, `sessionId`, `dir`, `account`, `link`, `from` (null, or `id`, `name`, `handoff`), `notes` |
 | `summary` | about, `name`, `title`, `job`, `intent`, `intentFrom`, `turns`, `prompts` (`turn`, `at`, `text`), `lastMessage` (`turn`, `at`, `text`, whole), `subagents`, `transcript`, `cutOff` (null, or the `tool` and `input` of the step it was in when its process ended) |
 | `wait` | about |
@@ -122,6 +122,9 @@ host) and `session`.
 | `interrupt` | about, `interrupted` (false when it was in no turn) |
 | `open` | `host`, `session`, `argv` |
 | `trust` | `host`, `dir`, `account`, `trusted`, `argv` (null when it is trusted already) |
+| `link` | `running`, `key` (this machine's public key), `relay` (the one in use), `problem` (why there is none), `version` (of what runs, which after an update can be the one before), `peers` (who may ask this machine: `name`, `key`, `rights`, `accounts`, null for all, `added`, `seen`, `unused` after 30 days without a call, and `last`: `at`, `op`, `about`, `outcome`), `machines` (whom this one may ask: `name`, `key`, `rights`, `host`, the host of the config that is the same machine, `added`), `codeTwiceAt` (when a second machine last came with a text that was used) |
+| `unpair` | `name`, `peer` (it could ask this machine), `machine` (this one could ask it), `told` (whether the other machine took this one off its list; null when there was nothing to tell) |
+| `pair` | one object on each line: `event`, and with it `text`, `until`, `name`, `key`, `number`, `rights`, `way`. See [Pairing from a program](#pairing-from-a-program) |
 | `version` | `version`, `minimumClaudeCode` |
 
 `stop`, `park`, `done`, `wake` and `take` give the session as it is afterwards. `service`, `snapshot`,
@@ -144,6 +147,23 @@ changes. `session` is the whole session, as above. A host that stops answering k
 and gives one `host` line. `--last-message` and `--subagents` add those, and count as changes. It
 looks every 2 seconds here and every 10 on other hosts, or every `--interval` seconds. It sees
 states, not every step in between: a turn shorter than the interval can pass unseen.
+
+A paired machine tells of its changes itself, so for one `--interval` does not count.
+
+## Pairing from a program
+
+`agents pair --allow list,read,message --json` prints a line for each step, and reads one:
+
+```json
+{"schema":1,"ok":true,"event":"invitation","text":"agents-pair-1.xxxx","until":"2026-12-30T20:05:00.000Z"}
+{"schema":1,"ok":true,"event":"asking","name":"laptop","key":"xxxx","number":"418 203"}
+{"schema":1,"ok":true,"event":"paired","name":"laptop","rights":["list","read","message"],"way":"in"}
+```
+
+After `asking`, show the person the number and write `yes` and a new line only when they say that the other
+machine shows it too. Anything else is a no. Ending the program takes the invitation back. On the other
+machine `agents pair TEXT --json` prints `number`, with `name` and `number`, and then `paired` with `way`
+`out`. A session cannot use either.
 
 ## Attaching from another program
 

@@ -67,6 +67,34 @@ export function writeJsonAtomic(file: string, data: unknown): void {
   }
 }
 
+const LOCK_MS = 5000; // nobody needs one for so long, so an older one was left behind
+
+/**
+ * Do something while no other process does the same: read a file, change it and write it, without losing what
+ * another one writes at that moment.
+ */
+export function withLock<T>(file: string, fn: () => T): T {
+  const lock = `${file}.lock`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  for (;;) {
+    try {
+      fs.closeSync(fs.openSync(lock, 'wx', 0o600));
+      break;
+    } catch (e) {
+      if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(errorCode(e) ?? '')) throw e;
+      const since = fs.statSync(lock, { throwIfNoEntry: false })?.mtimeMs;
+      if (since === undefined && errorCode(e) !== 'EEXIST' && process.platform !== 'win32') throw e;
+      if (since !== undefined && Date.now() - since > LOCK_MS) fs.rmSync(lock, { force: true });
+      else sleep(5);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    fs.rmSync(lock, { force: true });
+  }
+}
+
 /** Whether two paths name the same folder; on Windows without regard to case. */
 export function samePath(a: string, b: string): boolean {
   const x = path.resolve(a);

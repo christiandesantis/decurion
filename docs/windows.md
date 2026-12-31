@@ -3,7 +3,8 @@
 Every command works as in the [README](../README.md), but for these:
 
 - `agents service install` is refused, with the code `refused`.
-- A Windows machine cannot be one of the `hosts`.
+- A Windows machine cannot be one of the `hosts`, but it can be [paired](link.md) and asked over the link. There is
+  no service for that yet: `agents link run` has to stay open in a window.
 - From another program, run `node` with the path of `agents.js`, which is in `decurion/dist` in the
   folder `npm root -g` prints, and not `agents.cmd`: that one goes through `cmd.exe`, which reads
   `%`, `&` and quotes in a prompt as its own. Typed at a prompt, `cmd` and Windows PowerShell 5.1

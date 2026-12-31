@@ -1,10 +1,10 @@
 /** Asking another machine over the link. It does not know the road: it gets one, writes a line and reads lines. */
 
 import type { OwnKey } from '../gate/keys.ts';
-import { LEAVE } from '../gate/calls.ts';
+import { LEAVE, MAY, RIGHTS, type Right } from '../gate/calls.ts';
 import { answers, type Answers, type Asked, type Refused, type Reply } from '../host/protocol.ts';
-import { isCode } from '../util/errors.ts';
-import { errorText, isFlag, needed, shape, text, type Fields, type Form } from '../util/unknown.ts';
+import { Failure, isCode } from '../util/errors.ts';
+import { errorText, listOf, needed, oneOf, shape, text, type Fields, type Form } from '../util/unknown.ts';
 import { isDelivered, isUpdate, updated, type Delivered, type Message, type Plain, type Watch } from './calls.ts';
 import { NO_ANSWER, openTalk, type Machine, type Talking } from './talk.ts';
 
@@ -14,12 +14,14 @@ export interface Client {
   call: <O extends Plain>(machine: Machine, op: O, ask: Asked[O]) => Promise<Reply<Answers[O]>>;
   message: (machine: Machine, message: Message) => Promise<Reply<Delivered>>;
   /** Have a machine take this one off its list. */
-  leave: (machine: Machine) => Promise<Reply<{ left: boolean }>>;
+  leave: (machine: Machine) => Promise<Reply<{ rights: Right[] }>>;
+  /** What a machine allows this one. */
+  may: (machine: Machine) => Promise<Reply<{ rights: Right[] }>>;
   /** The list of a machine, again each time that it changes. It ends with why it is over, and starts whole when asked again. */
   watch: (machine: Machine, ask: Watch) => AsyncGenerator<Reply<Answers['list']>, void>;
 }
 
-const isLeft = shape({ left: needed(isFlag) });
+const isAllowed = shape({ rights: needed(listOf(oneOf(RIGHTS))) });
 
 export const lost = (error: string): Refused => ({ ok: false, error, code: 'unreachable' });
 
@@ -59,7 +61,7 @@ export function createClient(own: OwnKey, options?: Parameters<typeof talking>[1
       }
       return lost(NO_ANSWER);
     } catch (e) {
-      return lost(errorText(e));
+      return e instanceof Failure ? { ok: false, error: e.message, code: e.code } : lost(errorText(e));
     }
   }
 
@@ -88,7 +90,8 @@ export function createClient(own: OwnKey, options?: Parameters<typeof talking>[1
   return {
     call: (machine, op, what) => one(machine, op, what, answers[op]),
     message: (machine, message) => one(machine, 'message', message, isDelivered),
-    leave: (machine) => one(machine, LEAVE, {}, isLeft),
+    leave: (machine) => one(machine, LEAVE, {}, isAllowed),
+    may: (machine) => one(machine, MAY, {}, isAllowed),
     watch,
   };
 }

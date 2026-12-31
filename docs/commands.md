@@ -28,6 +28,10 @@ refused with both listed. Programs use its `key`, which only ever means one: see
 | `agents done NAME` | Marks it done and stops it. The mark counts until the session runs again, wherever it was opened |
 | `agents wake NAME` | Restarts a sleeping session without attaching |
 | `agents take NAME` | Goes on in the background with a session of the Desktop app, a terminal, an editor or a script that has ended: [below](#taking-a-session-on). `--remote-control` as for `new` |
+| `agents pair` | Lets another machine ask this one over [the link](link.md): prints a text to paste there, shows a number to compare, and asks what it may. `--allow list,read,message` answers that question. Refused inside a session |
+| `agents pair TEXT` | Has this machine let in by the one that made the text. `-` reads it from stdin |
+| `agents unpair NAME` | Takes it back at once, whichever of the two may ask the other |
+| `agents link` | Whether the link runs, who may ask this machine and what they did last, and whom this one may ask. `on` and `off` switch it, `run` runs it in an open window, `allow NAME RIGHTS` changes what a paired machine may, with `--account A,B` only on these accounts, or on `all` |
 | `agents service install` | Brings sessions back after a reboot (Linux with systemd, macOS). Also `uninstall` and `status` |
 | `agents snapshot`, `agents boot` | What that service runs |
 | `agents version`, `agents help` | |

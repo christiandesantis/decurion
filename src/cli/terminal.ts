@@ -1,6 +1,7 @@
 /** The terminal of the person: asking, and running a program in it. */
 
 import cp from 'node:child_process';
+import net from 'node:net';
 import readline from 'node:readline';
 
 import type { Argv } from '../harness/index.ts';
@@ -27,13 +28,26 @@ export function terminalArgv(
 }
 
 /** Read one line from the terminal. */
-export function defaultAsk(question: string): Promise<string> {
-  return new Promise((resolve) => {
+export function defaultAsk(question: string, signal?: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
+    // A pipe that a program holds open would keep this one alive after the answer.
+    const pipe = process.stdin instanceof net.Socket ? process.stdin : null;
+    pipe?.ref();
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    rl.question(question, (answer) => {
+    const stop = () => {
       rl.close();
-      resolve(answer);
+    };
+    rl.once('close', () => {
+      pipe?.unref();
+      signal?.removeEventListener('abort', stop);
+      reject(new Failure('refused: there was no answer', 'refused')); // after an answer this does nothing
     });
+    signal?.addEventListener('abort', stop);
+    rl.question(question, (answer) => {
+      resolve(answer);
+      rl.close();
+    });
+    if (signal?.aborted) stop();
   });
 }
 

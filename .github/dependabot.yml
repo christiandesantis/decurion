@@ -10,6 +10,9 @@ updates:
       - { dependency-name: '@types/node', update-types: ['version-update:semver-major'] }
       # typescript-eslint reads the types with the compiler's API, which 7 does not have in that form.
       - { dependency-name: typescript, update-types: ['version-update:semver-major'] }
+  - package-ecosystem: npm
+    directory: /link
+    schedule: { interval: weekly }
   - package-ecosystem: github-actions
     directories: [/, /.github/actions/setup]
     schedule: { interval: weekly }

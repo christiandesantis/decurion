@@ -55,7 +55,7 @@
     "package": "node scripts/package.ts",
     "prepack": "npm run build",
     "test": "npm run build && node --test --test-timeout=120000 \"test/**/*.test.ts\"",
-    "types": "npm run build && tsc && tsc --project test && tsc --project ci"
+    "types": "npm run build && tsc && tsc --project test && tsc --project ci && tsc --project link"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

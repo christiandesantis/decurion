@@ -6,6 +6,7 @@ import path from 'node:path';
 import { Failure } from '../util/errors.ts';
 import { isDir } from '../util/files.ts';
 import type { Env } from '../util/programs.ts';
+import { relayProblem } from '../util/relay.ts';
 import { HARNESSES, type HarnessId } from '../harness/types.ts';
 import { errorCode, errorText, isFields, oneOf, parseJson, type Fields } from '../util/unknown.ts';
 
@@ -22,9 +23,11 @@ const CONFIG_KEYS = [
   'accounts',
   'hosts',
   'autoDoneAfterDays',
+  'link',
 ];
 const ACCOUNT_KEYS = ['name', 'harness', 'configDir', 'folders'];
 const isHarness = oneOf(HARNESSES);
+const LINK_KEYS = ['relay'];
 const HOST_KEYS = ['name', 'ssh', 'flag', 'hostnames', 'away', 'reports'];
 const ACCOUNT_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const RESERVED_FLAGS = ['h', 'n', 'v', 'w']; // one-letter flags the command uses itself
@@ -57,6 +60,20 @@ export function statePath(home: string, env: Env, platform: NodeJS.Platform = pr
   const now = path.join(base, platform === 'win32' && !env.XDG_STATE_HOME ? `${APP}-agents` : APP);
   const former = path.join(base, FORMER);
   return !isDir(now) && isDir(former) ? former : now;
+}
+
+/**
+ * Where the link keeps what it needs, in the state folder. The worker has a folder of its own, because on some
+ * machines it is another user than the gate.
+ */
+export function linkFolders(stateDir: string): { gate: string; worker: string; machines: string; agreed: string } {
+  const base = path.join(stateDir, 'link');
+  return {
+    gate: path.join(base, 'gate'),
+    worker: path.join(base, 'worker'),
+    machines: path.join(base, 'machines.json'),
+    agreed: path.join(base, 'agreed.json'),
+  };
 }
 
 function objectOf(v: unknown, allowed: readonly string[], at: string): Fields {
@@ -116,6 +133,7 @@ export interface Config {
   accounts: readonly AccountConfig[];
   hosts: readonly HostConfig[];
   autoDoneAfterDays: number | null;
+  relay: string | null; // for the link; null for the usual ones
 }
 
 /** The accounts of the config; the names in `kept` are those of the default account, whose state stays under the first (see stateName). */
@@ -175,6 +193,15 @@ function hostsIn(raw: unknown, home: string): HostConfig[] {
   });
 }
 
+function relayIn(raw: unknown): string | null {
+  if (raw === undefined) return null;
+  const { relay } = objectOf(raw, LINK_KEYS, '"link"');
+  if (relay === undefined) return null;
+  const problem = typeof relay === 'string' ? relayProblem(relay) : 'it must be a text';
+  if (problem !== null || typeof relay !== 'string') throw new Error(`"link.relay": ${problem}`);
+  return relay;
+}
+
 /**
  * Check a parsed config file and fill in the defaults. Every key is optional.
  * @param home what `~` means
@@ -203,6 +230,7 @@ export function checkConfig(file: unknown, home: string): Config {
     accounts: accountsIn(raw.accounts, home, [DEFAULT_ACCOUNT, defaultAccount]),
     hosts: hostsIn(raw.hosts, home),
     autoDoneAfterDays: days,
+    relay: relayIn(raw.link),
   };
 }
 

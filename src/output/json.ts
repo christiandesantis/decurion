@@ -127,7 +127,7 @@ function about(r: On<{ session: Row }>): out.About {
 }
 
 function listedHost(h: HostReply<'list'>): out.ListedHost {
-  const { host, away } = h;
+  const { host, away, way } = h;
   if (!h.ok)
     return {
       host,
@@ -137,6 +137,7 @@ function listedHost(h: HostReply<'list'>): out.ListedHost {
       errors: [],
       away,
       reportedAt: null,
+      way,
     };
   const { roots, errors, reportedAt } = h.result;
   return {
@@ -147,6 +148,7 @@ function listedHost(h: HostReply<'list'>): out.ListedHost {
     errors: errors.map(({ account, error }) => ({ account, error })),
     away,
     reportedAt: reportedAt ?? null,
+    way,
   };
 }
 
@@ -167,10 +169,10 @@ export function listJson(
 }
 
 function checkedHost(h: Checked): out.CheckedHost {
-  const none = { harness: null, accounts: [], config: null, state: null, harnesses: [] };
+  const none = { harness: null, accounts: [], config: null, state: null, harnesses: [], link: null, way: h.way };
   if (!h.ok) return { host: h.host, ok: h.ready, error: h.error, ...none };
   if ('reportedAt' in h.result) return { host: h.host, ok: h.ready, error: null, ...none };
-  const { harnesses, accounts, config, state } = h.result;
+  const { harnesses, accounts, config, state, link } = h.result;
   const usual = harnesses.find((x) => x.id === 'claude'); // from when there was no other
   return {
     host: h.host,
@@ -191,6 +193,8 @@ function checkedHost(h: Checked): out.CheckedHost {
       preview,
       problem,
     })),
+    link,
+    way: h.way,
   };
 }
 

@@ -2,10 +2,14 @@
 
 import { ORIGINS } from '../../harness/index.ts';
 import { Failure, usage } from '../../util/errors.ts';
+import { linkFolders } from '../../host/config.ts';
 import { context } from '../../host/context.ts';
+import { readMachines } from '../../link/machines.ts';
+import { bindHosts } from '../../reach/bind.ts';
+import { refreshRights } from './link.ts';
 import { oneOf } from '../../util/unknown.ts';
 import type { Answers, Request } from '../../host/protocol.ts';
-import { fanOut, hostOrder, pickHost, run, type HostReply } from '../../reach/index.ts';
+import { fanOut, follow, hostOrder, pickHost, run, wayTo, type HostReply } from '../../reach/index.ts';
 import type { CommandLine, Options } from '../args.ts';
 import type { Deps } from '../deps.ts';
 import { emit, out, pause } from '../output.ts';
@@ -36,6 +40,10 @@ export function onAccount(res: HostReply<'list'>, account: string | undefined): 
   return { ...res, result: { ...res.result, sessions: sessions.filter(mine), errors: errors.filter(mine) } };
 }
 
+async function* onAccounts(lists: AsyncIterable<HostReply<'list'>>, account: string | undefined) {
+  for await (const list of lists) yield onAccount(list, account);
+}
+
 /** `ls`: every session on every host, the possibly unfinished ones first, done ones hidden unless --all. */
 export async function ls(parsed: CommandLine, deps: Deps): Promise<number> {
   const { opts } = parsed;
@@ -64,7 +72,13 @@ export async function ls(parsed: CommandLine, deps: Deps): Promise<number> {
 /** `check`: whether every host is ready to run sessions. Fails when one is not, but for a host that is away. */
 export async function check(parsed: CommandLine, deps: Deps): Promise<number> {
   const chosen = pickHost(parsed.opts, deps);
-  const asked = await fanOut(chosen ? [chosen] : hostOrder(deps), { op: 'check' }, deps);
+  const { machines } = linkFolders(context(deps.hostDeps).stateDir);
+  if (!chosen) {
+    await refreshRights(deps);
+    await bindHosts(readMachines(machines), machines, deps);
+  }
+  const now = { ...deps, links: chosen ? deps.links : readMachines(machines) };
+  const asked = await fanOut(chosen ? [chosen] : hostOrder(now), { op: 'check' }, now);
   const fine = (r: Answers['check']) =>
     !('accounts' in r) || (r.accounts.every((a) => a.signedIn !== false) && r.harnesses.every((x) => !x.problem));
   const hosts = asked.map((h) => ({ ...h, ready: h.ok && fine(h.result) }));
@@ -79,6 +93,7 @@ export async function watchSessions(parsed: CommandLine, deps: Deps): Promise<nu
   if (seconds !== undefined && !(seconds >= 1)) throw usage('--interval takes a number of seconds, 1 or more');
   const chosen = pickHost(opts, deps);
   const req = listRequest(opts);
+  const wait = deps.wait ?? pause;
   if (!deps.wait) {
     process.stdout.on('error', (e: NodeJS.ErrnoException) => {
       if (e.code === 'EPIPE') process.exit(0);
@@ -91,8 +106,16 @@ export async function watchSessions(parsed: CommandLine, deps: Deps): Promise<nu
     seconds,
     now: deps.now,
     print: (line) => out(line),
-    list: async (name) => onAccount({ host: name, away: false, ...(await run(name, req, deps)) }, opts.account),
-    wait: deps.wait ?? pause,
+    list: async (name) =>
+      onAccount(
+        { host: name, away: false, way: wayTo(name, req, deps), ...(await run(name, req, deps)) },
+        opts.account,
+      ),
+    follow: (name) => {
+      const lists = follow(name, req, deps, wait);
+      return lists && onAccounts(lists, opts.account);
+    },
+    wait,
   });
   return 0;
 }

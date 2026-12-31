@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -179,19 +180,25 @@ export interface Outcome {
   error: Failure | null;
 }
 
-/** Run the CLI with this host faked. */
-export async function cli(argv: readonly string[], deps: Parameters<typeof main>[1]): Promise<Outcome> {
-  const chunks: string[] = [];
-  setOutput((s) => chunks.push(s));
-  try {
-    const code = await main(argv, { env: {}, ...deps });
-    return { code, stdout: chunks.join(''), error: null };
-  } catch (e) {
-    const error = Failure.from(e);
-    return { code: error.exit, stdout: chunks.join(''), error };
-  } finally {
-    setOutput(null);
-  }
+// What each command line printed, also when two run at the same time.
+const printed = new AsyncLocalStorage<string[]>();
+
+/** Run the CLI with this host faked. `chunks` gets what it prints while it runs. */
+export function cli(
+  argv: readonly string[],
+  deps: Parameters<typeof main>[1],
+  chunks: string[] = [],
+): Promise<Outcome> {
+  setOutput((s) => printed.getStore()?.push(s));
+  return printed.run(chunks, async () => {
+    try {
+      const code = await main(argv, { env: {}, ...deps });
+      return { code, stdout: chunks.join(''), error: null };
+    } catch (e) {
+      const error = Failure.from(e);
+      return { code: error.exit, stdout: chunks.join(''), error };
+    }
+  });
 }
 
 /** A session's row as another host answers with it: one that runs there in the background, but for what `over` says. */

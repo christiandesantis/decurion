@@ -140,6 +140,7 @@ export interface ListedHost {
   errors: { account: string; error: string }[];
   away: boolean;
   reportedAt: string | null;
+  way: 'here' | 'link' | 'ssh' | 'report';
 }
 
 export interface ListAnswer extends Success {
@@ -171,6 +172,8 @@ export interface CheckedHost {
   config: string | null;
   state: string | null;
   harnesses: CheckedHarness[];
+  link: string | null;
+  way: ListedHost['way'];
 }
 
 export interface CheckAnswer extends Success {
@@ -312,6 +315,44 @@ export interface VersionAnswer extends Success {
   minimumClaudeCode: string;
 }
 
+/** What a paired machine may ask for. */
+export type LinkRight = 'list' | 'read' | 'message';
+
+/** What `link` gives: whether it runs, who may ask this machine, and whom this one may ask. */
+export interface LinkAnswer extends Success {
+  running: boolean;
+  key: string | null;
+  relay: string | null;
+  problem: string | null;
+  version: string | null;
+  peers: {
+    name: string;
+    key: string;
+    rights: LinkRight[];
+    accounts: string[] | null;
+    added: string;
+    seen: string | null;
+    unused: boolean;
+    last: { at: string; op: string; about: string | null; outcome: string } | null;
+  }[];
+  machines: { name: string; key: string; rights: LinkRight[]; host: string | null; added: string }[];
+  codeTwiceAt: string | null;
+}
+
+export interface UnpairAnswer extends Success {
+  name: string;
+  peer: boolean;
+  machine: boolean;
+  told: boolean | null;
+}
+
+/** One line of `pair`, which prints several. */
+export type PairLine =
+  | { event: 'invitation'; text: string; until: string }
+  | { event: 'asking'; name: string; key: string; number: string }
+  | { event: 'number'; name: string; number: string }
+  | { event: 'paired'; name: string; rights: LinkRight[]; way: 'in' | 'out' };
+
 /** What each command prints with `--json` when it succeeds. */
 export interface AnswerOf {
   ls: ListAnswer;
@@ -334,6 +375,9 @@ export interface AnswerOf {
   open: OpenAnswer;
   trust: TrustAnswer;
   version: VersionAnswer;
+  link: LinkAnswer;
+  pair: Success & PairLine;
+  unpair: UnpairAnswer;
 }
 
 /** What a command prints with `--json`, whatever happens. */

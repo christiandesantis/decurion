@@ -63,7 +63,7 @@ jobs:
         run: |
           npm run package -- "$RUNNER_TEMP/one"
           npm run package -- "$RUNNER_TEMP/two"
-          cmp "$RUNNER_TEMP/one/decurion.tgz" "$RUNNER_TEMP/two/decurion.tgz"
+          for name in decurion decurion-link; do cmp "$RUNNER_TEMP/one/$name.tgz" "$RUNNER_TEMP/two/$name.tgz"; done
       - name: Another program can use its types, without anything else
         run: |
           mkdir "$RUNNER_TEMP/user" && cp ci/user.ts "$RUNNER_TEMP/user" && cd "$RUNNER_TEMP/user"
@@ -271,12 +271,59 @@ jobs:
       - run: npm run build
       - run: sudo env PATH="$PATH" GITHUB_ACTIONS=true node ci/two-users.ts
 
+  # Two machines on one runner, with the installed packages and the relays that people use.
+  link:
+    name: Two machines paired on ${{ matrix.os }}
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: package, path: package }
+      - uses: ./.github/actions/setup
+      - run: npm run build
+      - run: npm install --global --no-audit --no-fund ./package/decurion.tgz ./package/decurion-link.tgz
+      - run: LINK_AGENTS="$(npm root --global)/decurion/dist/agents.js" node --test --test-timeout=240000 ci/link.ts
+
+  networks:
+    name: Two machines behind two routers
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: npm run build
+      - run: node ci/networks.ts
+
   # The one check for branch protection to ask for: a new job above only has to be named here.
   all:
     name: All is well
     if: always()
     needs:
-      [code, test, package, installed, install-ps1, install-sh, claude-elsewhere, claude-on-windows, codex, two-users]
+      [
+        code,
+        test,
+        package,
+        installed,
+        install-ps1,
+        install-sh,
+        claude-elsewhere,
+        claude-on-windows,
+        codex,
+        two-users,
+        link,
+        networks,
+      ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

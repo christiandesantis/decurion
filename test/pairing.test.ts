@@ -5,9 +5,9 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { PAIR } from '../src/gate/calls.ts';
+import { callBody, PAIR } from '../src/gate/calls.ts';
 import { commitment, digits, newRandom } from '../src/gate/compare.ts';
-import { signAnswer, openRequest } from '../src/gate/envelope.ts';
+import { openRequest, signAnswer, signRequest } from '../src/gate/envelope.ts';
 import { createGate, type From } from '../src/gate/gate.ts';
 import { invitationText, newCode, proofOf, readInvitation } from '../src/gate/invitation.ts';
 import { loadKey, type OwnKey } from '../src/gate/keys.ts';
@@ -205,7 +205,7 @@ test('a machine that goes away while the person thinks is not let in by a late y
 });
 
 test('nobody learns the number before both are bound to what it is made of', async (t) => {
-  const { asked, invite, come, newKey, machine, gate } = devbox(t);
+  const { asked, invite, come, newKey, machine, gate, roadOf } = devbox(t);
   // The machine that is asked binds itself first: it cannot show another random number afterwards.
   const own = newKey();
   const liar = newKey();
@@ -239,6 +239,28 @@ test('nobody learns the number before both are bound to what it is made of', asy
   assert.deepStrictEqual([await invitation.ended, asked], [{ nobody: 'gone' }, []]);
   talk.close();
 
+  // What follows on the same stream has to come from the same machine.
+  const changed = invite();
+  const how = talking(own);
+  const stream = await roadOf(own.id).open();
+  const first = await openTalk({ key: gate.id, open: async () => stream }, how);
+  await first.send(PAIR, (nonce: string) => ({
+    proof: proofOf(changed.code, { to: gate.id, from: own.id, nonce }),
+    name: 'x',
+  }));
+  assert.ok(await first.next());
+  const epoch = how.gates.get(gate.id)?.epoch ?? '';
+  const theirs = signRequest(
+    newKey(),
+    gate.id,
+    epoch,
+    Date.now(),
+    callBody(PAIR, { random: newRandom().toString('base64url') }),
+  );
+  stream.write(`${JSON.stringify(theirs)}\n`);
+  assert.deepStrictEqual(await changed.ended, { nobody: 'gone' });
+  first.close();
+
   // With the same key and code of its own choice it never gets the same number.
   const numbers = new Set<string>();
   for (let i = 0; i < 12; i++) numbers.add((await come(own, invite(() => null).code)).shown[0]);
@@ -254,7 +276,8 @@ test('without a peer and without an invitation there is no answer, and a paired 
   assert.ok(gate.isAnybody());
   assert.ok((await come(own, code)).answer.ok);
   const client = createClient(own);
-  assert.deepStrictEqual(await client.leave(machine(own)), { ok: true, result: { left: true } });
+  assert.deepStrictEqual(await client.may(machine(own)), { ok: true, result: { rights: ['list'] } });
+  assert.deepStrictEqual(await client.leave(machine(own)), { ok: true, result: { rights: [] } });
   assert.deepStrictEqual(readPeers(folder), []);
   clock.ahead = 5 * MINUTE + 1;
   assert.strictEqual(gate.isAnybody(), false);

@@ -112,6 +112,7 @@ test('a host that reports is shown as it last was, and nothing can be done there
     errors: [],
     away: false,
     reportedAt: REPORT.at,
+    way: 'report',
   });
   assert.strictEqual(j.hosts[0].reportedAt, null);
   assert.strictEqual(j.sessions.length, 1, 'only its own sessions');

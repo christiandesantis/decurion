@@ -8,9 +8,10 @@ import type { Duplex } from 'node:stream';
 import { callBody } from '../gate/calls.ts';
 import { openAnswer, signRequest } from '../gate/envelope.ts';
 import type { OwnKey } from '../gate/keys.ts';
-import { linesOf, writeLine } from '../gate/lines.ts';
+import { linesOf, MAX_REQUEST, writeLine } from '../gate/lines.ts';
 import { createJoiner, MAX_PIECE_LINE } from '../gate/pieces.ts';
 import { MAX_ANSWER } from '../gate/worker.ts';
+import { Failure } from '../util/errors.ts';
 import { errorCode, fields, isFields, isNumber, isText, tryJson, type Fields } from '../util/unknown.ts';
 
 const WRITE_MS = 10000;
@@ -60,7 +61,9 @@ export async function openTalk(machine: Machine, { own, gates, now, silent: sile
     // What is sent later on the same stream belongs to the same call, whose answers go on counting.
     if (!asked || again) asked = { op, ask, nonce: request.nonce, n: 0, again };
     silent.refresh();
-    await writeLine(road, JSON.stringify(request), WRITE_MS);
+    const line = JSON.stringify(request);
+    if (Buffer.byteLength(line) > MAX_REQUEST) throw new Failure('that is too long to send over the link', 'usage');
+    await writeLine(road, line, WRITE_MS);
   }
 
   async function next(): Promise<Fields | null> {

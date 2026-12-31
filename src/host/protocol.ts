@@ -284,6 +284,7 @@ const isReady = shape({
   ),
   config: maybeText,
   state: isText,
+  link: maybeText, // the public key of the machine, where it has one
 });
 const isReport = shape({ reportedAt: needed(isText) });
 

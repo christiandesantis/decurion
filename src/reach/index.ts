@@ -1,6 +1,6 @@
 /**
- * The hosts, and one request to one or all of them: this host in-process, another over ssh, and
- * one that only reports from its file.
+ * The hosts, and one request to one or all of them: this host in-process, another over the link or over
+ * ssh, and one that only reports from its file.
  */
 
 import os from 'node:os';
@@ -9,11 +9,15 @@ import type { HostConfig } from '../host/config.ts';
 import type { HostDeps } from '../host/context.ts';
 import { handle } from '../host/index.ts';
 import { answers } from '../host/protocol.ts';
-import type { Answers, FarOp, Reply as AnyReply, Request } from '../host/protocol.ts';
+import type { Answers, FarOp, Refused, Reply as AnyReply, Request } from '../host/protocol.ts';
 import { Failure, isCode, usage } from '../util/errors.ts';
 import type { Env } from '../util/programs.ts';
 import { fields, text, tryJson } from '../util/unknown.ts';
+import type { Linked } from '../link/machines.ts';
+import { PLAIN, type Plain } from '../link/calls.ts';
+import { oneOf } from '../util/unknown.ts';
 import { bundle } from './bundle.ts';
+import { askPlain, followOver, rightOf, sendOver, type LinkWay } from './link.ts';
 import { fromReport } from './report.ts';
 import { remoteCommand, ssh, sshAlias, type Ssh } from './ssh.ts';
 
@@ -33,19 +37,26 @@ const TIMEOUTS_MS: Partial<Record<FarOp, number>> = {
 export interface Fleet {
   hosts: readonly HostConfig[];
   here: string;
+  links?: readonly Linked[] | undefined; // the machines that this one may ask over the link
 }
 
-/** How they are reached; the last two are what a test replaces. */
+/** How they are reached. A test replaces `ssh`, `hostDeps` and `link`. */
 export interface Reach extends Fleet {
   ssh?: Ssh | undefined;
   hostDeps?: HostDeps | undefined;
+  link?: LinkWay | undefined;
+  overSsh?: boolean | undefined; // the person chose ssh for this command
+  whole?: boolean | undefined; // the command needs what was said in a session too
 }
+
+/** How a request gets to a host. */
+export type Way = 'here' | 'link' | 'ssh' | 'report';
 
 /** What a host answered to an operation, or why it did not. */
 export type Reply<O extends FarOp> = AnyReply<Answers[O]>;
 
 /** The same, with the host's name and whether it is often away. */
-export type HostReply<O extends FarOp> = Reply<O> & { host: string; away: boolean };
+export type HostReply<O extends FarOp> = Reply<O> & { host: string; away: boolean; way: Way };
 
 /**
  * This host's name: AGENTS_HOST, else the configured host whose name or `hostnames` has this
@@ -60,9 +71,21 @@ export function thisHost(
   return hosts.find((h) => h.name === short || h.hostnames.some((n) => n.toLowerCase() === short))?.name ?? short;
 }
 
-/** This host first, then the configured ones in order. */
-export function hostOrder({ hosts, here }: Fleet): string[] {
-  return [here, ...hosts.map((h) => h.name).filter((n) => n !== here)];
+/**
+ * The machine behind a name that the link reaches. A host of the config is one only when its key was asked over
+ * ssh: the same name alone proves nothing.
+ */
+export function linkedAs(name: string, { hosts, links = [] }: Fleet): Linked | null {
+  const isHost = hosts.some((h) => h.name === name);
+  return links.find((l) => (isHost ? l.host === name : l.host === null && l.name === name)) ?? null;
+}
+
+/** This host first, then the configured ones in order, then those that only the link reaches. */
+export function hostOrder(fleet: Fleet): string[] {
+  const { hosts, here, links = [] } = fleet;
+  const known = hosts.map((h) => h.name);
+  const more = links.filter((l) => linkedAs(l.name, fleet) === l).map((l) => l.name);
+  return [here, ...new Set([...known, ...more].filter((n) => n !== here))];
 }
 
 /**
@@ -94,6 +117,50 @@ export function hostFlag(name: string, { hosts, here }: Fleet): string {
   return flag ? `-${flag}` : `--host ${name}`;
 }
 
+/** Which way a request goes to a host: the link for what it may, and ssh for the rest. */
+export function wayTo(name: string, req: Request<FarOp>, deps: Reach): Way {
+  if (name === deps.here) return 'here';
+  const known = deps.hosts.find((h) => h.name === name);
+  if (known?.reports) return 'report';
+  const linked = linkedAs(name, deps);
+  if (!linked || (deps.overSsh && known)) return 'ssh';
+  if (!known) return 'link';
+  const right = rightOf(req);
+  const isShown = !deps.whole || linked.rights.includes('read');
+  return right && linked.rights.includes(right) && isShown ? 'link' : 'ssh';
+}
+
+const isPlain = oneOf(PLAIN);
+
+/** A request over the link. When it fails, ssh is named where there is one, and not taken. */
+async function overLink<O extends FarOp>(name: string, req: Request<O>, deps: Reach): Promise<Reply<O>>;
+async function overLink(name: string, req: Request<FarOp>, deps: Reach): Promise<Reply<FarOp>> {
+  const linked = linkedAs(name, deps);
+  const isHost = deps.hosts.some((h) => h.name === name);
+  if (deps.overSsh)
+    return no(`${name} is reached over the link only; for ssh it has to be under "hosts" in the config`);
+  if (!linked || !deps.link) return { ok: false, error: `no way to ${name}`, code: 'unreachable' };
+  const reply = isRequest(req, 'send')
+    ? await sendOver(linked, req, deps.link)
+    : isPlainRequest(req)
+      ? await askPlain(linked, req, deps.link)
+      : no(
+          `the link to ${name} lets this machine look and send messages, and nothing else yet; do it on ${name}, or over ssh with that host in the config`,
+        );
+  if (reply.ok || reply.code !== 'unreachable' || !isHost) return reply;
+  return { ...reply, error: `${reply.error}. This was over the link; --ssh asks ${name} over ssh` };
+}
+
+const no = (error: string): Refused => ({ ok: false, error, code: 'refused' });
+
+function isRequest<O extends FarOp>(req: Request<FarOp>, op: O): req is Request<O> {
+  return req.op === op;
+}
+
+function isPlainRequest(req: Request<FarOp>): req is Request<Plain> {
+  return isPlain(req.op);
+}
+
 /** The last line of what a host printed, as its reply; null when it is none. What it says is looked at before it is used. */
 function replyIn<O extends FarOp>(op: O, stdout: string): Reply<O> | null {
   const { ok, result, error, code } = fields(tryJson(stdout.trim().split('\n').pop() ?? ''));
@@ -105,7 +172,7 @@ function replyIn<O extends FarOp>(op: O, stdout: string): Reply<O> | null {
 }
 
 /**
- * Run one operation on a host; `code: 'unreachable'` when ssh or node on that host did not answer. A
+ * Run one operation on a host; `code: 'unreachable'` when the link, ssh or node on that host did not answer. A
  * host that reports is never connected to: its report answers what can be looked at, and the rest is
  * refused.
  */
@@ -120,6 +187,7 @@ export async function run<O extends FarOp>(name: string, req: Request<O>, deps: 
   }
   const known = deps.hosts.find((h) => h.name === name);
   if (known?.reports) return fromReport(known.name, known.reports, req);
+  if (wayTo(name, req, deps) === 'link') return overLink(name, req, deps);
   const b64 = Buffer.from(JSON.stringify(req)).toString('base64');
   const timeout = TIMEOUTS_MS[req.op] ?? LIST_TIMEOUT_MS;
   const r = await (deps.ssh ?? ssh)(sshAlias(deps.hosts, name), remoteCommand(b64), bundle(), timeout);
@@ -134,5 +202,23 @@ export async function fanOut<O extends FarOp>(
   deps: Reach,
 ): Promise<HostReply<O>[]> {
   const away = (n: string) => n !== deps.here && deps.hosts.some((h) => h.name === n && h.away);
-  return Promise.all(names.map(async (n) => ({ host: n, away: away(n), ...(await run(n, req, deps)) })));
+  return Promise.all(
+    names.map(async (n) => ({ host: n, away: away(n), way: wayTo(n, req, deps), ...(await run(n, req, deps)) })),
+  );
+}
+
+/** The list of a host as it changes, where it can be told of that; null for a host that has to be asked again and again. */
+export function follow(
+  name: string,
+  req: Request<'list'>,
+  deps: Reach,
+  wait: (ms: number) => Promise<boolean>,
+): AsyncGenerator<HostReply<'list'>, void> | null {
+  const linked = linkedAs(name, deps);
+  const { link } = deps;
+  if (!linked || !link || wayTo(name, req, deps) !== 'link') return null;
+  return (async function* () {
+    for await (const reply of followOver(linked, req, link, wait))
+      yield { host: name, away: false, way: 'link' as const, ...reply };
+  })();
 }

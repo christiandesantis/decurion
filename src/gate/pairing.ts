@@ -9,6 +9,7 @@ import { refusal, type Call } from './calls.ts';
 import { commitment, digits, newRandom, sixteen } from './compare.ts';
 import type { SignedRequest } from './envelope.ts';
 import { isProof, newCode } from './invitation.ts';
+import { CODE_TWICE } from './log.ts';
 import type { Peer } from './peers.ts';
 
 const OPEN_MS = 5 * 60000; // for the code to be used, and then again for the answer of the person
@@ -90,7 +91,8 @@ export function createPairing({
 }): Pairing {
   let last: Open | null = null;
 
-  const isOpen = () => last !== null && now() < last.until;
+  // Also while the person thinks about a machine that came just before the end.
+  const isOpen = () => last !== null && (now() < last.until || (last.by !== null && !last.how));
 
   function invite(name: string, decide: Decide): Invitation {
     if (last && !last.how) throw new Error('an invitation is open already; answer it, or end it there first');
@@ -121,7 +123,7 @@ export function createPairing({
     if (open.by !== null && open.by !== request.from) {
       end(open, { nobody: 'twice' });
       await talk.say(refusal(TWICE));
-      return 'the code came twice';
+      return CODE_TWICE;
     }
     if (open.by !== null || open.how) {
       await talk.say(refusal(NO_CODE));
@@ -166,7 +168,7 @@ export function createPairing({
       if (open.how) {
         const twice = 'nobody' in open.how && open.how.nobody === 'twice';
         await talk.say(refusal(twice ? TWICE : 'nobody said yes there'));
-        return twice ? 'the code came twice' : 'no answer';
+        return twice ? CODE_TWICE : 'no answer';
       }
       if (!grant?.rights.length) {
         end(open, { nobody: 'no' });

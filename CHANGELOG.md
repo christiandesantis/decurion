@@ -25,6 +25,13 @@ New:
 - `harness` names the program that keeps a session.
 - `formerKey` names the conversation a session began with, when `/clear` has given it another.
 
+- **The link:** two machines of yours reach each other by key, without ssh, an account or a password.
+  `agents link on` switches it on and says before what that means, `agents pair` lets a machine in with a text that
+  works once and a number to compare, and `agents unpair` takes it back at once. A paired machine may list, read
+  and message, as you choose. It needs a second package, because the way between the machines is
+  [iroh](https://github.com/n0-computer/iroh), and that is not our code: [docs/link.md](docs/link.md).
+- `way` in `ls --json` and `check --json` says how a host was asked, and `--ssh` chooses ssh for one command.
+
 Put right:
 
 - Control characters in a name, a message or a folder reached the terminal. Another machine could have moved

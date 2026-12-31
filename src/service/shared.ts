@@ -33,6 +33,16 @@ export interface Runs {
   log: string; // takes what goes wrong, where the system keeps no log of its own
 }
 
+/** The server of the link as a service of its own, beside those that bring sessions back. */
+export interface LinkManager {
+  name: string; // its file
+  atLogin: boolean;
+  log: (runs: Runs) => string; // the command that shows what it said
+  file: (runs: Runs) => string;
+  on: (h: Host, dir: string) => void;
+  off: (h: Host) => void;
+}
+
 /** What a system has to start programs by itself: systemd, or launchd. */
 export interface Manager {
   names: readonly string[]; // its files

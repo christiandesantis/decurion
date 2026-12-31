@@ -23,6 +23,7 @@ const VALUE_FLAGS = {
   interval: 'interval',
   origin: 'origin',
   timeout: 'timeout',
+  allow: 'allow',
 } as const;
 const BOOL_FLAGS = {
   json: 'json',
@@ -41,6 +42,7 @@ const BOOL_FLAGS = {
   subagents: 'subagents',
   ended: 'ended',
   wake: 'wake',
+  ssh: 'ssh',
   'remote-control': 'remoteControl',
   'no-remote-control': 'noRemoteControl',
 } as const;

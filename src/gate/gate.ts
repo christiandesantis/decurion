@@ -18,18 +18,17 @@ import crypto from 'node:crypto';
 import type { Duplex } from 'node:stream';
 
 import { errorText, text } from '../util/unknown.ts';
-import { callIn, LEAVE, outdated, PAIR, refusal, rightFor, type Call } from './calls.ts';
+import { callIn, LEAVE, MAY, outdated, PAIR, refusal, rightFor, type Call } from './calls.ts';
 import { openRequest, signAnswer, type SignedRequest } from './envelope.ts';
 import { loadKey } from './keys.ts';
 import { createLimits } from './limits.ts';
-import { firstLine, writeLine } from './lines.ts';
+import { firstLine, MAX_REQUEST, writeLine } from './lines.ts';
 import { openLog } from './log.ts';
 import { createPairing, type Pairing } from './pairing.ts';
 import { noteSeen, peerWith, readPeers, removePeer, savePeer, type Peer } from './peers.ts';
 import { piecesOf } from './pieces.ts';
 import { askWorker } from './worker.ts';
 
-const MAX_REQUEST = 256 * 1024; // bytes
 const REQUEST_MS = 10000; // to send it
 const STUCK_MS = 30000; // to take an answer
 const WINDOW_MS = 60000; // how far the time of a request may be from the time here
@@ -49,7 +48,10 @@ export interface Gate {
   invite: Pairing['invite'];
   /** Whether anybody can get an answer here: a machine is paired, or an invitation is open. */
   isAnybody: () => boolean;
+  isInviting: () => boolean;
 }
+
+const isOwn = (op: string) => op === LEAVE || op === MAY;
 
 type Say = (body: string) => Promise<void>;
 
@@ -123,7 +125,7 @@ export function createGate({
     if (!call) return no('unreadable', refusal('that machine cannot read the call'));
     const old = olderSide(call);
     if (old) return no('version', old, call.op);
-    if (call.op === LEAVE) return { peer, call };
+    if (isOwn(call.op)) return { peer, call };
     const right = rightFor(call.op, call.ask);
     if (!right) return no('unknown', refusal('that machine does not know this call; update agents there'), call.op);
     if (!peer.rights.includes(right))
@@ -184,10 +186,10 @@ export function createGate({
     return outcome === 'done' && !told ? 'gone' : outcome;
   }
 
-  /** Let a machine off the list that asks for it: it can only take from itself. */
-  async function leave({ peer }: Admitted, say: Say): Promise<string> {
-    removePeer(folder, peer.key);
-    await say(JSON.stringify({ ok: true, result: { left: true } }));
+  /** What the gate does by itself: say what a machine may do, and take it off the list, by which it only loses. */
+  async function itself({ peer, call }: Admitted, say: Say): Promise<string> {
+    if (call.op === LEAVE) removePeer(folder, peer.key);
+    await say(JSON.stringify({ ok: true, result: { rights: call.op === LEAVE ? [] : peer.rights } }));
     return 'done';
   }
 
@@ -205,7 +207,7 @@ export function createGate({
     open.set(request.from, (open.get(request.from) ?? 0) + 1);
     let outcome = 'gone';
     try {
-      outcome = await (verdict.call.op === LEAVE ? leave(verdict, say) : relay(verdict, stream, say));
+      outcome = await (isOwn(verdict.call.op) ? itself(verdict, say) : relay(verdict, stream, say));
     } finally {
       open.set(request.from, (open.get(request.from) ?? 1) - 1);
       const { name, key } = verdict.peer;
@@ -282,5 +284,5 @@ export function createGate({
     }
   }
 
-  return { id: own.id, serve, invite: pairing.invite, isAnybody };
+  return { id: own.id, serve, invite: pairing.invite, isAnybody, isInviting: pairing.isOpen };
 }

@@ -60,6 +60,17 @@ export const HELP = `agents: all your Claude Code sessions, on every machine and
                                     go on in the background with a session of the Desktop app, a
                                     terminal, an editor or a script that has ended; ls --ended
                                     shows them. It keeps its conversation and its key
+  agents pair [TEXT]                let another machine ask this one, without ssh: prints a text to paste
+                                    there, shows a number to compare, and asks what it may. With the
+                                    text of another machine: be let in there. Each pairing goes one
+                                    way. --allow list,read,message answers the last question
+  agents unpair <name>              take it back at once, on this machine and, if it answers, there
+  agents link                       whether that works, who may ask this machine, what they did last,
+                                    and whom this one may ask
+  agents link on | off              switch it on, after saying what that means, or off
+  agents link run                   the same in an open window, where there is no service (Windows)
+  agents link allow <name> <rights> [--account A,B | all]
+                                    change what a paired machine may do
   agents service install | uninstall | status [--dry-run]
                                     what brings sessions back after a reboot: systemd user units, or
                                     launch agents on macOS
@@ -69,7 +80,8 @@ export const HELP = `agents: all your Claude Code sessions, on every machine and
 
   In place of <name|id> every command takes a session's key, which --json gives: host, account
   and conversation, never the same for two. All take --json (docs/json.md), --account NAME and
-  --host NAME; accounts and hosts beyond this machine's own come from the config file. park and
+  --host NAME; accounts and hosts beyond this machine's own come from the config file, and paired
+  machines from agents pair. --ssh asks a host over ssh that the link reaches too. park and
   done take --self inside a session. A turn is a message that came into the conversation from
   outside (a prompt, another session's message, a notification, a slash command) and everything
   up to the next one; turns count from 1.

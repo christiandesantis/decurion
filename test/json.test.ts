@@ -207,6 +207,7 @@ test('ls: the envelope, the hosts and every key of a session', async (t) => {
       errors: [],
       away: false,
       reportedAt: null,
+      way: 'here',
     },
   ]);
   const [asleep, waiting] = j.sessions;
