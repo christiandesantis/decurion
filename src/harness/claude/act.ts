@@ -16,7 +16,7 @@ import {
   startBackground,
   stopBackground,
 } from './control.ts';
-import { deliver, frameOf, inboxProblem, selfSocket } from './inbox.ts';
+import { deliver, frameOf, inboxProblem, NotRead, selfSocket } from './inbox.ts';
 import { listRoot, newRow, takesMessages } from './list.ts';
 import { lastLine, requireLogin } from './program.ts';
 import { renameHint } from './revive.ts';
@@ -88,9 +88,13 @@ export function take(
   const made = startBackground(h, root, cwd, { name: s.name ?? undefined, remoteControl }, sessionId);
   if (made.untrusted) throw new Failure(`refused: ${cwd} is not trusted`, 'untrusted');
   const { session, connected } = begun(h, root, memory, cwd, made.id, { remoteControl });
+  if (session.sessionId === null)
+    throw new Failure(
+      `it was started in the background as ${made.id}, which has not said yet whether it goes on with that conversation or with an empty copy; agents ls shows it. Do not take it again before that`,
+    );
   if (session.sessionId !== sessionId) {
     // Only what was made just now, and is another conversation, is taken away again.
-    if (session.sessionId !== null && !before.has(made.id)) removeBackground(h, root, made.id);
+    if (!before.has(made.id)) removeBackground(h, root, made.id);
     throw new Failure(elsewhere, 'refused');
   }
   return { session, notes: connected ? [] : [NOT_CONNECTED] };
@@ -171,6 +175,7 @@ export function wake(
     h.sleep(500);
   }
   const notes = !link && oldLink ? ['no Remote Control link yet; `agents ls` shows it once it connects'] : [];
+  if (sessionId === null) notes.push('it has not come up yet; agents ls shows whether it runs');
   if (lostName) notes.push(renameHint(id, lostName));
   const session: Found = {
     ...s,
@@ -208,6 +213,10 @@ export async function message(
   try {
     await deliver(h, root, reg, frameOf(m));
   } catch (e) {
+    if (e instanceof NotRead)
+      throw new Failure(
+        `${who} has the message and has not read it: its process hangs or was suspended. It may still read it, so look before you send it again`,
+      );
     throw new Failure(`could not deliver to ${who} through ${reg.socket}: ${errorText(e)}`);
   }
   const transcript = () => transcriptFile(root, s, s.kind === 'background' ? jobState(root, s.id) : null);

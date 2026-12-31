@@ -388,7 +388,8 @@ export interface AutoDone {
 
 interface OnlyHere {
   snapshot: (
-    { saved: false; file: string; reason: string } | { saved: true; file: string; count: number; reason?: never }
+    | { saved: false; file: string; reason: string; failed?: never }
+    | { saved: true; file: string; count: number; reason?: never; failed: AccountError[] }
   ) & {
     lifecycle: { account?: string; sessions?: number; error?: string }[];
     autoDone: AutoDone;

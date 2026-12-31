@@ -51,7 +51,8 @@ export function transcripts(root: RootRef): Map<string, string> {
   return found;
 }
 
-const FACTS_BYTES = 256 * 1024; // of each end of a transcript that is looked through for what it says of itself
+const FACTS_BYTES = 256 * 1024; // of each end of a transcript that is looked through first for what it says of itself
+const LONGEST_BYTES = 16 * 1024 * 1024; // of an end that is looked through when one long entry, such as a picture, fills it
 const CONVERSATION_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
 
 /** The JSON lines of a part of a file; a line that is cut or cannot be read is left out. */
@@ -61,15 +62,32 @@ function linesOf(fd: number, start: number, length: number): Fields[] {
   return part.split('\n').map(tryJson).filter(isFields);
 }
 
-/** The entries at the two ends of a transcript; null when it cannot be read. */
+/** Look through more and more of a file until something is found, up to `all` of it or LONGEST_BYTES. */
+function widen<T>(first: number, all: number, look: (bytes: number) => T, found: (seen: T) => boolean) {
+  const most = Math.min(all, LONGEST_BYTES);
+  for (let bytes = Math.min(first, most); ; bytes = Math.min(bytes * 4, most)) {
+    const seen = look(bytes);
+    if (bytes === most || found(seen)) return { bytes, seen };
+  }
+}
+
+/** Whether somebody said something in an entry, at a time that can be read. */
+function isSaid(e: Fields): boolean {
+  return (e.type === 'user' || e.type === 'assistant') && Number.isFinite(toMs(e.timestamp));
+}
+
+/** The entries at the two ends of a transcript, so that something was said in each where that is so; null when it cannot be read. */
 function endsOf(file: string): Fields[] | null {
   try {
     const fd = fs.openSync(file, 'r');
     try {
       const { size } = fs.fstatSync(fd);
-      const head = Math.min(size, FACTS_BYTES);
-      const tail = Math.min(size - head, FACTS_BYTES);
-      return [...linesOf(fd, 0, head), ...(tail ? linesOf(fd, size - tail, tail) : [])];
+      const holds = (entries: Fields[]) => entries.some(isSaid);
+      const head = widen(FACTS_BYTES, size, (n) => linesOf(fd, 0, n), holds);
+      if (head.bytes === size) return head.seen;
+      // The two may overlap: a line that lies across the end of the first would be in neither otherwise.
+      const tail = widen(FACTS_BYTES, size, (n) => linesOf(fd, size - n, n), holds);
+      return [...head.seen, ...tail.seen];
     } finally {
       fs.closeSync(fd);
     }
@@ -111,9 +129,7 @@ function endOf(last: Fields | undefined): Reason {
 /** What a transcript says of its conversation, from its two ends. Null when nothing was said. */
 export function transcriptFacts(file: string): TranscriptFacts | null {
   const entries = endsOf(file) ?? [];
-  const said = entries.filter(
-    (e) => (e.type === 'user' || e.type === 'assistant') && Number.isFinite(toMs(e.timestamp)),
-  );
+  const said = entries.filter(isSaid);
   const [first] = said;
   if (!first) return null;
   const last = (key: string, from = entries) => text(from.findLast((e) => e[key])?.[key]);
@@ -138,25 +154,29 @@ const lastMessages = new Map<string, { size: number; mtimeMs: number; message: S
  */
 export function lastMessage(file: string | null): Said | null {
   if (!file) return null;
-  let stat: fs.Stats;
-  let tail: string;
   try {
-    stat = fs.statSync(file);
+    const { size, mtimeMs } = fs.statSync(file);
     const seen = lastMessages.get(file);
-    if (seen?.size === stat.size && seen.mtimeMs === stat.mtimeMs) return seen.message;
-    const buf = Buffer.alloc(Math.min(stat.size, 1024 * 1024));
+    if (seen?.size === size && seen.mtimeMs === mtimeMs) return seen.message;
     const fd = fs.openSync(file, 'r');
     try {
-      fs.readSync(fd, buf, 0, buf.length, stat.size - buf.length);
+      const look = (bytes: number) => lastSaid(fd, size - bytes, bytes);
+      const { seen: message } = widen(TAIL_BYTES, size, look, (said) => said !== null);
+      lastMessages.set(file, { size, mtimeMs, message });
+      return message;
     } finally {
       fs.closeSync(fd);
     }
-    tail = buf.toString('utf8');
   } catch {
     return null;
   }
-  let message: Said | null = null;
-  for (const line of tail.split('\n').reverse()) {
+}
+
+/** The last thing the assistant wrote in a part of a transcript. */
+function lastSaid(fd: number, start: number, length: number): Said | null {
+  const buf = Buffer.alloc(length);
+  const part = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, length, start));
+  for (const line of part.split('\n').reverse()) {
     if (!line.includes('"type":"assistant"')) continue;
     const e = fields(tryJson(line));
     if (e.type !== 'assistant' || e.isSidechain) continue;
@@ -167,11 +187,9 @@ export function lastMessage(file: string | null): Said | null {
       .join('\n')
       .trim();
     if (!said) continue;
-    message = { at: text(e.timestamp), text: said };
-    break;
+    return { at: text(e.timestamp), text: said };
   }
-  lastMessages.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, message });
-  return message;
+  return null;
 }
 
 /**

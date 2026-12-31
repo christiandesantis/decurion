@@ -613,3 +613,71 @@ test('take: not where nobody trusted the folder, and not without the folder', as
     [],
   );
 });
+
+test('take: a session that does not say which conversation it has is named, and not taken for a copy', async (t) => {
+  const { home, cwd, base, talk, run, d, calls, runs } = await machine(t);
+  trust(path.join(home, '.claude.json'), [cwd]);
+  talk(1, { entrypoint: 'claude-desktop', extra: { origin: { kind: 'human' } }, title: 'from the app' });
+  const inner = d.exec;
+  assert.ok(inner);
+  let time = NOW;
+  d.now = () => (time += 1000);
+  d.sleep = () => {};
+  d.exec = (bin, args, opts) => {
+    if (args[0] !== '--resume') return inner(bin, args, opts);
+    // A slow machine: the process is there, and has not written down what it goes on with.
+    write(path.join(base, 'jobs/abcd1234/state.json'), { state: 'working' });
+    runs(1200, { kind: 'bg', entrypoint: 'cli', jobId: 'abcd1234' });
+    return { code: 0, stdout: 'backgrounded · abcd1234 · from the app\n', stderr: '' };
+  };
+  const r = await run('take', 'from the app');
+  assert.strictEqual(r.code, 'failed');
+  assert.match(r.error, /abcd1234.*has not said yet/);
+  assert.doesNotMatch(r.error, /open in another process/);
+  assert.deepStrictEqual(
+    calls.filter((c) => c.args[0] === 'rm' || c.args[0] === 'stop'),
+    [],
+    'it may well be the conversation itself',
+  );
+});
+
+test('a session whose conversation is open elsewhere is not to be woken for a message, and that is what send says', async (t) => {
+  const { process_, job, talk, run } = await machine(t);
+  job(1, 'held');
+  process_(1, 'in a terminal', 'cli');
+  talk(1);
+  const { key } = byName(await run('ls')).held;
+  assert.ok(key);
+  for (const more of [[], ['--wake']]) {
+    const r = await run('send', key, 'hello', ...more);
+    assert.strictEqual(r.code, 'refused');
+    assert.match(r.error, /has its conversation open in another process/);
+    assert.doesNotMatch(r.error, /wake/);
+  }
+});
+
+test('take: what is opened just before is left alone, and so is a session that was there already', async (t) => {
+  const { home, cwd, talk, job, run, d, calls, runs, base } = await machine(t);
+  trust(path.join(home, '.claude.json'), [cwd]);
+  const app = { entrypoint: 'claude-desktop', extra: { origin: { kind: 'human' } } };
+  talk(1, { ...app, title: 'opened again' });
+  talk(2, { ...app, title: 'mixed up' });
+  job(3, 'there before', { running: true });
+  const inner = d.exec;
+  assert.ok(inner);
+  const resumed: string[] = [];
+  const there = uuid(3).slice(0, 8);
+  d.exec = (bin, args, opts) => {
+    // The app opens it after it was looked up.
+    if (args[0] === 'auth') runs(700, { kind: 'interactive', entrypoint: 'claude-desktop', sessionId: uuid(1) });
+    if (args[0] !== '--resume') return inner(bin, args, opts);
+    resumed.push(args[1]);
+    return { code: 0, stdout: `backgrounded · ${there} · there before\n`, stderr: '' };
+  };
+  assert.match((await run('take', 'opened again')).error, /open in another process/);
+  assert.deepStrictEqual(resumed, []);
+  assert.strictEqual((await run('take', 'mixed up')).code, 'refused');
+  assert.deepStrictEqual(resumed, [uuid(2)]);
+  assert.ok(!calls.some((c) => c.args[0] === 'rm' || c.args[0] === 'stop'));
+  assert.ok(fs.existsSync(path.join(base, 'jobs', there)));
+});

@@ -91,7 +91,8 @@ export function withLock<T>(file: string, fn: () => T): T {
       if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(errorCode(e) ?? '')) throw e;
       const since = fs.statSync(lock, { throwIfNoEntry: false })?.mtimeMs;
       if (since === undefined && errorCode(e) !== 'EEXIST' && process.platform !== 'win32') throw e;
-      if (since !== undefined && Date.now() - since > LOCK_MS) fs.rmSync(lock, { force: true });
+      // One from the future was left behind too, before the clock was put right.
+      if (since !== undefined && Math.abs(Date.now() - since) > LOCK_MS) fs.rmSync(lock, { force: true });
       else sleep(5);
     }
   }

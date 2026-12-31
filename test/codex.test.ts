@@ -12,7 +12,7 @@ import { connect } from '../src/harness/codex/client.ts';
 import { foundOf, openThreads, type Seen } from '../src/harness/codex/threads.ts';
 import { trusted, trustIn } from '../src/harness/codex/trust.ts';
 import { createTurns } from '../src/harness/codex/turns.ts';
-import { frame, overSocket, reader } from '../src/harness/codex/wire.ts';
+import { frame, overProgram, overSocket, reader } from '../src/harness/codex/wire.ts';
 import type { Mark, Root, Turn } from '../src/harness/types.ts';
 import { context } from '../src/host/context.ts';
 import { refOf, shortRef } from '../src/host/find.ts';
@@ -389,3 +389,26 @@ test(
     );
   },
 );
+
+test('a server of our own that does not end with its stdin is ended, so no command hangs on it', async (t) => {
+  const pidFile = path.join(tmpHome(t), 'pid');
+  const script = `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 30000)`;
+  const wire = overProgram(process.execPath, ['-e', script], process.env, { heard: () => {}, lost: () => {} });
+  const until = async (is: () => boolean) => {
+    for (let n = 0; n < 100 && !is(); n++) await new Promise((r) => setTimeout(r, 100));
+    return is();
+  };
+  assert.ok(await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8') !== ''));
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  assert.ok(Number.isInteger(pid) && pid > 1);
+  wire.close();
+  const isGone = () => {
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  assert.ok(await until(isGone));
+});

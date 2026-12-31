@@ -189,6 +189,8 @@ export async function send(parsed: CommandLine, deps: Deps): Promise<number> {
   if (s.found && !s.can.wake)
     throw new Failure(`refused: ${s.name || s.sessionId} on ${t.host} has ended, so nothing is listening`, 'refused');
   if (!s.running) {
+    if (s.wontOpen)
+      throw new Failure(`refused: ${s.name || refOf(s)} on ${t.host} is asleep and ${s.wontOpen}`, 'refused');
     throw new Failure(
       `refused: ${s.name || refOf(s)} (${t.root.account} account) on ${t.host} is asleep, so nothing is listening; add --wake to wake it first`,
       'refused',

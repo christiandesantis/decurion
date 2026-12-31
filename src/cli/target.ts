@@ -76,12 +76,16 @@ export async function findTarget(
 
   const hits = bestOf(found);
   const [hit, another] = hits;
+  const refused = found.filter((r) => !r.ok);
+  // Part of a name may mean another session on a host that could not look at all of its own.
+  const unsure = refused.find((r) => r.code === 'failed');
+  if (hit && unsure && found.every((r) => !r.ok || r.result.by === 'part' || r.result.by === null))
+    throw fail(unsure, unsure.host, deps);
   if (hit && !another) {
     const { host, match } = hit;
     if (match.session.reported) throw new Failure(`refused: ${onlyReports(host, match.session)}`, 'refused');
     return { host, ...match };
   }
-  const refused = found.filter((r) => !r.ok);
   const down = refused.filter((r) => r.code === 'unreachable');
   const downNote = down.length ? ` (not reachable: ${down.map((r) => r.host).join(', ')})` : '';
   if (hit) {

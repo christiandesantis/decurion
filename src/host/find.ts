@@ -65,6 +65,8 @@ function withoutCopies(hits: Row[]): Row[] {
  * from 6 characters), else an exact name, else part of a name, else the whole id of a
  * conversation that ended. Copies of one conversation collapse to one: a running background session
  * wins over its own stopped or interactive copies.
+ *
+ * Part of a name is refused while an account cannot be listed, because the session that was meant may be there.
  */
 export async function find(
   h: Host,
@@ -73,8 +75,14 @@ export async function find(
 ): Promise<Answers['find'] & { home: string }> {
   if (!query) throw new Failure('a session name or id is needed', 'usage');
   const rs = roots(h);
-  const { by, hits } = matching((await list(h, { ended: withEnded })).sessions, query, account);
+  const { sessions, errors } = await list(h, { ended: withEnded });
+  const { by, hits } = matching(sessions, query, account);
   const ended = by ? [] : await endedById(h, rs, query, account);
+  const unseen = errors.map((e) => e.account).filter((a) => !account || a === account);
+  if (unseen.length && (by === 'part' || (!by && !ended.length)))
+    throw new Failure(
+      `cannot tell which session "${query}" means: the sessions of the ${unseen.join(' and the ')} account cannot be listed, and agents ls says why; give an id, a whole name, or --account`,
+    );
   const matches = [...hits, ...ended].flatMap((session): Match[] => {
     const root = rs.find((r) => r.account === session.account);
     return root ? [{ session, root: rootRef(root) }] : [];

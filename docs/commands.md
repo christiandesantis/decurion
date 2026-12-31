@@ -1,7 +1,7 @@
 # Commands
 
 A session is named by its name, part of its name, or its id. A name that means two sessions is
-refused with both listed. Programs use its `key`, which only ever means one: see
+refused with both listed. Part of a name is refused too while an account cannot be listed. Programs use its `key`, which only ever means one: see
 [A session](json.md#a-session).
 
 | Command | What it does |

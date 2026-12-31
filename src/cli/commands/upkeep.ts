@@ -39,6 +39,8 @@ export function service(parsed: CommandLine, deps: Deps): number {
 
 export async function snapshot(parsed: CommandLine, deps: Deps): Promise<number> {
   const r = await handle({ op: 'snapshot' }, deps.hostDeps);
+  for (const f of r.failed ?? [])
+    process.stderr.write(`agents: what runs on the ${f.account} account was not recorded: ${f.error}\n`);
   for (const l of r.lifecycle)
     if (l.error)
       process.stderr.write(
