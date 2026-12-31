@@ -14,13 +14,14 @@ import type { Answers, Asked } from './protocol.ts';
 
 /**
  * The accounts on this host whose config folder exists: the default one and the configured
- * ones. Each has its own background supervisor and its own sessions.
+ * ones. Each has its own background supervisor and its own sessions. All that is answered about sessions
+ * starts here, so an account that is left out here is not known to whoever asks.
  */
 export function roots(h: Host): Root[] {
   return [
     harness.makeRoot(h, h.config.defaultAccount, harness.defaultDir(h)),
     ...h.config.accounts.map((a) => harness.makeRoot(h, a.name, a.configDir)),
-  ].filter((r) => isDir(r.dir));
+  ].filter((r) => (h.only?.includes(r.account) ?? true) && isDir(r.dir));
 }
 
 /** An account as it is told to another machine, without what only this one needs. */

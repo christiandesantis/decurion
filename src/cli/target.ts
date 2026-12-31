@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { originText } from '../host/find.ts';
-import type { Answers, Asked, FarOp, Match, Request, Row } from '../host/protocol.ts';
-import { fanOut, hostFlag, hostOrder, pickHost, run, type HostReply, type Refused } from '../reach/index.ts';
+import type { Answers, Asked, FarOp, Match, Refused, Request, Row } from '../host/protocol.ts';
+import { fanOut, hostFlag, hostOrder, pickHost, run, type HostReply } from '../reach/index.ts';
 import { onlyReports } from '../reach/report.ts';
 import { Failure, usage } from '../util/errors.ts';
 import type { Options } from './args.ts';

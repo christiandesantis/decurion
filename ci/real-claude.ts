@@ -8,6 +8,7 @@ import assert from 'node:assert';
 import cp from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -17,6 +18,9 @@ import { context } from '../src/host/context.ts';
 import { stripAnsi } from '../src/util/text.ts';
 import { fields, items, parseJson, text } from '../src/util/unknown.ts';
 import { readJson } from '../src/util/files.ts';
+import { loadKey } from '../src/gate/keys.ts';
+import { savePeer } from '../src/gate/peers.ts';
+import { createClient } from '../src/link/client.ts';
 import { endProcess } from './end-process.ts';
 import { ANSWER, start } from './stand-in-api.ts';
 
@@ -467,6 +471,61 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
       [[], false, false],
     );
     step('service uninstall: nothing is left in launchd');
+  },
+
+  /** Another machine asks this one through the gate: the two programs as they are built, over a socket. */
+  async link() {
+    await signIn();
+    await json('new', '--name', 'shop', 'hi');
+    await answered('shop');
+    const [gateFolder, workerFolder] = [path.join(home, 'gate'), path.join(home, 'worker')];
+    const road = WINDOWS ? `\\\\.\\pipe\\decurion-road-${process.pid}` : path.join(home, 'road.sock');
+    const own = loadKey(path.join(home, 'laptop'));
+    savePeer(gateFolder, {
+      key: own.id,
+      name: 'laptop',
+      rights: ['list', 'message'],
+      accounts: null,
+      added: Date.now(),
+    });
+    const programs = [
+      ['worker.js', workerFolder],
+      ['gate.js', gateFolder, workerFolder, road],
+    ].map(([file = '', ...args]) =>
+      cp.spawn(process.env.TEST_NODE || process.execPath, [path.join(path.dirname(AGENTS), file), ...args], {
+        env,
+        cwd: home,
+        stdio: ['ignore', 'pipe', 'inherit'],
+      }),
+    );
+    try {
+      await Promise.all(programs.map((p) => new Promise((ready) => p.stdout.once('data', ready))));
+      const machine = { key: loadKey(gateFolder).id, open: async () => net.connect(road) };
+      const client = createClient(own);
+      const list = await client.call(machine, 'list', {});
+      assert.deepStrictEqual(list.ok && list.result.sessions.map((s) => [s.name, s.can.message]), [['shop', true]]);
+      assert.strictEqual((await client.call(machine, 'summary', { query: 'shop' })).ok, false);
+      step('link: a machine with a right to list sees the session, and cannot read it');
+      const sent = await client.message(machine, {
+        query: 'shop',
+        text: 'the build is green',
+        from: 'planner',
+        verify: true,
+      });
+      assert.ok(sent.ok, JSON.stringify(sent));
+      assert.strictEqual(sent.result.seen, true);
+      const talk = await until('the message', async () =>
+        (await json('read', 'shop', '--turns', '1-')).turns.find((t) => t.prompt.includes('the build is green')),
+      );
+      assert.strictEqual(talk.from, 'peer');
+      assert.match(
+        talk.prompt,
+        /from-name="planner \(laptop\)">[^]*This came from another machine, laptop, and not from the person here/,
+      );
+      step('link: a message arrives as the words of another session on another machine, never as the person');
+    } finally {
+      for (const p of programs) p.kill();
+    }
   },
 
   /** The argv of open and trust in a terminal another program provides. */

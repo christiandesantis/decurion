@@ -22,7 +22,7 @@ const MAY = [
   /^(package\.json|README\.md|LICENSE|CHANGELOG\.md|DESIGN\.md)$/,
   /^docs\/[a-z]+\.md$/,
   /^skills\/[a-z-]+\/SKILL\.md$/,
-  /^dist\/(agents|index|on-account)\.js(\.map)?$/,
+  /^dist\/(agents|index|on-account|gate|worker)\.js(\.map)?$/,
   /^dist\/remote\.cjs$/,
   /^dist\/([a-z]+\/)?[a-z]+\.d\.ts$/,
 ];

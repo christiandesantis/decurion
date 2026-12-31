@@ -9,7 +9,7 @@ import { bundle } from '../src/reach/bundle.ts';
 import { NODE, tmpHome, write } from './helpers.ts';
 
 // From the command line down (DESIGN.md, "The map").
-const FOLDERS = ['cli', 'output', 'service', 'reach', 'host', 'harness', 'util'];
+const FOLDERS = ['cli', 'output', 'service', 'reach', 'link', 'host', 'harness', 'gate', 'util'];
 
 test('each folder uses only the ones below it', () => {
   const src = path.join(import.meta.dirname, '..', 'src');
@@ -25,6 +25,16 @@ test('each folder uses only the ones below it', () => {
       assert.ok(FOLDERS.includes(used) && FOLDERS.indexOf(used) >= FOLDERS.indexOf(folder), `${file} uses ${used}`);
     }
   }
+});
+
+test('what goes between machines knows no harness by name', () => {
+  for (const folder of ['gate', 'link'])
+    for (const file of fs.readdirSync(path.join(import.meta.dirname, '..', 'src', folder)))
+      assert.doesNotMatch(
+        fs.readFileSync(path.join(import.meta.dirname, '..', 'src', folder, file), 'utf8'),
+        /claude|codex|cross-session/i,
+        `${folder}/${file}`,
+      );
 });
 
 test('it needs nothing but Node', () => {

@@ -3,17 +3,13 @@
  * them over one pipe. Each host is listed on its own clock and compared with the time before.
  */
 
+import { rowId } from '../host/list.ts';
 import type { HostReply } from '../reach/index.ts';
 import { sessionOf } from './json.ts';
 import { SCHEMA, type Session, type WatchEvent, type WatchLine } from './schema.ts';
 
 const LOCAL_SECONDS = 2; // one list here takes about a tenth of a second
 const REMOTE_SECONDS = 10; // each one is an ssh connection
-
-/** What tells sessions apart from one list to the next. A background one keeps its short id while its conversation, and so its key, is not known yet. */
-function keyOf(s: Session): string {
-  return s.id ? `${s.account} ${s.id}` : (s.key ?? `${s.account} ${s.sessionId}`);
-}
 
 /** A session without the time its job was last written, which moves with nothing else changing. */
 function content(s: Session): string {
@@ -25,7 +21,7 @@ type Change = Extract<WatchEvent, { session: Session }>;
 /** The events between two lists of one host. `before` is by key, and changed to hold `sessions`. */
 export function diff(before: Map<string, Session>, sessions: readonly Session[]): Change[] {
   const events: Change[] = [];
-  const now = new Map(sessions.map((s) => [keyOf(s), s]));
+  const now = new Map(sessions.map((s) => [rowId(s), s]));
   for (const [key, s] of now) {
     const old = before.get(key);
     if (!old) events.push({ event: 'added', session: s });

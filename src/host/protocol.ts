@@ -17,6 +17,7 @@ import type {
   ToolCall,
   Turn,
 } from '../harness/index.ts';
+import type { Code } from '../util/errors.ts';
 import {
   either,
   isFlag,
@@ -119,7 +120,7 @@ const ROW = {
 /** What a row has only when it was asked for, or when another machine reported it. */
 const ROW_EXTRA = { lastMessage: orNull(isSaid), subagents: orNull(listOf(isSubagent)), reported: isFlag };
 
-const isRow = shape(ROW, ROW_EXTRA);
+export const isRow = shape(ROW, ROW_EXTRA);
 
 /** A session, of any kind. */
 export type Row = Guarded<typeof isRow>;
@@ -128,9 +129,9 @@ const isMatch = shape({ session: isRow, root: isRoot });
 
 export type Match = Guarded<typeof isMatch>;
 
-const isError = shape({ account: isText, error: isText });
+export const isAccountError = shape({ account: isText, error: isText });
 
-export type AccountError = Guarded<typeof isError>;
+export type AccountError = Guarded<typeof isAccountError>;
 
 const QUERY = { query: isText };
 const ACCOUNT = { account: isText };
@@ -208,7 +209,7 @@ const isReport = shape({ reportedAt: isText });
 const ANSWERS = {
   check: either(isReport, isReady),
   list: shape(
-    { home: maybeText, roots: listOf(isRoot), sessions: listOf(isRow), errors: listOf(isError) },
+    { home: maybeText, roots: listOf(isRoot), sessions: listOf(isRow), errors: listOf(isAccountError) },
     { platform: isText, program: isText, reportedAt: isText },
   ),
   start: shape({
@@ -334,6 +335,16 @@ export type Answers = { [O in FarOp]: Guarded<(typeof ANSWERS)[O]> } & OnlyHere;
 
 /** A request, by its operation. */
 export type Request<O extends Op> = { op: O } & Asked[O];
+
+/** Why something was not done. */
+export interface Refused {
+  ok: false;
+  error: string;
+  code: Code;
+}
+
+/** What a machine answered, or why it did not. */
+export type Reply<T> = { ok: true; result: T } | Refused;
 
 /** Which session a request means, as everything about one session answers it. */
 export type Target = Answers['resolve'];

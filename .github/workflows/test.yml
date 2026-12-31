@@ -189,7 +189,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        part: [sessions, messages, origins, boot, terminal]
+        part: [sessions, messages, origins, boot, link, terminal]
         include:
           - { os: macos-latest, part: launchd }
     steps:
@@ -214,7 +214,7 @@ jobs:
       fail-fast: false
       matrix:
         from: [npm, its installer]
-        part: [signed-out, sessions, messages, origins, accounts, boot, terminal]
+        part: [signed-out, sessions, messages, origins, accounts, boot, link, terminal]
     defaults:
       run:
         shell: pwsh
@@ -235,11 +235,22 @@ jobs:
           "PTY_DIR=$env:RUNNER_TEMP\pty" >> $env:GITHUB_ENV
       - run: node ci/real-claude.ts ${{ matrix.part }}
 
+  two-users:
+    name: The gate as another user than the worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: npm run build
+      - run: sudo env PATH="$PATH" GITHUB_ACTIONS=true node ci/two-users.ts
+
   # The one check for branch protection to ask for: a new job above only has to be named here.
   all:
     name: All is well
     if: always()
-    needs: [code, test, package, installed, install-ps1, install-sh, claude-elsewhere, claude-on-windows]
+    needs: [code, test, package, installed, install-ps1, install-sh, claude-elsewhere, claude-on-windows, two-users]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

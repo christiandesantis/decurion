@@ -54,10 +54,11 @@ function isOp(v: unknown): v is Op {
 export async function handleUnknown(req: unknown, deps?: HostDeps): Promise<unknown> {
   const { op } = fields(req);
   if (!isOp(op)) throw new Failure(`unknown operation ${String(op)}`, 'usage');
-  return answerTo(op, req, deps);
+  return handleAs(op, req, deps);
 }
 
-async function answerTo<O extends Op>(op: O, req: unknown, deps?: HostDeps): Promise<Answers[O]> {
+/** Run an operation with what came from outside for it, once its form was looked at. */
+export async function handleAs<O extends Op>(op: O, req: unknown, deps?: HostDeps): Promise<Answers[O]> {
   const isRequest = isAsked[op];
   if (!isRequest(req)) throw new Failure(`a request for ${op} that this version cannot read`, 'usage');
   return handle({ ...req, op }, deps);

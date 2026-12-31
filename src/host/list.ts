@@ -258,6 +258,11 @@ function endedRows(root: Root, rows: readonly Row[], extra: Asked['list']): Row[
     .sort((a, b) => String(b.sleep?.since).localeCompare(String(a.sleep?.since)));
 }
 
+/** What tells the sessions of a host apart from one list to the next. A background one keeps its short id while its conversation, and so its key, is not known yet. */
+export function rowId(s: Pick<Row, 'account' | 'id' | 'sessionId'> & { key: string | null }): string {
+  return s.id ? `${s.account} ${s.id}` : (s.key ?? `${s.account} ${s.sessionId}`);
+}
+
 /** Every session on every account of this host; an account that fails is reported, not fatal. */
 export function list(h: Host, extra: Asked['list'] = {}): Answers['list'] {
   harness.requireProgram(h);
