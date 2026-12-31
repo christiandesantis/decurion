@@ -15,7 +15,7 @@ import { peek, read, search, summary } from './read.ts';
 import { boot, snapshotAll } from './reboot.ts';
 import { start, take } from './start.ts';
 import { markWoken } from './state.ts';
-import { markAndStop, open, send, stop, stopWhenIdle, wake } from './steer.ts';
+import { answer, interrupt, markAndStop, open, prompt, send, stop, stopWhenIdle, wake } from './steer.ts';
 
 type Operations = { [O in Op]: (h: Host, req: Asked[O]) => Answers[O] | Promise<Answers[O]> };
 
@@ -27,6 +27,9 @@ const OPERATIONS: Operations = {
   resolve: (h, req) => resolve(h, req.query, req),
   stop,
   open,
+  prompt,
+  answer,
+  interrupt,
   peek,
   viewPlan,
   trustPlan,

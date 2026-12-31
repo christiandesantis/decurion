@@ -22,6 +22,7 @@ const NONE = {
   done: false,
   wake: false,
   take: false,
+  interrupt: false,
 };
 const can = (...names: (keyof Abilities)[]): Abilities => ({
   ...NONE,
@@ -213,7 +214,7 @@ async function tried(run: Awaited<ReturnType<typeof machine>>['run'], key: strin
     wake: (await run('wake', key)).woken === true,
     take: (await run('take', key)).ok === true,
   };
-  return { ...worked, prompt: worked.attach, answer: worked.attach };
+  return { ...worked, prompt: worked.attach, answer: worked.attach, interrupt: false };
 }
 
 test('origin: a background session is that however it was started, any other is what its process says', async (t) => {

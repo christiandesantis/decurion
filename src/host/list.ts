@@ -5,6 +5,7 @@
 
 import { harnesses, harnessOf, USUAL } from '../harness/index.ts';
 import type { Found, Harness, HarnessId, Root, Sessions } from '../harness/index.ts';
+import { Failure } from '../util/errors.ts';
 import { isoOrNull, toMs } from '../util/text.ts';
 import { errorText } from '../util/unknown.ts';
 import type { Host } from './context.ts';
@@ -66,10 +67,27 @@ export function rowsOf(h: Host, root: Root, found: readonly Found[]): Row[] {
   });
 }
 
-/** The harnesses that this host has accounts of; the usual one always, so that it is missed when it is not there. */
+/** The harnesses that this host has accounts of. Without any it is the usual one, so that it is missed. */
 export function harnessesHere(h: Host): Harness[] {
-  const used = new Set<HarnessId>([USUAL, ...roots(h).map((r) => r.harness)]);
-  return harnesses.filter((x) => used.has(x.id));
+  const used = new Set<HarnessId>(roots(h).map((r) => r.harness));
+  return harnesses.filter((x) => (used.size ? used.has(x.id) : x.id === USUAL));
+}
+
+/**
+ * What is wrong with a harness of this host, by its id. When it is the only one, that is the answer to
+ * everything, so it is thrown.
+ */
+export function problemsHere(h: Host): Map<HarnessId, Failure> {
+  const here = harnessesHere(h);
+  const problems = new Map<HarnessId, Failure>();
+  for (const harness of here)
+    try {
+      harness.require(h);
+    } catch (e) {
+      if (here.length === 1) throw e;
+      problems.set(harness.id, Failure.from(e));
+    }
+  return problems;
 }
 
 /** What tells the sessions of a host apart from one list to the next. A background one keeps its short id while its conversation, and so its key, is not known yet. */
@@ -79,12 +97,14 @@ export function rowId(s: Pick<Row, 'account' | 'id' | 'sessionId'> & { key: stri
 
 /** Every session on every account of this host; an account that fails is reported, not fatal. */
 export async function list(h: Host, extra: Asked['list'] = {}): Promise<Answers['list']> {
-  for (const harness of harnessesHere(h)) harness.require(h);
+  const problems = problemsHere(h);
   const rs = roots(h);
   const sessions: Row[] = [];
   const errors: AccountError[] = [];
   for (const root of rs) {
     try {
+      const problem = problems.get(root.harness);
+      if (problem) throw problem;
       sessions.push(...rowsOf(h, root, await withSessions(h, root, (all) => all.list(extra))));
     } catch (e) {
       errors.push({ account: root.account, error: errorText(e) });

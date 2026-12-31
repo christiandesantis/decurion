@@ -4,10 +4,11 @@
  * its type comes from the guard.
  */
 
-import { CLASSES, HARNESSES, MARKS, ORIGINS, REASONS } from '../harness/index.ts';
+import { CLASSES, DIRECT, HARNESSES, MARKS, ORIGINS, REASONS } from '../harness/index.ts';
 import type {
   Abilities,
   Argv,
+  Ask,
   BootStep,
   Elsewhere,
   JobFields,
@@ -84,6 +85,13 @@ const isAbilities: Guard<Abilities> = shape({
   done: isFlag,
   wake: isFlag,
   take: isFlag,
+  interrupt: isFlag,
+});
+const isAsk: Guard<Ask> = shape({
+  id: isText,
+  kind: oneOf(['permission', 'question']),
+  text: isText,
+  choices: listOf(isText),
 });
 const isElsewhere: Guard<Elsewhere> = shape({ where: oneOf(['remote-control']), link: isText });
 const isSleep: Guard<Sleep> = shape({
@@ -127,6 +135,8 @@ const ROW = {
   wontOpen: maybeText, // why it cannot be opened, in words that follow its name
   elsewhere: listOf(isElsewhere),
   can: isAbilities,
+  direct: listOf(oneOf(DIRECT)), // what of it needs no terminal
+  ask: orNull(isAsk), // what it asks and takes an answer to from here
 };
 
 /** What a row has only when it was asked for, or when another machine reported it. */
@@ -171,13 +181,17 @@ const ASKS = {
       prompt: isText,
       remoteControl: isFlag,
       waitMs: isNumber,
+      agreed: isFlag,
     },
   ),
   find: shape(QUERY, { ...ACCOUNT, ended: isFlag }),
   resolve: shape(QUERY, ACCOUNT),
   stop: shape(QUERY, ACCOUNT),
   take: shape(QUERY, { ...ACCOUNT, remoteControl: isFlag }),
-  open: shape(QUERY, { ...ACCOUNT, say: isText }),
+  open: shape(QUERY, ACCOUNT),
+  prompt: shape({ ...QUERY, text: isText }, ACCOUNT),
+  answer: shape({ ...QUERY, ask: isText, given: listOf(isText) }, ACCOUNT),
+  interrupt: shape(QUERY, ACCOUNT),
   peek: shape(QUERY, { ...ACCOUNT, lines: isNumber }),
   viewPlan: shape({}, { ...ACCOUNT, cwd: isText }),
   trustPlan: shape({}, PLACE),
@@ -219,9 +233,19 @@ const isTurn: Guard<Turn> = shape({
 });
 const isReady = shape({
   harnesses: listOf(
-    shape({ id: oneOf(HARNESSES), name: isText, program: isText, version: maybeText, minimum: isText }),
+    shape({
+      id: oneOf(HARNESSES),
+      name: isText,
+      program: isText,
+      version: maybeText,
+      minimum: isText,
+      preview: maybeText,
+      problem: maybeText,
+    }),
   ),
-  accounts: listOf(shape({ account: isText, dir: isText, signedIn: orNull(isFlag), login: isText })),
+  accounts: listOf(
+    shape({ account: isText, harness: oneOf(HARNESSES), dir: isText, signedIn: orNull(isFlag), login: isText }),
+  ),
   config: maybeText,
   state: isText,
 });
@@ -250,6 +274,9 @@ const ANSWERS = {
   stop: shape({ ...TARGET, stopped: isFlag }, { note: isText }),
   take: shape({ ...TARGET, notes: NOTES }),
   open: shape({ ...TARGET, argv: isArgv }),
+  prompt: shape(TARGET),
+  answer: shape(TARGET),
+  interrupt: shape({ ...TARGET, interrupted: isFlag }),
   peek: shape({
     ...TARGET,
     detail: maybeText,

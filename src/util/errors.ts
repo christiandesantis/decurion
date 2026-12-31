@@ -12,6 +12,9 @@ const EXIT = {
   'claude-missing': 6,
   'claude-old': 6,
   'claude-login': 6,
+  'codex-missing': 6,
+  'codex-old': 6,
+  'codex-login': 6,
 } as const;
 
 /** What kind of failure it is, as `code` in the JSON. */

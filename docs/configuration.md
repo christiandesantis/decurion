@@ -28,10 +28,11 @@ Optional, and everything in it is off by default. The file is
 |---|---|---|
 | `remoteControl` | `false` | Starts every session with Claude Code's Remote Control, so you can reach it from the Claude apps. It needs a claude.ai subscription login. `new --no-remote-control` leaves it out once |
 | `claude` | the first on `PATH` | The `claude` to run, such as a script of yours that starts it. `AGENTS_CLAUDE_BIN` goes before it, but no variable of yours reaches another host over ssh, and its config file does |
+| `codex` | the first on `PATH` | The `codex` to run. `AGENTS_CODEX_BIN` goes before it |
 | `projectsRoot` | your home folder | Where `--project NAME` looks: a git checkout `NAME` in it, or a folder `NAME` one level further down |
 | `defaultFolder` | none | Where `new` starts when you name no folder and are in your home folder, which can hold no session, or ask another host. A folder you are in is never exchanged for it. It has to be trusted like any other |
 | `defaultAccount` | `default` | What your usual account is called, in place of `default` |
-| `accounts` | none | More Claude Code config folders, each signed in to its own account (`CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`). Sessions in an account's `folders` start on it; `--account` overrides that. Your usual one is not listed here |
+| `accounts` | none | More Claude Code config folders, each signed in to its own account (`CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`). Sessions in an account's `folders` start on it; `--account` overrides that. Your usual one is not listed here. With `"harness": "codex"` it is an account of [Codex](codex.md), whose folder is `~/.codex` unless `configDir` says otherwise |
 | `hosts` | none | Other machines, over ssh. `ssh` is the destination (default: the name), `flag` a letter so `-d` means `--host devbox`, `hostnames` what the machine calls itself when that is not its name. `away` and `reports` are for [hosts you cannot always reach](#hosts-you-cannot-always-reach) |
 | `autoDoneAfterDays` | off | `agents snapshot` marks sessions done that have slept this many days, never a parked one |
 
@@ -57,6 +58,7 @@ Nothing else works with them, but their Remote Control links do.
 | `AGENTS_CONFIG` | the config file |
 | `AGENTS_STATE_DIR` | where marks, snapshots and logs are kept. Default `~/.local/state/decurion`, on Windows `%LOCALAPPDATA%\decurion-agents` |
 | `AGENTS_CLAUDE_BIN` | the `claude` to run |
+| `AGENTS_CODEX_BIN` | the `codex` to run |
 | `AGENTS_HOST` | this machine's name |
 
 ## Coming from session-herd

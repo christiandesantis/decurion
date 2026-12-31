@@ -9,7 +9,7 @@ export const ORIGINS = ['background', 'terminal', 'desktop', 'editor', 'script',
 export type Origin = (typeof ORIGINS)[number];
 
 /** The programs that keep sessions and that this knows. */
-export const HARNESSES = ['claude'] as const;
+export const HARNESSES = ['claude', 'codex'] as const;
 
 export type HarnessId = (typeof HARNESSES)[number];
 
@@ -173,7 +173,21 @@ export interface Abilities {
   readonly done: boolean; // can be marked done or parked, asleep too
   readonly wake: boolean;
   readonly take: boolean; // go on with it as a background session, once it has ended
+  readonly interrupt: boolean; // end its turn and keep it open
 }
+
+/** What a session asks of a person and takes an answer to by a call. */
+export interface Ask {
+  id: string;
+  kind: 'permission' | 'question';
+  text: string;
+  choices: string[]; // empty for a question that takes any words, or none from here
+}
+
+/** What of `prompt` and `answer` needs no terminal, but has a call. */
+export const DIRECT = ['prompt', 'answer'] as const;
+
+export type Direct = (typeof DIRECT)[number];
 
 /** Another place where a session can be reached. */
 export interface Elsewhere {
@@ -256,6 +270,8 @@ export interface Found {
   startedAt: number | null;
   found: boolean; // a conversation that ended and that its harness does not list
   can: Abilities;
+  direct: Direct[];
+  ask: Ask | null;
   elsewhere: Elsewhere[];
   lastMessage?: Said | null | undefined;
   subagents?: Subagent[] | null | undefined;
@@ -282,6 +298,7 @@ export interface Start {
   prompt?: string | undefined;
   remoteControl?: boolean | undefined;
   waitMs?: number | undefined; // how long it may take to say more of itself
+  agreed?: boolean | undefined; // to what the harness says before it sets itself up
 }
 
 /** The new session, or that nobody trusted the folder yet. */

@@ -26,7 +26,7 @@ function allRoots(h: Host): Root[] {
   const usual = harnessOf({ harness: USUAL });
   return [
     usual.account(h, h.config.defaultAccount, usual.usualDir(h)),
-    ...h.config.accounts.map((a) => usual.account(h, a.name, a.configDir)),
+    ...h.config.accounts.map((a) => harnessOf(a).account(h, a.name, a.configDir)),
   ];
 }
 
@@ -152,7 +152,7 @@ export function rootFor(h: Host, dir: string, wanted?: string): Root {
   if (missing)
     throw new Failure(
       `the ${name} account has no config folder yet (${missing.dir}). Create it by signing in: ${harnessOf(missing).signIn(h, missing)}`,
-      'claude-login',
+      `${missing.harness}-login`,
     );
   throw new Failure(
     `no account ${name} on this host (accounts: ${rs.map((r) => r.account).join(', ') || 'none'})`,

@@ -5,6 +5,7 @@
 
 One list of all your Claude Code sessions, on every machine and account, and one command to start,
 read, message and bring back any of them. The tool is Decurion, the command you type is `agents`.
+[Codex](docs/codex.md) sessions join the list as a preview.
 
 ```
 $ agents ls
@@ -59,9 +60,9 @@ flowchart LR
 | knows one account on one machine | finds, starts, reaches and brings back sessions on all of them |
 | decides what a message may make it do | delivers the message, marked as sent by a program and not typed by you |
 
-**Today the harness is Claude Code.** Codex comes next and does not work yet. All that is known of
-Claude Code sits in one folder, [`src/harness/claude`](src/harness/claude), and Codex gets a folder
-beside it.
+**The harness is Claude Code, and as a preview Codex.** Codex is off until your config names it, and nobody
+has used it with an account yet: [what that means](docs/codex.md). All that is known of either sits in a folder
+of its own under [`src/harness`](src/harness), and the rest of Decurion treats both the same.
 
 ## How it works
 
@@ -89,8 +90,9 @@ possible from here, and tells you and your programs:
 | `read` it | yes | yes | `summary`, `search`, `read` |
 | `message` it: Claude sees that a program sent it | yes, `--wake` when it sleeps | yes | `send` |
 | `attach` to it in your terminal | yes | no | `open` |
-| `prompt` it: you type, and it counts as your word | yes | no | your keyboard, after `open` |
-| `answer` its questions and permission prompts | yes | no | your keyboard, after `open` |
+| `prompt` it: you type, and it counts as your word | yes | no | your keyboard, after `open`; for Codex also `prompt` |
+| `answer` its questions and permission prompts | yes | no | your keyboard, after `open`; for Codex also `answer` |
+| `interrupt` its turn from outside | Codex only | no | `interrupt` |
 | `stop` it, `wake` it | yes | no | `stop`, `wake` |
 | mark it `done`, or parked | yes, asleep too | no | `done`, `park` |
 | `take` it on in the background | it is there already | once it has ended | `take` |
@@ -99,7 +101,7 @@ There are exceptions, so the answer comes with every session in the JSON, here f
 
 ```json
 {"key":"devbox/work/0b7714fe-3c1d-4c55-9d0e-6a4be2f1c077","name":"new-invoices","origin":"desktop","activity":"working",
- "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"done":false,"wake":false,"take":false},
+ "can":{"read":true,"message":true,"prompt":false,"answer":false,"attach":false,"stop":false,"done":false,"wake":false,"take":false,"interrupt":false},
  "elsewhere":[{"where":"remote-control","link":"https://claude.ai/code/session_01example"}]}
 ```
 
@@ -219,14 +221,17 @@ See [docs/json.md](docs/json.md).
 - Claude Code's background sessions are a research preview. Most of what Decurion does uses commands
   that are documented; some details come from files that are not. [DESIGN.md](DESIGN.md) lists each.
   When such a file changes, that detail is missing until Decurion is updated, and the command still works.
-- It never answers a permission prompt, a trust question or a sign-in for you, and cannot pass a
-  message off as typed by you.
+- It never answers a permission prompt, a trust question or a sign-in by itself. For Codex you can give your
+  answer through `agents answer`; a session that tries it is refused. A message of `agents send` is never
+  passed off as typed by you.
 - Sessions that are not in the background can be read and messaged, but Decurion cannot open, answer or
   stop them. One thing Claude Code does allow from outside: a
   [hook](https://code.claude.com/docs/en/hooks#permissionrequest) in your own settings can answer the
   permission prompts of any session. Decurion sets up none, because every program of yours could then answer.
 - Why a session of the app, a terminal or an editor ended is often not known, because they leave no
   reason. Decurion then says so.
+- Codex is a preview: tested on Linux and macOS with a stand-in for its API, never with an account, and not
+  there on Windows. [Ten steps](docs/codex.md#ten-steps-if-you-have-an-account) would tell us the rest.
 - It was developed on Linux. On macOS and Windows it is tested in CI, there also with the real Claude
   Code and a stand-in for its API, but nobody uses it there every day yet.
 - Not tried yet with the real app or editor: sending a message to a session of the Desktop app, taking one on, sessions
@@ -238,7 +243,6 @@ See [docs/json.md](docs/json.md).
 
 None of this works yet, and there are no dates.
 
-- **Codex** as a second harness.
 - **Running one task to its end:** a time limit, a log with secrets masked, and waiting until a usage
   limit has reset.
 - **Notifications** through named channels, with as many Telegram bots as you like.
@@ -250,7 +254,7 @@ In the Roman army, a decurion led a small troop, at first of ten.
 
 This project is not connected with [decurion-dev/decurion](https://github.com/decurion-dev/decurion),
 another tool for coding agents that has the same name. It is not affiliated with, endorsed by or
-supported by Anthropic either: Claude and Claude Code are Anthropic's, and this uses the `claude` you
-installed, with your own sign-in.
+supported by Anthropic or OpenAI either: Claude and Claude Code are Anthropic's, Codex is OpenAI's, and this
+uses the `claude` and `codex` you installed, with your own sign-in.
 
 [How it is built](DESIGN.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changes](CHANGELOG.md) · MIT licence

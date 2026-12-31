@@ -72,7 +72,7 @@ function lastMessageOf(said: Row['lastMessage']): out.LastMessage | null {
 
 /** A session as every command prints it. `lastMessage` and `subagents` are null where the command did not look for them. */
 export function sessionOf(host: string, s: Row): out.Session {
-  const { read, message, prompt, answer: answers, attach, stop, done, wake, take } = s.can;
+  const { read, message, prompt, answer: answers, attach, stop, done, wake, take, interrupt } = s.can;
   return {
     host,
     account: s.account,
@@ -99,13 +99,15 @@ export function sessionOf(host: string, s: Row): out.Session {
     subagents: s.subagents?.map((a) => subagentOf(a, s.sessionId)) ?? null,
     key: s.key && `${host}/${s.key}`,
     origin: s.origin,
-    can: { read, message, prompt, answer: answers, attach, stop, done, wake, take },
+    can: { read, message, prompt, answer: answers, attach, stop, done, wake, take, interrupt },
     elsewhere: s.elsewhere.map(({ where, link }) => ({ where, link })),
     found: s.found,
     harness: s.harness,
     rest: s.rest && { state: s.rest.state, why: s.rest.why, since: s.rest.since },
     since: s.since,
     formerKey: s.formerKey && `${host}/${s.formerKey}`,
+    direct: [...s.direct],
+    ask: s.ask && { id: s.ask.id, kind: s.ask.kind, text: s.ask.text, choices: [...s.ask.choices] },
   };
 }
 
@@ -165,11 +167,11 @@ export function listJson(
 }
 
 function checkedHost(h: Checked): out.CheckedHost {
-  const none = { harness: null, accounts: [], config: null, state: null };
+  const none = { harness: null, accounts: [], config: null, state: null, harnesses: [] };
   if (!h.ok) return { host: h.host, ok: h.ready, error: h.error, ...none };
   if ('reportedAt' in h.result) return { host: h.host, ok: h.ready, error: null, ...none };
   const { harnesses, accounts, config, state } = h.result;
-  const [usual] = harnesses; // it always comes first
+  const usual = harnesses.find((x) => x.id === 'claude'); // from when there was no other
   return {
     host: h.host,
     ok: h.ready,
@@ -177,15 +179,33 @@ function checkedHost(h: Checked): out.CheckedHost {
     harness: usual
       ? { name: usual.name, program: usual.program, version: usual.version, minimum: usual.minimum }
       : null,
-    accounts: accounts.map(({ account, dir, signedIn }) => ({ account, dir, signedIn })),
+    accounts: accounts.map(({ account, dir, signedIn, harness }) => ({ account, dir, signedIn, harness })),
     config,
     state,
+    harnesses: harnesses.map(({ id, name, program, version, minimum, preview, problem }) => ({
+      id,
+      name,
+      program,
+      version,
+      minimum,
+      preview,
+      problem,
+    })),
   };
 }
 
 /** `check`: what each host said of itself; `error` when it did not. */
 export function checkJson(hosts: readonly Checked[]): out.CheckAnswer {
   return answer({ hosts: hosts.map(checkedHost) });
+}
+
+/** What `prompt` and `answer` give. */
+export function spokenJson(r: On<{ session: Row }>): out.PromptAnswer {
+  return about(r);
+}
+
+export function interruptJson(r: On<Answers['interrupt']>): out.InterruptAnswer {
+  return { ...about(r), interrupted: r.interrupted };
 }
 
 export function waitJson(r: On<{ session: Row }>): out.WaitAnswer {

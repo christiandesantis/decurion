@@ -15,6 +15,8 @@ import { classify, reasonOf, sleepFields, starting } from './supervisor.ts';
 import { lastMessage, subagents, transcriptFacts, transcriptFile, transcripts } from './transcripts.ts';
 
 const HARNESS = 'claude' as const;
+// Claude Code takes a person's words and answers only in a terminal.
+const BY_TERMINAL = { direct: [], ask: null };
 
 /**
  * One account's sessions as Claude Code lists them, with stale pids dropped (an exited
@@ -78,6 +80,7 @@ export function listRoot(h: Machine, root: Root, memory: Memory, extra: More = {
       since: sleeps ? sleeps.since : isoOrNull(reg?.statusAt ?? NaN),
       wontOpen,
       elsewhere: elsewhere(reg?.link ?? null),
+      ...BY_TERMINAL,
       can: abilities({
         read: transcript !== null,
         message: live && takesMessages(h, root, reg),
@@ -133,6 +136,7 @@ function interactiveRow(h: Machine, root: Root, e: Listed, reg: Registered | nul
     since: isoOrNull(reg?.statusAt ?? NaN),
     wontOpen: null,
     elsewhere: elsewhere(reg?.link ?? null),
+    ...BY_TERMINAL,
     can: abilities({ read: transcript !== null, message: e.pid !== null && takesMessages(h, root, reg) }),
     ...whenAsked(extra, { sessionId: e.sessionId, running: true }, transcript, reg),
   };
@@ -189,6 +193,7 @@ export function newRow(root: Root, id: string, dir: string): Found {
     since: null,
     found: false,
     elsewhere: [],
+    ...BY_TERMINAL,
     can: abilities({ attach: true, stop: true, done: true }),
   };
 }
@@ -215,6 +220,7 @@ export function endedRow(root: Root, sessionId: string, file: string, extra: Mor
     since: endedAt,
     found: true,
     elsewhere: [],
+    ...BY_TERMINAL,
     can: abilities({ read: true, take: cwd !== null && isDir(cwd) }),
     ...whenAsked(extra, { sessionId, running: false }, file, null),
   };

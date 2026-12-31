@@ -128,6 +128,8 @@ function reportedRow(s: Fields, account: string, here: string): Row {
     wontOpen: null,
     elsewhere: elsewhereIn(s.elsewhere),
     can: abilities(),
+    direct: [],
+    ask: null,
     lastMessage: saidIn(s.lastMessage),
     subagents: subagentsIn(s.subagents),
     reported: true,

@@ -54,6 +54,7 @@ export interface Memory {
 export interface Harness {
   readonly id: HarnessId;
   readonly name: string; // as people know it
+  readonly preview: string | null; // what nobody has proven yet, in words; null once it was used for real
   readonly minimum: string; // the oldest version it works with
   readonly site: string; // resolves once there is a network that it can work with
   readonly folderVar: string; // the variable that names an account's folder
@@ -66,7 +67,7 @@ export interface Harness {
   usualDir: (h: Machine) => string;
   account: (h: Machine, name: string, dir: string) => Root;
   /** Whether somebody is signed in; null when it does not say. */
-  signedIn: (h: Machine, root: Root) => boolean | null;
+  signedIn: (h: Machine, root: Root) => Soon<boolean | null>;
   /** What a person types to sign in. Never run from here. */
   signIn: (h: Machine, root: Root) => string;
   /** Whether a person trusted that folder; null when it cannot be told. */
@@ -102,8 +103,14 @@ export interface Sessions {
 
   /** As another session's words, never the person's. */
   message?: (s: Found, m: Message, asked: { verify: boolean; waitMs?: number | undefined }) => Soon<Delivered>;
-  /** What opens it in a terminal, perhaps with the person's first words. */
-  attach?: (s: Found, text?: string) => Argv;
+  /** As the person's own words. Only a harness that takes them from a program has this; else there is `attach`. */
+  prompt?: (s: Found, text: string) => Soon<void>;
+  /** The person's answer to what the session asks, by the id of the question, so that no other one is answered. */
+  answer?: (s: Found, ask: string, given: readonly string[]) => Soon<void>;
+  /** Ends its turn and nothing else. */
+  interrupt?: (s: Found) => Soon<void>;
+  /** What opens it in a terminal. */
+  attach?: (s: Found) => Argv;
   /** Ends what runs for it and keeps the conversation. Gives why that failed, or null. */
   stop?: (s: Found) => Soon<string | null>;
   /** The same once its reply has finished, for a session that stops itself. */

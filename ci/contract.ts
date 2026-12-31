@@ -5,6 +5,7 @@
  */
 
 import assert from 'node:assert';
+import fs from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 
 import type { Found, Message, Sessions, Turn } from '../src/harness/index.ts';
@@ -16,6 +17,7 @@ export interface World {
   answer: string; // what its stand-in says to everything
   step: (file: string) => string; // words that make it ask whether it may create a file
   elsewhere: () => Promise<{ conversation: string; end: () => Promise<void> }>; // a session that somebody else started
+  slow?: (ms: number) => void; // how long its stand-in thinks
   say: (what: string) => void;
 }
 
@@ -38,7 +40,7 @@ const message = (text: string): Message => ({
 
 const activity = (s: Found) => (s.running ? s.status : 'asleep');
 
-export async function contract({ open, folder, answer, step, elsewhere, say }: World): Promise<void> {
+export async function contract({ open, folder, answer, step, slow, elsewhere, say }: World): Promise<void> {
   /** Sessions are open for as long as one command takes, so each thing done here has its own. */
   const using = async <T>(use: (all: Sessions) => T | Promise<T>): Promise<T> => {
     const all = await open();
@@ -52,8 +54,10 @@ export async function contract({ open, folder, answer, step, elsewhere, say }: W
     using(async (all) => {
       const s = (await all.list({ ended })).find((x) => x.sessionId === conversation);
       if (s) {
-        const { prompt: _prompt, answer: _answer, done, ...calls } = s.can;
+        // Speaking as the person may need the terminal; then it is no call, and `direct` does not name it.
+        const { prompt: _prompt, answer: _answer, done, ...others } = s.can;
         if (s.running && s.origin === 'background') assert.ok(done, 'one that runs here can be marked');
+        const calls = { ...others, ...Object.fromEntries(s.direct.map((what) => [what, true])) };
         for (const [ability, can] of Object.entries(calls))
           assert.ok(
             !can || Object.hasOwn(all, ability),
@@ -110,6 +114,28 @@ export async function contract({ open, folder, answer, step, elsewhere, say }: W
   const line = await using((all) => all.attach?.(quiet));
   assert.ok(line && line.length > 1 && line.every((word) => typeof word === 'string'));
 
+  if (one.direct.length) {
+    await using((all) => all.prompt?.(one, step(`${folder}/said-yes`)));
+    const waits = await is(id, 'waiting');
+    assert.strictEqual((await turnsOf(waits)).at(-1)?.from, 'user', 'what was said for the person counts as theirs');
+    const { ask } = waits;
+    assert.ok(ask);
+    assert.ok(ask.choices.includes('accept'));
+    await assert.rejects(using((all) => all.answer?.(waits, 'another question', ['accept'])));
+    await using((all) => all.answer?.(waits, ask.id, ['accept']));
+    await until('the step to run', () => Promise.resolve(fs.existsSync(`${folder}/said-yes`)));
+    await is(id, 'idle');
+    say('prompt, answer: as the person, by a call, and only the question that was seen');
+    slow?.(30000);
+    await using((all) => all.prompt?.(one, 'a long one'));
+    const busy = await is(id, 'busy');
+    assert.strictEqual(busy.can.interrupt, true);
+    await using((all) => all.interrupt?.(busy));
+    slow?.(0);
+    await is(id, 'idle');
+    say('interrupt: the turn ends, the session stays');
+  }
+
   await using((all) => all.message?.(one, message(`\n${step('asked.txt')}\n`), { verify: false }));
   const asks = await is(id, 'waiting');
   assert.ok(asks.needs, 'one that waits says for what');
@@ -139,6 +165,12 @@ export async function contract({ open, folder, answer, step, elsewhere, say }: W
   assert.strictEqual((await turnsOf(ended))[0]?.from, 'user');
   say(`somebody else's session (${theirs.origin}): listed, and still there to read once it ended`);
 
+  if (ended.can.wake && ended.direct.includes('prompt')) {
+    await using((all) => all.prompt?.(ended, 'go on'));
+    const goesOn = await is(other.conversation, 'idle');
+    assert.strictEqual((await turnsOf(goesOn)).length, 2);
+    say('spoken to, it goes on');
+  }
   if (!ended.can.take) return;
   const taken = await using((all) => all.take?.(ended, { remoteControl: false }));
   assert.strictEqual(taken?.session.sessionId, other.conversation);

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { abilities, harnessOf } from '../harness/index.ts';
-import type { Mark, Reason, SessionClass } from '../harness/index.ts';
+import type { Direct, Mark, Reason, SessionClass } from '../harness/index.ts';
 import { Failure } from '../util/errors.ts';
 import { isInstalled, partOf } from '../util/parts.ts';
 import type { Host } from './context.ts';
@@ -105,6 +105,9 @@ export async function markAndStop(h: Host, req: Asked['mark']): Promise<Answers[
     wokenAt: null,
   };
   saveMark(h, mark);
+  // One without a short id is let go of by its harness, once its reply has finished.
+  if (running && req.self && s.id === null)
+    return { ...t, mark, stopped: false, stopsLater: false, note: `${harnessOf(s).name} lets go of it by itself` };
   if (running && req.self) {
     // Only a session here can stop itself. A host this was sent to has no file to run again (src/reach/bundle.ts).
     if (!isInstalled()) throw new Failure('a session can stop itself only on its own host', 'refused');
@@ -186,7 +189,7 @@ export async function send(h: Host, req: Asked['send']): Promise<Answers['send']
   const t = await resolve(h, req.query, req);
   const s = t.session;
   const who = `${s.name ?? s.id ?? s.sessionId} (${t.root.account} account)`;
-  if (s.found) throw new Failure(`refused: ${who} has ended, so nothing is listening`, 'refused');
+  if (s.found && !s.can.wake) throw new Failure(`refused: ${who} has ended, so nothing is listening`, 'refused');
   if (!s.running) {
     const ref = s.id ?? s.sessionId;
     throw new Failure(
@@ -210,7 +213,51 @@ export async function open(h: Host, req: Asked['open']): Promise<Answers['open']
   }
   const root = accountOf(h, t);
   harnessOf(root).require(h);
-  const argv = await withSessions(h, root, (all) => all.attach?.(s, req.say));
+  const argv = await withSessions(h, root, (all) => all.attach?.(s));
   if (!argv) throw new Failure('its harness cannot open a session', 'refused');
   return { ...t, argv };
+}
+
+/** Refuse a session that takes a person's words or answers only in its terminal. */
+function requireDirect(s: Row, what: Direct): void {
+  if (s.direct.includes(what)) return;
+  const where = s.can.attach
+    ? `; it takes them only in its terminal: agents open ${s.id ?? s.sessionId}`
+    : `, because it ${s.wontOpen ?? 'takes them only where it is open'}`;
+  throw new Failure(
+    `refused: ${s.name ?? s.id ?? s.sessionId} cannot be given a person's words from here${where}`,
+    'refused',
+  );
+}
+
+/** Speak in a session as the person. A sleeping one wakes for it. */
+export async function prompt(h: Host, req: Asked['prompt']): Promise<Answers['prompt']> {
+  const t = await resolve(h, req.query, req);
+  requireDirect(t.session, 'prompt');
+  if (!req.text.trim()) throw new Failure('there is nothing to say', 'usage');
+  await withSessions(h, accountOf(h, t), (all) => all.prompt?.(t.session, req.text));
+  return resolve(h, t.session.key ?? req.query, req);
+}
+
+/** Answer what a session asks, as the person. `ask` names the question that they saw, so that no later one is answered by it. */
+export async function answer(h: Host, req: Asked['answer']): Promise<Answers['answer']> {
+  const t = await resolve(h, req.query, req);
+  requireDirect(t.session, 'answer');
+  await withSessions(h, accountOf(h, t), (all) => all.answer?.(t.session, req.ask, req.given));
+  return resolve(h, t.session.key ?? req.query, req);
+}
+
+/** End the turn of a session and keep it open. */
+export async function interrupt(h: Host, req: Asked['interrupt']): Promise<Answers['interrupt']> {
+  const t = await resolve(h, req.query, req);
+  const { session: s } = t;
+  await withSessions(h, accountOf(h, t), async (all) => {
+    if (!all.interrupt)
+      throw new Failure(
+        `refused: ${harnessOf(s).name} ends a turn only in its terminal; agents stop ends the session`,
+        'refused',
+      );
+    if (s.can.interrupt) await all.interrupt(s);
+  });
+  return { ...(await resolve(h, s.key ?? req.query, req)), interrupted: s.can.interrupt };
 }

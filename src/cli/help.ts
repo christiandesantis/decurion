@@ -1,6 +1,7 @@
 /** What `agents help` prints. */
 
-export const HELP = `agents: all your Claude Code sessions, on every machine and account (Decurion)
+export const HELP = `agents: all your Claude Code sessions, on every machine and account (Decurion).
+        Codex sessions too, as a preview: docs/codex.md
 
   agents [--account A] [--host H]   open Claude Code's agent view
   agents ls [--all] [--unfinished] [--ended] [--origin O] [--last-message] [--subagents]
@@ -16,10 +17,11 @@ export const HELP = `agents: all your Claude Code sessions, on every machine and
   agents check                      whether Claude Code is there, new enough and signed in, on every
                                     host and account
   agents new [prompt] [--project P | --path DIR] [--name N] [--worktree W] [--model M]
-             [--effort E] [--remote-control | --no-remote-control]
+             [--effort E] [--remote-control | --no-remote-control] [--yes]
                                     start a background session, in this folder unless told
                                     otherwise, or in the config's defaultFolder when this one is the
-                                    home folder. A prompt that starts with a dash goes after --
+                                    home folder. A prompt that starts with a dash goes after --. --yes
+                                    agrees to what Codex sets up for its first session
   agents new --from <name|id> [prompt]
                                     a fresh session in the folder and account of a parked one, its
                                     first prompt pointing at that session's handoff
@@ -43,6 +45,11 @@ export const HELP = `agents: all your Claude Code sessions, on every machine and
                                     message a session, marked as coming from another session and
                                     never as your own words. --wake wakes it first when it sleeps;
                                     - reads the message from stdin
+  agents prompt <name|id> <words...>
+                                    say something in a session as yourself. Only Codex takes that
+                                    from a program; for Claude Code use agents open
+  agents answer <name|id> [answer]  show what a session asks, or answer it as yourself. Codex only
+  agents interrupt <name|id>        end the turn of a session, which stays open. Codex only
   agents stop <name|id>             stop a session; its conversation is kept
   agents park <name|id> [--note T] [--handoff PATH] [--dry-run]
                                     mark a session parked, with work left for later, and stop it
@@ -68,4 +75,4 @@ export const HELP = `agents: all your Claude Code sessions, on every machine and
   up to the next one; turns count from 1.
 
   Exit: 0 ok, 1 failed, 2 usage or config, 3 a host did not answer, 4 refused, 5 not found,
-  6 Claude Code is missing, too old or not signed in.`;
+  6 Claude Code or Codex is missing, too old or not signed in.`;

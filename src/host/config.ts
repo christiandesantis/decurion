@@ -6,7 +6,8 @@ import path from 'node:path';
 import { Failure } from '../util/errors.ts';
 import { isDir } from '../util/files.ts';
 import type { Env } from '../util/programs.ts';
-import { errorCode, errorText, isFields, parseJson, type Fields } from '../util/unknown.ts';
+import { HARNESSES, type HarnessId } from '../harness/types.ts';
+import { errorCode, errorText, isFields, oneOf, parseJson, type Fields } from '../util/unknown.ts';
 
 export const APP = 'decurion'; // names the config and state folders and what `agents service` installs
 export const FORMER = 'session-herd'; // the same up to 0.2.0, whose folders go on being used where they are
@@ -14,6 +15,7 @@ export const DEFAULT_ACCOUNT = 'default';
 const CONFIG_KEYS = [
   'remoteControl',
   'claude',
+  'codex',
   'projectsRoot',
   'defaultFolder',
   'defaultAccount',
@@ -21,7 +23,8 @@ const CONFIG_KEYS = [
   'hosts',
   'autoDoneAfterDays',
 ];
-const ACCOUNT_KEYS = ['name', 'configDir', 'folders'];
+const ACCOUNT_KEYS = ['name', 'harness', 'configDir', 'folders'];
+const isHarness = oneOf(HARNESSES);
 const HOST_KEYS = ['name', 'ssh', 'flag', 'hostnames', 'away', 'reports'];
 const ACCOUNT_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const RESERVED_FLAGS = ['h', 'n', 'v', 'w']; // one-letter flags the command uses itself
@@ -88,6 +91,7 @@ function listOf(v: unknown, at: string): readonly unknown[] {
 /** Another account, beside the default one. */
 export interface AccountConfig {
   name: string;
+  harness: HarnessId;
   configDir: string;
   folders: readonly string[];
 }
@@ -105,6 +109,7 @@ export interface HostConfig {
 export interface Config {
   remoteControl: boolean;
   claude: string | null;
+  codex: string | null;
   projectsRoot: string;
   defaultFolder: string | null;
   defaultAccount: string;
@@ -127,9 +132,14 @@ function accountsIn(raw: unknown, home: string, kept: readonly string[]): Accoun
         `${at}: the name ${name} is ${kept.includes(name) ? 'kept for the default account' : 'used twice'}`,
       );
     names.add(name);
+    const harness = a.harness ?? 'claude';
+    if (!isHarness(harness)) throw new Error(`${at}.harness must be one of ${HARNESSES.join(', ')}`);
+    // The usual folder of Claude Code is the default account's. Codex has none such, so it is named here.
+    const dir = a.configDir === undefined && harness === 'codex' ? '~/.codex' : a.configDir;
     return {
       name,
-      configDir: pathIn(home, a.configDir, `${at}.configDir`),
+      harness,
+      configDir: pathIn(home, dir, `${at}.configDir`),
       folders: listOf(a.folders, `${at}.folders`).map((f) => pathIn(home, f, `${at}.folders`)),
     };
   });
@@ -186,6 +196,7 @@ export function checkConfig(file: unknown, home: string): Config {
   return {
     remoteControl: remoteControl === true,
     claude: pathOr('claude', null, 'path'),
+    codex: pathOr('codex', null, 'path'),
     projectsRoot: pathOr('projectsRoot', home),
     defaultFolder: pathOr('defaultFolder', null),
     defaultAccount,

@@ -7,10 +7,12 @@
 import type { Env } from '../util/programs.ts';
 import { claude } from './claude/index.ts';
 import { findProgram, liveCheck } from './claude/program.ts';
+import { codex } from './codex/index.ts';
+import { findProgram as findCodex } from './codex/program.ts';
 import type { Harness } from './contract.ts';
 import type { HarnessId, Root } from './types.ts';
 
-const ALL: Readonly<Record<HarnessId, Harness>> = { claude };
+const ALL: Readonly<Record<HarnessId, Harness>> = { claude, codex };
 
 export const USUAL: HarnessId = 'claude'; // the harness of an account that names none
 
@@ -27,7 +29,7 @@ export function findPrograms(
   platform: NodeJS.Platform,
   named: Readonly<Record<HarnessId, string | null>>,
 ): Record<HarnessId, string> {
-  return { claude: findProgram(home, env, platform, named.claude) };
+  return { claude: findProgram(home, env, platform, named.claude), codex: findCodex(home, env, named.codex) };
 }
 
 export { liveCheck };

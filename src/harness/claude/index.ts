@@ -95,6 +95,7 @@ function self(h: Machine, own: readonly Root[]): Self | null {
 export const claude: Harness = {
   id: 'claude',
   name: NAME,
+  preview: null,
   minimum: MIN_CLAUDE,
   site: NETWORK_NAME,
   folderVar: FOLDER_VAR,

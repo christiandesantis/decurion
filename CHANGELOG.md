@@ -14,7 +14,14 @@ New:
 - `agents take` goes on in the background with a session of the Desktop app, a terminal, an editor or a script
   that has ended, such as one that a restart of the machine cut off. It keeps its conversation and its key.
   `can.take` says when it works.
+- **Codex, as a preview:** its sessions in the same list, once the config names an account with
+  `"harness": "codex"`. It was tested with a stand-in for its API and never with an account:
+  [docs/codex.md](docs/codex.md).
+- `agents prompt`, `agents answer` and `agents interrupt`: speaking in a session as yourself, answering what it
+  asks, and ending its turn, without opening it. Only Codex takes that from a program. A session cannot use the
+  first two. `direct` and `ask` in the JSON say where they work and what is asked.
 - `can.done` says that a session can be marked done or parked, also while it sleeps.
+- `agents check --json` lists every harness, with `preview` and `problem`.
 - `harness` names the program that keeps a session.
 - `formerKey` names the conversation a session began with, when `/clear` has given it another.
 

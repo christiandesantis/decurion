@@ -15,6 +15,7 @@ import type { Abilities, Elsewhere } from './types.ts';
  * | stop | `stop`, and `park` and `done` ending its process |
  * | done | `done` and `park`, which mark it, asleep too |
  * | wake | `wake` |
+ * | interrupt | `interrupt`: the turn ends, the session stays |
  * | take | `take`: go on with a conversation that ended as a background session |
  */
 export function abilities({
@@ -25,8 +26,9 @@ export function abilities({
   done = false,
   wake = false,
   take = false,
+  interrupt = false,
 }: Partial<Abilities> = {}): Abilities {
-  return { read, message, prompt: attach, answer: attach, attach, stop, done, wake, take };
+  return { read, message, prompt: attach, answer: attach, attach, stop, done, wake, take, interrupt };
 }
 
 /** Where else a session can be reached than through `agents`. */
