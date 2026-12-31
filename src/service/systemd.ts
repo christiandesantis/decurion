@@ -11,6 +11,8 @@ import { keptEnv, type LinkManager, type Manager, type Runs } from './shared.ts'
 export const BOOT = `${APP}-boot.service`;
 const SNAPSHOT = `${APP}-snapshot.service`;
 const TIMER = `${APP}-snapshot.timer`;
+// Each step of boot has a limit of its own. Cut off by systemd it leaves the rest asleep, and no list is kept until the next boot.
+const BOOT_SECONDS = 3600;
 
 /** What a unit was called up to 0.2.0. */
 export function formerName(unit: string): string {
@@ -37,7 +39,7 @@ export function unitFiles({ node, script, env }: Omit<Runs, 'log'>): Record<stri
   const run = (verb: string) =>
     `[Service]\nType=oneshot\n${kept ? `${kept}\n` : ''}ExecStart=${argument(node)} ${argument(script)} ${verb}\n`;
   return {
-    [BOOT]: `[Unit]\nDescription=Respawn the Claude Code background sessions a reboot stopped (agents boot)\n\n${run('boot')}TimeoutStartSec=300\n\n[Install]\nWantedBy=default.target\n`,
+    [BOOT]: `[Unit]\nDescription=Respawn the Claude Code background sessions a reboot stopped (agents boot)\n\n${run('boot')}TimeoutStartSec=${BOOT_SECONDS}\n\n[Install]\nWantedBy=default.target\n`,
     [SNAPSHOT]: `[Unit]\nDescription=Record which Claude Code background sessions run, for agents boot\n\n${run('snapshot')}`,
     // The first run waits until boot has respawned what the last reboot stopped; snapshot checks that too.
     [TIMER]:

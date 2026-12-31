@@ -201,3 +201,10 @@ test('on macOS: a dry run, status, uninstall, and a launchd that says no', onMac
     /launchctl bootstrap.*Domain does not support specified action.*signed in on the Mac's own screen/,
   );
 });
+
+test('systemd gives boot the time that all its steps may take', async () => {
+  const boot = unitFiles({ node: '/n', script: '/s', env: {} })['decurion-boot.service'];
+  // The network may take 90 seconds, and so may each session.
+  const [, seconds] = /^TimeoutStartSec=(\d+)$/m.exec(boot) ?? [];
+  assert.ok(Number(seconds) >= 90 + 30 * 90, seconds);
+});
