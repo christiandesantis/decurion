@@ -479,6 +479,7 @@ test('whoever is taken off the list loses a watch in which nothing happens too',
   removePeer(folder, own.id);
   const { value } = await watching.next();
   assert.match(value && !value.ok ? value.error : 'more came', /has changed what this one may ask for/);
+  assert.strictEqual((await watching.next()).done, true);
 });
 
 test('one machine has eight calls at once, and the next one after that', async (t) => {
