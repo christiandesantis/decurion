@@ -55,10 +55,17 @@ export function namesIn(dir: string): string[] {
   }
 }
 
-export function writeJsonAtomic(file: string, data: unknown): void {
+/** Make a folder that only its owner can look into, also when it is there already. */
+export function ownFolder(dir: string): void {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (process.platform !== 'win32' && fs.statSync(dir).mode & 0o077) fs.chmodSync(dir, 0o700);
+}
+
+/** Write a file whole or not at all. `mode` is who may read it. */
+export function writeJsonAtomic(file: string, data: unknown, mode = 0o666): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode });
   try {
     whenFree(() => fs.renameSync(tmp, file), 55);
   } catch (e) {

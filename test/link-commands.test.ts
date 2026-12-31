@@ -232,6 +232,30 @@ test('a machine that did not ask for a month may ask again once the person allow
   assert.match((await laptop.run(['ls'])).stdout, /payments/);
 });
 
+test('only the owner can read who is paired, whatever is written first', { skip: WINDOWS }, async (t) => {
+  const before = process.umask(0o022);
+  t.after(() => process.umask(before));
+  const { devbox, laptop } = await two(t);
+  const base = path.dirname(laptop.folders.gate);
+  await laptop.stop();
+  fs.chmodSync(base, 0o755); // as an earlier version may have left it
+  const road = async () => Promise.reject(new Error('no road'));
+  await laptop.run(['link', 'on'], ['y'], { road: async () => ({ version: 1, openRoad: road }) });
+  assert.strictEqual(fs.statSync(base).mode & 0o777, 0o700);
+  await laptop.again();
+  await pairUp(devbox, laptop, ['y', 'y', '']);
+  await laptop.run(['ls']);
+  const files = [
+    path.join(base, 'agreed.json'),
+    laptop.folders.machines,
+    ...['peers.json', 'seen.json', 'calls.log', 'key.json'].map((f) => path.join(devbox.folders.gate, f)),
+  ];
+  assert.deepStrictEqual(
+    files.map((f) => [path.basename(f), (fs.statSync(f).mode & 0o777).toString(8)]),
+    files.map((f) => [path.basename(f), '600']),
+  );
+});
+
 test('taking back a machine by either of its two names takes back all of it', async (t) => {
   for (const name of ['lap', 'laptop']) {
     const { devbox, laptop } = await two(t, {}, { config: { hosts: [{ name: 'lap', ssh: 'lap' }] } });

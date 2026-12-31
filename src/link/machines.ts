@@ -1,10 +1,11 @@
 /** The machines that this one may ask over the link: what a pairing left behind on the side that asked for it. */
 
 import fs from 'node:fs';
+import path from 'node:path';
 
 import { RIGHTS } from '../gate/calls.ts';
 import { isKey } from '../gate/keys.ts';
-import { readJson, withLock, writeJsonAtomic } from '../util/files.ts';
+import { ownFolder, readJson, withLock, writeJsonAtomic } from '../util/files.ts';
 import { fields, isNumber, isText, listOf, needed, oneOf, orNull, shape, type Guarded } from '../util/unknown.ts';
 
 const isLinked = shape({
@@ -26,10 +27,11 @@ export function readMachines(file: string): Linked[] {
 
 /** Change the list. @throws when what is there cannot be read, because it would be gone after this */
 export function changeMachines(file: string, change: (machines: readonly Linked[]) => readonly Linked[]): void {
+  ownFolder(path.dirname(file));
   withLock(file, () => {
     if (fs.existsSync(file) && readJson(file) === null)
       throw new Error(`${file} cannot be read; put it right or delete it first`);
-    writeJsonAtomic(file, { machines: change(readMachines(file)) });
+    writeJsonAtomic(file, { machines: change(readMachines(file)) }, 0o600);
   });
 }
 

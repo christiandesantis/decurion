@@ -1,5 +1,6 @@
 /** The link between machines: switching it on and off, and seeing who is paired and what they did. */
 
+import path from 'node:path';
 import { setTimeout as pauseFor } from 'node:timers/promises';
 
 import { RIGHTS, type Right } from '../../gate/calls.ts';
@@ -21,7 +22,7 @@ import { loadRoad } from '../../road/load.ts';
 import { startServer } from '../../road/server.ts';
 import * as services from '../../service/index.ts';
 import { Failure, usage } from '../../util/errors.ts';
-import { readJson, writeJsonAtomic } from '../../util/files.ts';
+import { ownFolder, readJson, writeJsonAtomic } from '../../util/files.ts';
 import { partOf } from '../../util/parts.ts';
 import { count, errorText, fields, oneOf, text } from '../../util/unknown.ts';
 import type { CommandLine } from '../args.ts';
@@ -116,7 +117,8 @@ async function agree(parsed: CommandLine, h: Host, deps: Deps): Promise<void> {
     out(`${about}\n\n`);
     if (!(await isYes('Switch it on?', deps))) throw new Failure('refused: not switched on', 'refused');
   }
-  writeJsonAtomic(agreed, { link: true, relay, at: new Date(h.now()).toISOString() });
+  ownFolder(path.dirname(agreed)); // before anything else is in it
+  writeJsonAtomic(agreed, { link: true, relay, at: new Date(h.now()).toISOString() }, 0o600);
 }
 
 async function switchOn(parsed: CommandLine, h: Host, deps: Deps): Promise<number> {
