@@ -145,6 +145,9 @@ machine both are the same user, and the server keeps the worker running beside i
 - **Signs of life are no answer.** A call has 25 seconds in all, or 60 for a conversation, a search and a message, as
   over ssh, and a watch 25 until its first list. The gate gives its worker 5 seconds less and then says that
   nothing answers there, so one machine that hangs or lies holds up no command for longer.
+- **What another machine sends is bounded where it is read:** an answer by its size, before and after it is made
+  large again, a list by its length, and a list that is followed by the size of one answer, however many changes
+  come.
 - **Strangers** share 64 places in front of the gate, and as many at the door of the road before that, and cannot
   take the place of a machine that is paired. When all are taken, whoever has waited longest makes room; at the door
   that is one of those who hold the most. An address with 30 wrong lines in a minute is not looked at for the rest

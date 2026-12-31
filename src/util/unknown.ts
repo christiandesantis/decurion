@@ -110,12 +110,14 @@ export function orNull<T>(of: Form<T>): Form<T | null> {
   );
 }
 
-/** A list. Reading leaves out what is of no use. */
+const MAX_ITEMS = 50000; // of a list that is read; what is missing in each gets its empty value, so little could become much
+
+/** A list. Reading leaves out what is of no use, and takes none that is longer than anything real. */
 export function listOf<T>(of: Form<T>): Form<T[]> {
   return form(
     (v): v is T[] => Array.isArray(v) && v.every(of),
     (v) =>
-      Array.isArray(v)
+      Array.isArray(v) && v.length <= MAX_ITEMS
         ? v.flatMap((x) => {
             const read = of.read(x);
             return read === undefined ? [] : [read];

@@ -18,9 +18,11 @@ import { createJoiner, piecesOf } from '../src/gate/pieces.ts';
 import { tokenFile, workerSocket } from '../src/gate/worker.ts';
 import { createClient } from '../src/link/client.ts';
 import { startWorker } from '../src/link/worker.ts';
-import { fakeExec, hostDeps, tmpHome, write } from './helpers.ts';
+import { fakeExec, hostDeps, row, tmpHome, write } from './helpers.ts';
 import { machine as withCommands, network } from './network.ts';
 import { saveMachine } from '../src/link/machines.ts';
+import { answers } from '../src/host/protocol.ts';
+import { watch } from '../src/output/watch.ts';
 import { pretendRoad } from './road.ts';
 
 const FREE_RELAY = { delay: 60, perSecond: 45000 }; // as it was measured
@@ -148,6 +150,67 @@ test('an answer that would fill the memory of the one who asked is not taken', a
   });
   const answer = await createClient(own).call({ key: bad.id, open: road.open }, 'list', {});
   assert.deepStrictEqual([answer.ok, !answer.ok && answer.code], [false, 'unreachable']);
+});
+
+test('a machine that sends new sessions for ever does not fill the memory of the one who follows its list', async (t) => {
+  const home = tmpHome(t);
+  const bad = loadKey(path.join(home, 'bad'));
+  let sent = 0;
+  const road = pretendRoad(async (stream) => {
+    stream.on('error', () => {});
+    const request = openRequest((await firstLine(stream, 1e6, 1000)) ?? '');
+    if (!request) return;
+    let n = 0;
+    const say = async (result: object) => {
+      for (const piece of piecesOf(JSON.stringify({ ok: true, result })))
+        await writeLine(stream, JSON.stringify(signAnswer(bad, request.nonce, n++, piece)), 5000).catch(() => {});
+    };
+    await say({ whole: { home: '/', roots: [], sessions: [], errors: [] } });
+    for (; sent < 40 && !stream.destroyed; sent++) {
+      const id = `new-${sent}`;
+      await say({
+        changed: [row({ id, sessionId: id, key: `default/${id}`, name: 'x'.repeat(1e6) })],
+        gone: [],
+        errors: [],
+      });
+    }
+  });
+  const lists = createClient(loadKey(path.join(home, 'own'))).watch({ key: bad.id, open: road.open }, {});
+  let most = 0;
+  let why = '';
+  for await (const list of lists)
+    if (list.ok) most = Math.max(most, list.result.sessions.length);
+    else why = list.error;
+  assert.deepStrictEqual([most, why], [8, 'its list grew longer than one answer may be']);
+
+  // What is missing in a session is filled in, so few bytes could become many.
+  const empty = (count: number) => ({
+    home: '/',
+    roots: [],
+    sessions: Array(count).fill({ account: 'a' }),
+    errors: [],
+  });
+  assert.strictEqual(answers.list.read(empty(1000))?.sessions.length, 1000);
+  assert.strictEqual(answers.list.read(empty(60000)), undefined);
+
+  // Sessions of an account that fails are kept, but not without end.
+  let looks = 0;
+  const gone: string[] = [];
+  await watch({
+    here: 'laptop',
+    names: ['devbox'],
+    list: async () => {
+      const id = `s-${looks++}`;
+      const sessions = [row({ id, sessionId: id, key: `default/${id}`, name: 'x'.repeat(3e6) })];
+      const errors = [{ account: 'default', error: 'fails' }];
+      return { ok: true, host: 'devbox', away: false, way: 'link', result: { home: '/', roots: [], sessions, errors } };
+    },
+    print: (line) => {
+      if (JSON.parse(line).event === 'removed') gone.push(line.slice(0, 200));
+    },
+    wait: async () => looks < 10,
+  });
+  assert.ok(gone.length >= 5, `${gone.length} were let go of`);
 });
 
 /** A machine that is paired and never says anything but that it is alive. */
