@@ -118,9 +118,9 @@ function setup(t: TestContext) {
   return { home, h, calls: fx.calls };
 }
 
-test("every account is listed, each with its own CLAUDE_CONFIG_DIR, and the default one never inherits the caller's", (t) => {
+test("every account is listed, each with its own CLAUDE_CONFIG_DIR, and the default one never inherits the caller's", async (t) => {
   const { home, h, calls } = setup(t);
-  const r = host.list(h);
+  const r = await host.list(h);
   assert.deepStrictEqual(
     r.roots.map((x) => x.account),
     ['default', 'work'],
@@ -134,19 +134,19 @@ test("every account is listed, each with its own CLAUDE_CONFIG_DIR, and the defa
   assert.ok(r.sessions.some((s) => s.account === 'work' && s.name === 'work-bg'));
 });
 
-test('stale pids: an exited interactive session is dropped, a background one stays as not running', (t) => {
+test('stale pids: an exited interactive session is dropped, a background one stays as not running', async (t) => {
   const { h } = setup(t);
-  const names = host.list(h).sessions.map((s) => s.name);
+  const names = (await host.list(h)).sessions.map((s) => s.name);
   assert.deepStrictEqual(names, ['in-terminal', 'bg-live', 'bg-stale-pid', 'bg-stopped', 'other-term', 'work-bg']);
-  const stale = host.list(h).sessions.find((s) => s.name === 'bg-stale-pid');
+  const stale = (await host.list(h)).sessions.find((s) => s.name === 'bg-stale-pid');
   assert.strictEqual(stale?.running, false);
   assert.strictEqual(stale.pid, null);
   assert.strictEqual(stale.status, null);
 });
 
-test('Remote Control comes from the registry', (t) => {
+test('Remote Control comes from the registry', async (t) => {
   const { h } = setup(t);
-  const by = Object.fromEntries(host.list(h).sessions.map((s) => [s.name, s]));
+  const by = Object.fromEntries((await host.list(h)).sessions.map((s) => [s.name, s]));
   assert.strictEqual(by['in-terminal'].rc, true);
   assert.strictEqual(by['in-terminal'].link, 'https://claude.ai/code/session_01abc');
   assert.strictEqual(by['bg-live'].rc, true);
@@ -154,14 +154,14 @@ test('Remote Control comes from the registry', (t) => {
   assert.strictEqual(by['work-bg'].rc, false);
 });
 
-test('an account whose claude fails is reported and the rest still list', (t) => {
+test('an account whose claude fails is reported and the rest still list', async (t) => {
   const { home, h } = setup(t);
   const inner = h.exec;
   h.exec = (bin, args, opts) =>
     args[0] === 'agents' && opts?.env?.CLAUDE_CONFIG_DIR
       ? { code: 1, stdout: '', stderr: 'boom' }
       : inner(bin, args, opts);
-  const r = host.list(h);
+  const r = await host.list(h);
   assert.deepStrictEqual(r.errors, [
     { account: 'work', error: 'claude agents --json failed on the work account: boom' },
   ]);
@@ -169,38 +169,38 @@ test('an account whose claude fails is reported and the rest still list', (t) =>
   assert.ok(home);
 });
 
-test('resolve: id prefix, exact name, part of a name; a running background copy wins its own lineage', (t) => {
+test('resolve: id prefix, exact name, part of a name; a running background copy wins its own lineage', async (t) => {
   const { h } = setup(t);
-  assert.strictEqual(host.resolve(h, 'cccc33').session.name, 'bg-live');
-  assert.strictEqual(host.resolve(h, 'work-bg').root.account, 'work');
-  assert.strictEqual(host.resolve(h, 'stopped').session.id, 'eeee5555');
-  assert.throws(
-    () => host.resolve(h, 'bg-'),
+  assert.strictEqual((await host.resolve(h, 'cccc33')).session.name, 'bg-live');
+  assert.strictEqual((await host.resolve(h, 'work-bg')).root.account, 'work');
+  assert.strictEqual((await host.resolve(h, 'stopped')).session.id, 'eeee5555');
+  await assert.rejects(
+    async () => host.resolve(h, 'bg-'),
     (e: Failure) => e.code === 'ambiguous',
   );
-  assert.throws(
-    () => host.resolve(h, 'zzz-unknown'),
+  await assert.rejects(
+    async () => host.resolve(h, 'zzz-unknown'),
     (e: Failure) => e.code === 'not-found',
   );
 });
 
-test('stop refuses an interactive session', (t) => {
+test('stop refuses an interactive session', async (t) => {
   const { h, calls } = setup(t);
-  assert.throws(
-    () => host.stop(h, { query: 'in-terminal' }),
+  await assert.rejects(
+    async () => host.stop(h, { query: 'in-terminal' }),
     (e: Failure) => e.code === 'refused' && e.message.includes('open in a terminal, not a background session'),
   );
   assert.ok(!calls.some((c) => c.args[0] === 'stop'));
-  const r = host.stop(h, { query: 'bg-live' });
+  const r = await host.stop(h, { query: 'bg-live' });
   assert.strictEqual(r.stopped, true);
   assert.deepStrictEqual(
     calls.filter((c) => c.args[0] === 'stop').map((c) => c.args),
     [['stop', 'cccc3333']],
   );
-  assert.strictEqual(host.stop(h, { query: 'bg-stopped' }).stopped, false);
+  assert.strictEqual((await host.stop(h, { query: 'bg-stopped' })).stopped, false);
 });
 
-test('screen text: control sequences and spinner fragments go, the words stay', () => {
+test('screen text: control sequences and spinner fragments go, the words stay', async () => {
   const raw =
     '\x1b[2J\x1b[H\x1b[38;2;1;2;3mHello world\x1b[39m\x1b[1B\x1b[38;2;1;1;1m*\x1b[1Bsecond line here\r\x1b]0;title\x07';
   assert.strictEqual(host.screenText(raw), 'Hello world\nsecond line here');

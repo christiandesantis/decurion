@@ -12,7 +12,7 @@ import { NODE, WINDOWS, tmpHome, write, hostDeps } from './helpers.ts';
 const HOME = path.resolve('/home/sam');
 const check = (raw: unknown) => host.checkConfig(raw, HOME);
 
-test('no config file means the defaults: one account, this machine, nothing switched on', (t) => {
+test('no config file means the defaults: one account, this machine, nothing switched on', async (t) => {
   const home = tmpHome(t);
   assert.deepStrictEqual(host.loadConfig(home, {}), {
     remoteControl: false,
@@ -26,7 +26,7 @@ test('no config file means the defaults: one account, this machine, nothing swit
   });
 });
 
-test('a full config is read, with ~ as the home folder', () => {
+test('a full config is read, with ~ as the home folder', async () => {
   assert.deepStrictEqual(
     check({
       remoteControl: true,
@@ -74,7 +74,7 @@ test('a full config is read, with ~ as the home folder', () => {
   );
 });
 
-test('the file is AGENTS_CONFIG, else in XDG_CONFIG_HOME, else in ~/.config', (t) => {
+test('the file is AGENTS_CONFIG, else in XDG_CONFIG_HOME, else in ~/.config', async (t) => {
   assert.strictEqual(host.configPath(HOME, {}, 'linux'), path.join(HOME, '.config/decurion/config.json'));
   assert.strictEqual(host.configPath(HOME, { XDG_CONFIG_HOME: '/x' }), path.join('/x/decurion/config.json'));
   const home = tmpHome(t);
@@ -87,7 +87,7 @@ test('the file is AGENTS_CONFIG, else in XDG_CONFIG_HOME, else in ~/.config', (t
   );
 });
 
-test('a bad config is refused, naming the file and the key', (t) => {
+test('a bad config is refused, naming the file and the key', async (t) => {
   const home = tmpHome(t);
   const file = host.configPath(home, {});
   write(file, { remotecontrol: true });
@@ -213,7 +213,7 @@ test(
   { skip: WINDOWS && 'see windows.test.ts' },
   (t) => {
     const home = tmpHome(t);
-    const bin = (env: Env) => host.context({ home, env, config: {} }).program;
+    const bin = (env: Env) => host.context({ home, env, config: {} }).programs.claude;
     const make = (p: string) => {
       write(p, '');
       fs.chmodSync(p, 0o755);
@@ -225,7 +225,7 @@ test(
     const first = make(path.join(home, 'tools/claude'));
     assert.strictEqual(bin({ PATH: `relative:${path.join(home, 'none')}:${path.join(home, 'tools')}` }), first);
     assert.strictEqual(bin({ PATH: path.join(home, 'tools'), AGENTS_CLAUDE_BIN: '/opt/claude' }), '/opt/claude');
-    const named = (env: Env) => host.context({ home, env, config: { claude: '~/bin/claude' } }).program;
+    const named = (env: Env) => host.context({ home, env, config: { claude: '~/bin/claude' } }).programs.claude;
     assert.deepStrictEqual(
       [named({ PATH: path.join(home, 'tools') }), named({ AGENTS_CLAUDE_BIN: '/opt/claude' })],
       [path.join(home, 'bin/claude'), '/opt/claude'],
@@ -234,7 +234,7 @@ test(
   },
 );
 
-test('versions compare by number', () => {
+test('versions compare by number', async () => {
   assert.deepStrictEqual(
     [
       ['2.1.299', '2.1.299'],

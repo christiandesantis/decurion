@@ -4,12 +4,15 @@
  * its type comes from the guard.
  */
 
-import { CLASSES, HARNESSES, isFrame, MARKS, ORIGINS, REASONS } from '../harness/index.ts';
+import { CLASSES, HARNESSES, MARKS, ORIGINS, REASONS } from '../harness/index.ts';
 import type {
   Abilities,
+  Argv,
+  BootStep,
   Elsewhere,
   JobFields,
   Mark,
+  Message,
   Rest,
   RootRef,
   Said,
@@ -40,7 +43,7 @@ export type LocalKey = `${string}/${string}`;
 
 const isLocalKey: Guard<LocalKey> = (v): v is LocalKey => isText(v) && v.includes('/');
 
-const isRoot: Guard<RootRef> = shape({ account: isText, dir: isText, plain: isFlag });
+const isRoot: Guard<RootRef> = shape({ account: isText, dir: isText });
 const isJob: Guard<JobFields> = shape({
   state: maybeText,
   tempo: maybeText,
@@ -99,6 +102,7 @@ const ROW = {
   sessionId: maybeText,
   name: maybeText,
   key: orNull(isLocalKey), // without its host, whose name only the one who asks knows
+  formerKey: orNull(isLocalKey), // of the conversation it began with, when that is another
   kind: oneOf(['background', 'interactive']),
   origin: oneOf(ORIGINS),
   running: isFlag,
@@ -139,6 +143,13 @@ export const isAccountError = shape({ account: isText, error: isText });
 
 export type AccountError = Guarded<typeof isAccountError>;
 
+export const isMessage: Guard<Message> = shape({
+  id: isText,
+  text: isText,
+  note: maybeText,
+  from: shape({ name: isText, address: maybeText, mode: orNull(oneOf(['bypass', 'prompting'])) }),
+});
+
 const QUERY = { query: isText };
 const ACCOUNT = { account: isText };
 const PLACE = { ...ACCOUNT, project: isText, path: isText, cwd: isText };
@@ -163,6 +174,7 @@ const ASKS = {
   find: shape(QUERY, ACCOUNT),
   resolve: shape(QUERY, ACCOUNT),
   stop: shape(QUERY, ACCOUNT),
+  open: shape(QUERY, { ...ACCOUNT, say: isText }),
   peek: shape(QUERY, { ...ACCOUNT, lines: isNumber }),
   viewPlan: shape({}, { ...ACCOUNT, cwd: isText }),
   trustPlan: shape({}, PLACE),
@@ -175,11 +187,12 @@ const ASKS = {
   stopWhenIdle: shape({ ...QUERY, ...ACCOUNT }, { since: isNumber, minMs: isNumber, maxMs: isNumber }),
   wake: shape(QUERY, { ...ACCOUNT, waitMs: isNumber }),
   markWoken: shape({ ...ACCOUNT, id: isText }),
-  send: shape({ ...QUERY, frame: isFrame }, { ...ACCOUNT, selfSocket: isText, verify: isFlag, waitMs: isNumber }),
+  send: shape({ ...QUERY, message: isMessage }, { ...ACCOUNT, verify: isFlag, waitMs: isNumber }),
 };
 
-const TARGET = { session: isRow, root: isRoot, program: isText, home: isText };
+const TARGET = { session: isRow, root: isRoot, home: isText };
 const NOTES = listOf(isText);
+const isArgv: Guard<Argv> = (v): v is Argv => listOf(isText)(v) && v.length > 0;
 const isCall: Guard<ToolCall> = shape({ tool: isText, input: isText });
 const TURN = { turn: isNumber, at: maybeText };
 const isTurnFrom = oneOf(['user', 'peer', 'notification', 'command']);
@@ -201,10 +214,10 @@ const isTurn: Guard<Turn> = shape({
     ),
   ),
 });
-const PLAN = { dir: isText, root: isRoot, program: isText };
-
 const isReady = shape({
-  harness: shape({ name: isText, program: isText, version: maybeText, minimum: isText }),
+  harnesses: listOf(
+    shape({ id: oneOf(HARNESSES), name: isText, program: isText, version: maybeText, minimum: isText }),
+  ),
   accounts: listOf(shape({ account: isText, dir: isText, signedIn: orNull(isFlag), login: isText })),
   config: maybeText,
   state: isText,
@@ -216,10 +229,10 @@ const ANSWERS = {
   check: either(isReport, isReady),
   list: shape(
     { home: maybeText, roots: listOf(isRoot), sessions: listOf(isRow), errors: listOf(isAccountError) },
-    { platform: isText, program: isText, reportedAt: isText },
+    { platform: isText, reportedAt: isText },
   ),
   start: shape({
-    id: isText,
+    id: maybeText,
     name: maybeText,
     sessionId: maybeText,
     dir: isText,
@@ -229,12 +242,10 @@ const ANSWERS = {
     remoteControl: isFlag,
     notes: NOTES,
   }),
-  find: shape(
-    { by: orNull(oneOf(['id', 'name', 'part'])), matches: listOf(isMatch) },
-    { program: isText, home: isText },
-  ),
+  find: shape({ by: orNull(oneOf(['id', 'name', 'part'])), matches: listOf(isMatch) }, { home: isText }),
   resolve: shape(TARGET),
   stop: shape({ ...TARGET, stopped: isFlag }, { note: isText }),
+  open: shape({ ...TARGET, argv: isArgv }),
   peek: shape({
     ...TARGET,
     detail: maybeText,
@@ -243,8 +254,8 @@ const ANSWERS = {
     screen: maybeText,
     where: maybeText,
   }),
-  viewPlan: shape({ ...PLAN, remoteControl: isFlag }),
-  trustPlan: shape({ ...PLAN, account: isText, trusted: isFlag }),
+  viewPlan: shape({ dir: isText, argv: isArgv }),
+  trustPlan: shape({ dir: isText, account: isText, harness: isText, trusted: isFlag, argv: isArgv }),
   summary: shape({
     ...TARGET,
     name: maybeText,
@@ -292,27 +303,8 @@ const ANSWERS = {
     { note: isText },
   ),
   markWoken: shape({ mark: orNull(isMark) }),
-  send: shape({
-    session: isRow,
-    root: isRoot,
-    socket: isText,
-    msgId: isText,
-    receiverMode: maybeText,
-    seen: orNull(isFlag),
-  }),
+  send: shape({ session: isRow, root: isRoot, msgId: isText, seen: orNull(isFlag), notes: NOTES }),
 };
-
-/** What `boot` did, or would do, with one session. */
-export interface BootStep {
-  account: string;
-  rootDir: string;
-  id: string;
-  name: string | null;
-  from: 'snapshot' | 'roster';
-  skip: string | null;
-  nameLost?: true;
-  result?: string;
-}
 
 export interface AutoDone {
   afterDays: number | null;

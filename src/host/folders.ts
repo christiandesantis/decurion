@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import * as harness from '../harness/index.ts';
-import type { Root, RootRef } from '../harness/index.ts';
+import { harnessOf, USUAL } from '../harness/index.ts';
+import type { Harness, Root, RootRef } from '../harness/index.ts';
 import { Failure } from '../util/errors.ts';
 import { isDir, namesIn, realOrSelf, samePath } from '../util/files.ts';
 import { quote } from '../util/text.ts';
@@ -18,15 +18,21 @@ import type { Answers, Asked } from './protocol.ts';
  * starts here, so an account that is left out here is not known to whoever asks.
  */
 export function roots(h: Host): Root[] {
+  return allRoots(h).filter((r) => (h.only?.includes(r.account) ?? true) && isDir(r.dir));
+}
+
+/** The same with those whose folder is not there yet. */
+function allRoots(h: Host): Root[] {
+  const usual = harnessOf({ harness: USUAL });
   return [
-    harness.makeRoot(h, h.config.defaultAccount, harness.defaultDir(h)),
-    ...h.config.accounts.map((a) => harness.makeRoot(h, a.name, a.configDir)),
-  ].filter((r) => (h.only?.includes(r.account) ?? true) && isDir(r.dir));
+    usual.account(h, h.config.defaultAccount, usual.usualDir(h)),
+    ...h.config.accounts.map((a) => usual.account(h, a.name, a.configDir)),
+  ];
 }
 
 /** An account as it is told to another machine, without what only this one needs. */
-export function rootRef({ account, dir, plain }: RootRef): RootRef {
-  return { account, dir, plain };
+export function rootRef({ account, dir }: RootRef): RootRef {
+  return { account, dir };
 }
 
 /** The account on this host that a session was found on. */
@@ -142,55 +148,61 @@ export function rootFor(h: Host, dir: string, wanted?: string): Root {
   }
   const root = rs.find((r) => r.account === name);
   if (root) return root;
-  const known = h.config.accounts.find((a) => a.name === name);
-  if (known || name === h.config.defaultAccount) {
-    const missing = known
-      ? harness.makeRoot(h, name, known.configDir)
-      : harness.makeRoot(h, name, harness.defaultDir(h));
+  const missing = allRoots(h).find((r) => r.account === name);
+  if (missing)
     throw new Failure(
-      `the ${name} account has no config folder yet (${missing.dir}). Create it by signing in: ${harness.loginCommand(missing, h.platform)}`,
+      `the ${name} account has no config folder yet (${missing.dir}). Create it by signing in: ${harnessOf(missing).signIn(h, missing)}`,
       'claude-login',
     );
-  }
   throw new Failure(
     `no account ${name} on this host (accounts: ${rs.map((r) => r.account).join(', ') || 'none'})`,
     'refused',
   );
 }
 
-export function untrusted(h: Host, root: RootRef, dir: string): Failure {
+export function untrusted(h: Host, root: Root, dir: string): Failure {
   return new Failure(
-    `refused: ${dir} is not trusted on the ${root.account} account yet. Only a person can trust it: run agents trust --path ${quote(dir, h.platform)}${root.account === h.config.defaultAccount ? '' : ` --account ${root.account}`} in a terminal, answer Claude Code's question, then try again.`,
+    `refused: ${dir} is not trusted on the ${root.account} account yet. Only a person can trust it: run agents trust --path ${quote(dir, h.platform)}${root.account === h.config.defaultAccount ? '' : ` --account ${root.account}`} in a terminal, answer ${harnessOf(root).name}'s question, then try again.`,
     'untrusted',
   );
 }
 
+/** Refuse the home folder, for which trust is never kept. */
+export function refuseHome(h: Host, dir: string, harness: Harness, why: string): void {
+  if (isHome(h, dir))
+    throw new Failure(`refused: ${harness.name} never keeps trust for the home folder${why}`, 'refused');
+}
+
 /**
- * What `agents trust` needs: the folder, its account, and whether Claude Code trusts it there.
- * Read only. Trust is a person's answer to Claude Code's own question, never written here.
+ * What `agents trust` needs: the folder, its account, whether it is trusted there, and what asks a person.
+ * Read only. Trust is a person's answer to the harness's own question, never written here.
  */
 export function trustPlan(h: Host, req: Asked['trustPlan']): Answers['trustPlan'] {
-  harness.requireProgram(h);
   const dir = startFolder(h, req);
-  if (isHome(h, dir)) throw new Failure('refused: Claude Code never keeps trust for the home folder', 'refused');
   const root = rootFor(h, dir, req.account);
+  const harness = harnessOf(root);
+  harness.require(h);
+  refuseHome(h, dir, harness, '');
   return {
     dir,
     account: root.account,
+    harness: harness.name,
     trusted: harness.trusted(root, dir) === true,
-    root: rootRef(root),
-    program: h.program,
+    argv: harness.askTrust(h, root),
   };
 }
 
 /**
- * Where agent view opens on an account: the caller's folder when that account trusts it, else
+ * Where the harness's own view opens on an account: the caller's folder when that account trusts it, else
  * a folder the config gives the account, or the default folder, when it trusts that, so it does not stop at a trust prompt;
  * else the caller's folder, or the home folder for a caller on another host.
  */
 export function viewPlan(h: Host, req: Asked['viewPlan']): Answers['viewPlan'] {
-  harness.requireProgram(h);
   const root = rootFor(h, req.cwd || h.home, req.account);
+  const harness = harnessOf(root);
+  harness.require(h);
+  const argv = harness.view?.(h, root, { remoteControl: h.config.remoteControl });
+  if (!argv) throw new Failure(`refused: ${harness.name} has no view of its own; use agents ls`, 'refused');
   const account = h.config.accounts.find((a) => a.name === root.account);
   const dir =
     [req.cwd, ...(account ? account.folders : []), h.config.defaultFolder]
@@ -198,10 +210,5 @@ export function viewPlan(h: Host, req: Asked['viewPlan']): Answers['viewPlan'] {
       .find((d) => isDir(d) && harness.trusted(root, d) === true) ||
     req.cwd ||
     h.home;
-  return {
-    dir,
-    root: rootRef(root),
-    program: h.program,
-    remoteControl: h.config.remoteControl,
-  };
+  return { dir, argv };
 }

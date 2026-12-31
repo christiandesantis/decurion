@@ -11,8 +11,8 @@ import { findBin, findExe, isScript, shimTarget, systemProgram } from '../../uti
 import { stripAnsi } from '../../util/text.ts';
 import { errorCode, fields, tryJson } from '../../util/unknown.ts';
 import type { Env, Exec, Ran, RunOptions } from '../../util/programs.ts';
-import type { Machine } from '../machine.ts';
-import type { RootRef } from '../types.ts';
+import type { Machine } from '../contract.ts';
+import type { Root } from '../types.ts';
 import { rootEnv, rootPrefix } from './accounts.ts';
 
 export const NAME = 'Claude Code';
@@ -96,18 +96,18 @@ export function olderThan(a: string, b: string): boolean {
  * @throws {Failure} code `claude-missing` or `claude-old`
  */
 export function programVersion(h: Machine): string | null {
-  if (h.platform === 'win32' && isScript(h.program))
+  if (h.platform === 'win32' && isScript(h.programs.claude))
     throw new Failure(
-      `${h.program} is a script, and this cannot tell which program it runs. Set AGENTS_CLAUDE_BIN to the path of claude.exe, or "claude" in the config file.`,
+      `${h.programs.claude} is a script, and this cannot tell which program it runs. Set AGENTS_CLAUDE_BIN to the path of claude.exe, or "claude" in the config file.`,
       'claude-missing',
     );
-  const r = h.exec(h.program, ['--version'], { cwd: h.home, env: h.env, timeout: 30000 });
+  const r = h.exec(h.programs.claude, ['--version'], { cwd: h.home, env: h.env, timeout: 30000 });
   if (r.missing)
     throw new Failure(
-      `Claude Code is not installed on this host, or not on PATH (looked for ${h.program}). Install it from https://code.claude.com/docs/en/setup, or set "claude" in the config file, or AGENTS_CLAUDE_BIN, to its path.`,
+      `Claude Code is not installed on this host, or not on PATH (looked for ${h.programs.claude}). Install it from https://code.claude.com/docs/en/setup, or set "claude" in the config file, or AGENTS_CLAUDE_BIN, to its path.`,
       'claude-missing',
     );
-  if (r.code !== 0) throw new Failure(`${h.program} --version failed: ${lastLine(r)}`, 'claude-missing');
+  if (r.code !== 0) throw new Failure(`${h.programs.claude} --version failed: ${lastLine(r)}`, 'claude-missing');
   const [version] = /\d+\.\d+\.\d+/.exec(r.stdout) ?? [null];
   if (version && olderThan(version, MIN_CLAUDE))
     throw new Failure(
@@ -119,20 +119,20 @@ export function programVersion(h: Machine): string | null {
 
 /** The same check, made once for a process: `agents watch` lists many times in one. */
 export function requireProgram(h: Machine): void {
-  if (checkedClaude.get(h.exec) === h.program) return;
+  if (checkedClaude.get(h.exec) === h.programs.claude) return;
   programVersion(h);
-  checkedClaude.set(h.exec, h.program);
+  checkedClaude.set(h.exec, h.programs.claude);
 }
 
 /** Whether an account is signed in, from the exit code and JSON of `claude auth status`; null when that cannot be read. */
-export function signedIn(h: Machine, root: RootRef): boolean | null {
+export function signedIn(h: Machine, root: Root): boolean | null {
   const r = onRoot(h, root, ['auth', 'status'], { timeout: 30000 });
   if (r.code === 0) return true;
   return fields(tryJson(r.stdout)).loggedIn === false ? false : null;
 }
 
 /** What a person runs to sign in to an account. */
-export function loginCommand(root: RootRef, platform: NodeJS.Platform): string {
+export function loginCommand(root: Root, platform: NodeJS.Platform): string {
   return `${rootPrefix(root, platform)}claude auth login`;
 }
 
@@ -141,7 +141,7 @@ export function loginCommand(root: RootRef, platform: NodeJS.Platform): string {
  * problem itself.
  * @throws {Failure} code `claude-login`, with the command that signs in
  */
-export function requireLogin(h: Machine, root: RootRef): void {
+export function requireLogin(h: Machine, root: Root): void {
   if (signedIn(h, root) === false)
     throw new Failure(
       `Claude Code is not signed in on the ${root.account} account. Sign in with: ${loginCommand(root, h.platform)}`,
@@ -160,6 +160,6 @@ export function lastLine(r: Ran): string {
 }
 
 /** Run `claude` on an account, in the home folder unless told otherwise. */
-export function onRoot(h: Machine, root: RootRef, args: readonly string[], opts: RunOptions = {}): Ran {
-  return h.exec(h.program, args, { cwd: h.home, env: rootEnv(h, root), ...opts });
+export function onRoot(h: Machine, root: Root, args: readonly string[], opts: RunOptions = {}): Ran {
+  return h.exec(h.programs.claude, args, { cwd: h.home, env: rootEnv(h, root), ...opts });
 }

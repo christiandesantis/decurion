@@ -15,6 +15,7 @@ import type {
   RootRef,
   SessionClass,
   SessionEvent,
+  Sleep,
 } from '../types.ts';
 
 const LOG_READ_MAX = 4 * 1024 * 1024; // the most of a supervisor log read at once; older lines are skipped
@@ -248,6 +249,13 @@ export function classify(s: Asleep & { kind: Kind }, { ev = null, st = null, mar
   if (retired) return out('asleep-other', `retired (${retired}${state ? `, ${state}` : ''})`, retired);
   if (ev?.event === 'ended') return out('asleep-other', `ended (${ev.reason})`, ev.reason);
   return out('asleep-other', 'no record', null);
+}
+
+/** What `ls` carries for a sleeping session: its class's details, the mark cut to what a reader needs. */
+export function sleepFields(c: Omit<Classified, 'class'>): Sleep {
+  const { claim, since, cause, state, needs, mark: m } = c;
+  const mark = m && { mark: m.mark, at: m.at, handoff: m.handoff, note: m.note, wokenAt: m.wokenAt, auto: m.auto };
+  return { claim, since, cause, state, needs, mark };
 }
 
 /** Bring a record of each session's last event up to date with what the log gained since. */

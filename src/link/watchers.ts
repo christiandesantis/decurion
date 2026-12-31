@@ -6,7 +6,7 @@ import type { HostDeps } from '../host/context.ts';
 import { handleAs } from '../host/index.ts';
 import type { Answers } from '../host/protocol.ts';
 import { updateFrom, type Update, type Watch } from './calls.ts';
-import { withoutTalk } from './view.ts';
+import { listUnread } from './view.ts';
 
 const EVERY_MS = 2000; // as `agents watch` looks at its own machine
 
@@ -37,7 +37,7 @@ function viewOf(list: List, { accounts, extra, reads }: Asked): List {
     };
   });
   const view = { ...list, roots: list.roots.filter(mine), errors: list.errors.filter(mine), sessions };
-  return reads ? view : withoutTalk(view);
+  return reads ? view : listUnread(view);
 }
 
 export interface Watchers {

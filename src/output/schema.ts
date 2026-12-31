@@ -99,6 +99,7 @@ export interface Session {
   harness: HarnessId;
   rest: Rest | null;
   since: string | null;
+  formerKey: SessionKey | null;
 }
 
 /** What every answer starts with. */
@@ -157,7 +158,7 @@ export interface CheckAnswer extends Success {
 }
 
 export interface NewAnswer extends About {
-  id: string;
+  id: string | null;
   name: string | null;
   sessionId: string | null;
   dir: string;

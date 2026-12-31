@@ -7,15 +7,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as host from './parts.ts';
-import * as send from '../src/cli/message.ts';
-import type { RootRef } from '../src/harness/types.ts';
+import type { Root } from '../src/harness/types.ts';
 import type { Failure } from '../src/util/errors.ts';
 import type { Env } from '../src/util/programs.ts';
 import { WINDOWS, WORK, tmpHome, write, dirs, trust, fakeExec, hostDeps } from './helpers.ts';
 
 const onWindows = { skip: !WINDOWS && 'needs Windows' };
 
-test('the config and state folders are the ones Windows gives a program', () => {
+test('the config and state folders are the ones Windows gives a program', async () => {
   const home = path.resolve('/home/sam');
   const env = { APPDATA: path.resolve('/r'), LOCALAPPDATA: path.resolve('/l') };
   assert.strictEqual(host.configPath(home, env, 'win32'), path.join(env.APPDATA, 'decurion', 'config.json'));
@@ -31,7 +30,7 @@ test('the config and state folders are the ones Windows gives a program', () => 
   );
 });
 
-test('a live session is a live pid whose program is Claude Code', () => {
+test('a live session is a live pid whose program is Claude Code', async () => {
   const live = (table: string) => {
     const calls: string[][] = [];
     const h = host.context({
@@ -60,7 +59,7 @@ test('a live session is a live pid whose program is Claude Code', () => {
   assert.strictEqual(live(''), true, 'with no list to look in, a live pid is enough');
 });
 
-test('a pid that has ended is not live, whatever runs', () => {
+test('a pid that has ended is not live, whatever runs', async () => {
   const { pid } = cp.spawnSync(process.execPath, ['-e', '']);
   const h = host.context({
     home: path.resolve('/home/sam'),
@@ -72,7 +71,7 @@ test('a pid that has ended is not live, whatever runs', () => {
   assert.strictEqual(h.isLive(pid), false);
 });
 
-test('an npm, pnpm or yarn shim gives the program it runs; another script gives none', (t) => {
+test('an npm, pnpm or yarn shim gives the program it runs; another script gives none', async (t) => {
   const home = tmpHome(t);
   const exe = path.join(home, 'node_modules', 'pkg', 'claude.exe');
   write(exe, '');
@@ -89,11 +88,12 @@ test('an npm, pnpm or yarn shim gives the program it runs; another script gives 
   assert.strictEqual(host.shimTarget(path.join(home, 'none.cmd')), null);
 });
 
-test('claude is found on PATH, a .exe before a .cmd, or where an installer puts it, and never by a bare name', (t) => {
+test('claude is found on PATH, a .exe before a .cmd, or where an installer puts it, and never by a bare name', async (t) => {
   const home = tmpHome(t);
   const native = path.join(home, '.local', 'bin', 'claude.exe');
   const bin = (dirsOnPath: string[], extra: Env = {}) =>
-    host.context({ home, platform: 'win32', env: { PATH: dirsOnPath.join(';'), ...extra }, config: {} }).program;
+    host.context({ home, platform: 'win32', env: { PATH: dirsOnPath.join(';'), ...extra }, config: {} }).programs
+      .claude;
   assert.strictEqual(bin([]), native, 'the place to name when there is none');
   const npm = path.join(home, 'AppData', 'Roaming', 'npm');
   write(path.join(npm, 'claude.cmd'), `"%dp0%\\bin${path.sep}claude.exe" %*\r\n`);
@@ -116,13 +116,14 @@ test('claude is found on PATH, a .exe before a .cmd, or where an installer puts 
     path.join(npm, 'bin', 'claude.exe'),
   );
   assert.strictEqual(
-    host.context({ home, platform: 'win32', env: {}, config: { claude: path.join(npm, 'claude.cmd') } }).program,
+    host.context({ home, platform: 'win32', env: {}, config: { claude: path.join(npm, 'claude.cmd') } }).programs
+      .claude,
     path.join(npm, 'bin', 'claude.exe'),
     'so does the config',
   );
 });
 
-test('a script whose program cannot be read is refused, not run through a shell', (t) => {
+test('a script whose program cannot be read is refused, not run through a shell', async (t) => {
   const home = tmpHome(t);
   const file = path.join(home, 'claude.cmd');
   write(file, '@node x.js %*\r\n');
@@ -133,13 +134,13 @@ test('a script whose program cannot be read is refused, not run through a shell'
     config: {},
     exec: () => assert.fail('nothing is run'),
   });
-  assert.throws(
-    () => host.list(h),
+  await assert.rejects(
+    async () => host.list(h),
     (e: Failure) => e.code === 'claude-missing' && e.message.includes('AGENTS_CLAUDE_BIN to the path of claude.exe'),
   );
 });
 
-test('a line to paste is one PowerShell reads back as the same words', () => {
+test('a line to paste is one PowerShell reads back as the same words', async () => {
   const q = (s: string) => host.quote(s, 'win32');
   assert.deepStrictEqual(['C:\\code\\app', 'C:\\my code', "it's", '$HOME', '100%', 'a "b"', '', '-x'].map(q), [
     'C:\\code\\app',
@@ -160,22 +161,17 @@ test('a line to paste is one PowerShell reads back as the same words', () => {
   assert.strictEqual(host.commandLine(['env', "it's"], 'linux'), "env 'it'\\''s'");
 });
 
-test("an account's environment has one CLAUDE_CONFIG_DIR, whatever case the caller wrote it in", () => {
+test("an account's environment has one CLAUDE_CONFIG_DIR, whatever case the caller wrote it in", async () => {
   const env = { Claude_Config_Dir: 'x', Path: 'p' };
   const h = host.context({ home: path.resolve('/home/sam'), platform: 'win32', env, config: {} });
-  const root: RootRef = { account: 'work', dir: 'y', plain: false };
-  assert.deepStrictEqual(host.rootEnv(h, { ...root, plain: true }), { Path: 'p' });
+  const root: Root = { harness: 'claude', account: 'work', dir: 'y', usual: false };
+  assert.deepStrictEqual(host.rootEnv(h, { ...root, usual: true }), { Path: 'p' });
   assert.deepStrictEqual(host.rootEnv(h, root), { Path: 'p', CLAUDE_CONFIG_DIR: 'y' });
 });
 
-test('a pipe is a reply address the receiver can parse', () => {
+test('a pipe is a reply address the receiver can parse', async () => {
   const socket = '\\\\.\\pipe\\LOCAL\\cc-msg-00ff';
-  const m = send.build({
-    sender: { kind: 'session', host: 'pc', account: 'default', name: 'a', ref: 'a', socket, mode: 'auto' },
-    target: { host: 'pc', account: 'work' },
-    body: 'hi',
-  });
-  assert.deepStrictEqual([m.from, m.hint], [`uds:${socket}`, null]);
+  assert.strictEqual(host.addressOf(socket), `uds:${socket}`);
 });
 
 test('send refuses, before connecting, a session on Windows whose key is missing or whose address is no pipe of this machine', async (t) => {
@@ -197,7 +193,7 @@ test('send refuses, before connecting, a session on Windows whose key is missing
   };
   const deps = hostDeps(home, { exec: fakeExec({ home, agents }).exec, live: [21], platform: 'win32' });
   const refused = (e: Failure) => e.code === 'refused' && e.message.includes('left no key');
-  const frame = host.frame({ msgId: 'm', content: 'hi', from: null });
+  const message = { id: 'm', text: 'hi', note: null, from: { name: 'a', address: null, mode: null } };
   for (const [address, withKey] of [
     ['\\\\.\\pipe\\agents-none', false],
     ['\\\\elsewhere\\pipe\\agents-none', true],
@@ -212,11 +208,11 @@ test('send refuses, before connecting, a session on Windows whose key is missing
         ),
         { peerToken: 'x' },
       );
-    await assert.rejects(host.handle({ op: 'send', query: 'one', frame }, deps), refused, address);
+    await assert.rejects(host.handle({ op: 'send', query: 'one', message }, deps), refused, address);
   }
 });
 
-test('project names and folders may be written with either slash; a path is no project name', onWindows, (t) => {
+test('project names and folders may be written with either slash; a path is no project name', onWindows, async (t) => {
   const home = tmpHome(t);
   dirs(home, ['.claude', 'code/webapp*']);
   const h = host.context(hostDeps(home, { config: {} }));
@@ -252,7 +248,7 @@ test('project names and folders may be written with either slash; a path is no p
     assert.strictEqual(host.resolvePath(h, p, path.join(home, 'code')), webapp, p);
 });
 
-test("the home folder and an account's folder are known in any case", onWindows, (t) => {
+test("the home folder and an account's folder are known in any case", onWindows, async (t) => {
   const home = tmpHome(t);
   dirs(home, ['.claude', '.claude-work', 'client/portal']);
   const h = host.context(
@@ -262,12 +258,12 @@ test("the home folder and an account's folder are known in any case", onWindows,
       env: { CLAUDE_CONFIG_DIR: path.join(home, '.CLAUDE-WORK') },
     }),
   );
-  assert.throws(
-    () => host.start(h, { path: home.toUpperCase() }),
+  await assert.rejects(
+    async () => host.start(h, { path: home.toUpperCase() }),
     (e: Failure) => e.code === 'refused' && e.message.includes('home folder'),
   );
   assert.deepStrictEqual(
-    host.roots(h).map((r) => [r.account, r.plain]),
+    host.roots(h).map((r) => [r.account, r.usual]),
     [
       ['default', true],
       ['work', false],
@@ -292,8 +288,8 @@ test(
   },
 );
 
-test('a transcript is found in the folder Claude Code names after a Windows path', onWindows, (t) => {
-  const root: RootRef = { account: 'default', dir: tmpHome(t), plain: true };
+test('a transcript is found in the folder Claude Code names after a Windows path', onWindows, async (t) => {
+  const root: Root = { harness: 'claude', usual: false, account: 'default', dir: tmpHome(t) };
   const file = path.join(root.dir, 'projects', 'C--Users-sam-my-shop-1', 'sid.jsonl');
   write(file, '');
   write(path.join(root.dir, 'projects', 'a', 'sid.jsonl'), '');
@@ -304,7 +300,7 @@ test('a state file another program holds for a moment is still replaced', onWind
   const home = tmpHome(t);
   dirs(home, ['.claude']);
   const h = host.context(hostDeps(home, { config: {} }));
-  const { file } = host.snapshot(h);
+  const { file } = await host.snapshot(h);
   const hold = `$f = [IO.File]::Open('${file}', 'Open', 'Read', 'None'); [Console]::Out.WriteLine('held'); Start-Sleep -Milliseconds 700; $f.Close()`;
   const holder = cp.spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', hold], {
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -317,7 +313,7 @@ test('a state file another program holds for a moment is still replaced', onWind
     (e: NodeJS.ErrnoException) => e.code === 'EBUSY',
     'it is held',
   );
-  const later = host.snapshot({ ...h, now: () => 7 });
+  const later = await host.snapshot({ ...h, now: () => 7 });
   assert.strictEqual(later.saved, true);
   assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).savedAt, 7);
   assert.deepStrictEqual(fs.readdirSync(path.dirname(file)), ['running.json']);

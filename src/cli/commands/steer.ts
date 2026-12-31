@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import * as harness from '../../harness/index.ts';
+import { harnesses, harnessOf } from '../../harness/index.ts';
 import type { Mark } from '../../harness/index.ts';
 import { Failure, usage } from '../../util/errors.ts';
 import { context } from '../../host/context.ts';
@@ -40,9 +40,18 @@ function kebab(name: string | null): string {
     .replace(/-+$/, '');
 }
 
-/** The session that runs this command, found by the CLAUDE_CODE_SESSION_ID Claude Code sets in it. */
+/** The conversation this command runs in, whichever harness keeps it; null outside of one. */
+function selfId(deps: Deps): string | null {
+  for (const harness of harnesses) {
+    const id = harness.selfId(deps.env ?? process.env);
+    if (id !== null) return id;
+  }
+  return null;
+}
+
+/** The session that runs this command. */
 async function findSelf(verb: string, { opts, positional }: CommandLine, deps: Deps): Promise<Found> {
-  const id = harness.selfSessionId(deps.env ?? process.env);
+  const id = selfId(deps);
   if (!id)
     throw new Failure('--self works only inside a Claude Code session, which sets CLAUDE_CODE_SESSION_ID', 'refused');
   if (positional.length) throw usage(`agents ${verb} <name|id>, or --self; not both`);
@@ -68,8 +77,8 @@ export async function mark(parsed: CommandLine, deps: Deps, mark: Mark['mark']):
   const t = opts.self ? await findSelf(verb, parsed, deps) : await findTarget(positional[0], opts, deps);
   const { host, session } = t;
   const here = host === deps.here;
-  const selfId = harness.selfSessionId(deps.env ?? process.env);
-  const self = selfId !== null && here && session.sessionId === selfId;
+  const own = selfId(deps);
+  const self = own !== null && here && session.sessionId === own;
   if (opts.dryRun) {
     const h = context(deps.hostDeps);
     const day = new Date(h.now()).toISOString().slice(0, 10);
@@ -132,17 +141,14 @@ export async function send(parsed: CommandLine, deps: Deps): Promise<number> {
     );
   }
   const sender = senderIdentity(context(deps.hostDeps), deps.here);
-  const msg = build({ sender, target: { host: t.host, account: t.root.account }, body });
-  const { frame, native, hint: replyHint, msgId, fromName, from, fromMode } = msg;
-  const selfSocket = sender.kind === 'session' && sender.host === t.host ? sender.socket : undefined;
+  const target = { host: t.host, account: t.root.account, harness: s.harness };
+  const { message, native } = build({ sender, target, body });
   const verify = opts.verify ?? false;
-  const res = await onTarget(t, (which) => ({ op: 'send', ...which, frame, verify, selfSocket }), deps);
-  const notes: string[] = [];
-  if (native)
-    notes.push(`Claude's own SendMessage tool reaches it too (to: "${s.name || s.sessionId}"): same account and host`);
-  if (res.receiverMode === 'bypassPermissions' && fromMode !== 'bypass')
-    notes.push('it runs in bypass mode, so Claude Code holds this message until someone approves it there');
-  const r = { ...res, msgId, fromName, from, fromMode, replyHint, notes };
+  const res = await onTarget(t, (which) => ({ op: 'send', ...which, message, verify }), deps);
+  const way = native ? harnessOf(s).ownWay?.(s.name || s.sessionId || '') : undefined;
+  const notes = [...(way ? [`${way}: same account and host`] : []), ...res.notes];
+  const { from, note: replyHint } = message;
+  const r = { ...res, fromName: from.name, from: from.address, fromMode: from.mode, replyHint, notes };
   emit(opts, view.sendView(r), json.sendJson(r));
   return 0;
 }

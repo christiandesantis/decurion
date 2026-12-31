@@ -111,7 +111,7 @@ function setup(t: TestContext) {
   return { home, bgFile, h: host.context(hostDeps(home, { exec: fx.exec, live: [52] })) };
 }
 
-test('entry kinds: what starts a turn and what belongs to one', () => {
+test('entry kinds: what starts a turn and what belongs to one', async () => {
   const kinds = CONVERSATION.filter((e) => typeof e !== 'string')
     .filter((e) => e.type === 'user')
     .map((e) => host.entryKind(e));
@@ -134,11 +134,17 @@ test('entry kinds: what starts a turn and what belongs to one', () => {
   assert.strictEqual(host.entryKind(user(1, [text('[Request interrupted by user for tool use]')])), 'meta');
 });
 
-test('turns: one per message from outside, numbered from 1; thinking, sidechains and compaction summaries never appear', (t) => {
+test('turns: one per message from outside, numbered from 1; thinking, sidechains and compaction summaries never appear', async (t) => {
   const { bgFile } = setup(t);
   const turns: Turn[] = [];
   const scan = host.scanTurns(bgFile, {}, (x) => turns.push(x));
-  assert.deepStrictEqual(scan, { turns: 6, customTitle: 'my-job', aiTitle: 'Deploy pipeline', openCall: null });
+  assert.deepStrictEqual(scan, {
+    turns: 6,
+    customTitle: 'my-job',
+    aiTitle: 'Deploy pipeline',
+    openCall: null,
+    file: bgFile,
+  });
   assert.deepStrictEqual(
     turns.map((x) => [x.turn, x.from, x.prompt]),
     [
@@ -166,7 +172,7 @@ test('turns: one per message from outside, numbered from 1; thinking, sidechains
     assert.ok(!all.includes(hidden), hidden);
 });
 
-test('turns with tools: tool calls, their results and meta lines are kept, results cut at 4000 characters', (t) => {
+test('turns with tools: tool calls, their results and meta lines are kept, results cut at 4000 characters', async (t) => {
   const home = tmpHome(t);
   const file = path.join(home, 't.jsonl');
   writeTranscript(file, [
@@ -184,7 +190,7 @@ test('turns with tools: tool calls, their results and meta lines are kept, resul
   assert.match(textOf(turns[0].items[5]) ?? '', /^x{4000}\n\[cut at 4000 characters\]$/);
 });
 
-test('a line longer than a read chunk is still one line', (t) => {
+test('a line longer than a read chunk is still one line', async (t) => {
   const home = tmpHome(t);
   const file = path.join(home, 'big.jsonl');
   const long = 'y'.repeat(5 * 1024 * 1024);
@@ -198,9 +204,9 @@ test('a line longer than a read chunk is still one line', (t) => {
   assert.strictEqual(textOf(turns[0].items[0])?.length, long.length);
 });
 
-test('summary of a background session: its job state, names, last prompts from a person and last message', (t) => {
+test('summary of a background session: its job state, names, last prompts from a person and last message', async (t) => {
   const { h, bgFile } = setup(t);
-  const r = host.summary(h, { query: 'my-job' });
+  const r = await host.summary(h, { query: 'my-job' });
   assert.strictEqual(r.session.id, 'bgjob001');
   assert.deepStrictEqual(r.job, {
     state: 'blocked',
@@ -226,15 +232,15 @@ test('summary of a background session: its job state, names, last prompts from a
   );
   assert.deepStrictEqual(r.lastMessage, { turn: 6, at: at(17), text: 'Hello phone.' });
   assert.deepStrictEqual(
-    host.summary(h, { query: 'my-job', prompts: 1 }).prompts.map((p) => p.turn),
+    (await host.summary(h, { query: 'my-job', prompts: 1 })).prompts.map((p) => p.turn),
     [6],
   );
   assert.ok(!JSON.stringify(r).includes('COMPACT-SUMMARY'));
 });
 
-test('summary of an interactive session: no job state, so the ask and name come from the transcript', (t) => {
+test('summary of an interactive session: no job state, so the ask and name come from the transcript', async (t) => {
   const { h } = setup(t);
-  const r = host.summary(h, { query: 'inter-k' });
+  const r = await host.summary(h, { query: 'inter-k' });
   assert.strictEqual(r.job, null);
   assert.deepStrictEqual(
     [r.name, r.intent, r.intentFrom, r.turns],
@@ -242,9 +248,9 @@ test('summary of an interactive session: no job state, so the ask and name come 
   );
 });
 
-test('search: every word, newest first, paginated, with a snippet from the part that holds most of them', (t) => {
+test('search: every word, newest first, paginated, with a snippet from the part that holds most of them', async (t) => {
   const { h } = setup(t);
-  const r = host.search(h, { query: 'my-job', words: ['Deploy', 'KEY'], limit: 1 });
+  const r = await host.search(h, { query: 'my-job', words: ['Deploy', 'KEY'], limit: 1 });
   assert.deepStrictEqual([r.total, r.turns, r.next, r.matches.length], [2, 6, 1, 1]);
   assert.deepStrictEqual(r.matches[0], {
     turn: 5,
@@ -253,36 +259,36 @@ test('search: every word, newest first, paginated, with a snippet from the part 
     part: 'prompt',
     snippet: 'What about the deploy key?',
   });
-  const p2 = host.search(h, { query: 'my-job', words: ['deploy', 'key'], limit: 1, offset: 1 });
+  const p2 = await host.search(h, { query: 'my-job', words: ['deploy', 'key'], limit: 1, offset: 1 });
   assert.deepStrictEqual(
     p2.matches.map((m) => [m.turn, m.part]),
     [[2, 'prompt']],
   );
   assert.strictEqual(p2.next, null);
-  assert.strictEqual(host.search(h, { query: 'my-job', words: ['file-b'] }).total, 0);
+  assert.strictEqual((await host.search(h, { query: 'my-job', words: ['file-b'] })).total, 0);
   assert.deepStrictEqual(
-    host.search(h, { query: 'my-job', words: ['file-b'], tools: true }).matches.map((m) => [m.turn, m.part]),
+    (await host.search(h, { query: 'my-job', words: ['file-b'], tools: true })).matches.map((m) => [m.turn, m.part]),
     [[1, 'result']],
   );
-  assert.strictEqual(host.search(h, { query: 'my-job', words: ['compact-summary'] }).total, 0);
-  assert.throws(
-    () => host.search(h, { query: 'my-job', words: [] }),
+  assert.strictEqual((await host.search(h, { query: 'my-job', words: ['compact-summary'] })).total, 0);
+  await assert.rejects(
+    async () => host.search(h, { query: 'my-job', words: [] }),
     (e: Failure) => e.code === 'usage',
   );
-  assert.throws(
-    () => host.search(h, { query: 'my-job', words: ['x'], limit: 0 }),
+  await assert.rejects(
+    async () => host.search(h, { query: 'my-job', words: ['x'], limit: 0 }),
     (e: Failure) => e.code === 'usage',
   );
 });
 
-test('search: a page after the last hit says that there is nothing on it', (t) => {
+test('search: a page after the last hit says that there is nothing on it', async (t) => {
   const { h } = setup(t);
-  const r = host.search(h, { query: 'my-job', words: ['deploy'], offset: 50 });
+  const r = await host.search(h, { query: 'my-job', words: ['deploy'], offset: 50 });
   assert.deepStrictEqual([r.matches, r.next, r.total > 0], [[], null, true]);
   assert.match(searchView({ ...r, host: 'laptop', hostFlag: '' }), /turns hold "deploy"; none after the first 50$/);
 });
 
-test('snippets are cut around the first word with dots on the cut sides, whitespace collapsed', () => {
+test('snippets are cut around the first word with dots on the cut sides, whitespace collapsed', async () => {
   const long = `${'a '.repeat(200)}needle\n\n${'b '.repeat(200)}`;
   const sn = host.snippet(long, ['needle']);
   assert.match(sn, /^\.\.\.(a )+needle (b )+b?\.\.\.$/);
@@ -291,32 +297,32 @@ test('snippets are cut around the first word with dots on the cut sides, whitesp
   assert.strictEqual(host.snippet('needle first then more', ['more']), 'needle first then more');
 });
 
-test('read: one turn, a range, to the end; text only unless --tools', (t) => {
+test('read: one turn, a range, to the end; text only unless --tools', async (t) => {
   const { h } = setup(t);
-  const one = host.read(h, { query: 'my-job', turns: '1' });
+  const one = await host.read(h, { query: 'my-job', turns: '1' });
   assert.deepStrictEqual([one.from, one.to, one.total, one.turns.length], [1, 1, 6, 1]);
   assert.deepStrictEqual(
     one.turns[0].items.map((i) => i.type),
     ['text', 'text'],
   );
   assert.deepStrictEqual(
-    host.read(h, { query: 'my-job', turns: '1', tools: true }).turns[0].items.map((i) => i.type),
+    (await host.read(h, { query: 'my-job', turns: '1', tools: true })).turns[0].items.map((i) => i.type),
     ['text', 'tool', 'result', 'text', 'meta'],
   );
   assert.deepStrictEqual(
-    host.read(h, { query: 'my-job', turns: '2-3' }).turns.map((x) => x.turn),
+    (await host.read(h, { query: 'my-job', turns: '2-3' })).turns.map((x) => x.turn),
     [2, 3],
   );
-  const tail = host.read(h, { query: 'my-job', turns: '5-' });
+  const tail = await host.read(h, { query: 'my-job', turns: '5-' });
   assert.deepStrictEqual([tail.turns.map((x) => x.turn), tail.to], [[5, 6], 6]);
-  assert.strictEqual(host.read(h, { query: 'my-job', turns: '5-99' }).to, 6);
-  assert.throws(
-    () => host.read(h, { query: 'my-job', turns: '9' }),
+  assert.strictEqual((await host.read(h, { query: 'my-job', turns: '5-99' })).to, 6);
+  await assert.rejects(
+    async () => host.read(h, { query: 'my-job', turns: '9' }),
     (e: Failure) => e.code === 'not-found' && e.message.includes('it has 6 turns'),
   );
 });
 
-test('turn ranges: A, A-B, A-; nothing else', () => {
+test('turn ranges: A, A-B, A-; nothing else', async () => {
   assert.deepStrictEqual(host.parseTurns('7'), [7, 7]);
   assert.deepStrictEqual(host.parseTurns('3-9'), [3, 9]);
   assert.deepStrictEqual(host.parseTurns('3-'), [3, null]);
@@ -328,9 +334,9 @@ test('turn ranges: A, A-B, A-; nothing else', () => {
     );
 });
 
-test("the transcript is found by the job's record, by its folder, or under any project folder", (t) => {
+test("the transcript is found by the job's record, by its folder, or under any project folder", async (t) => {
   const home = tmpHome(t);
-  const root: RootRef = { account: 'default', dir: path.join(home, '.claude'), plain: true };
+  const root: RootRef = { account: 'default', dir: path.join(home, '.claude') };
   const elsewhere = path.join(root.dir, 'projects', '-shortened-name-abc123', 'sid-1.jsonl');
   writeTranscript(elsewhere, []);
   assert.strictEqual(host.transcriptFile(root, { sessionId: 'sid-1', cwd: '/very/long/folder' }, null), elsewhere);
@@ -344,7 +350,7 @@ test("the transcript is found by the job's record, by its folder, or under any p
   assert.strictEqual(host.transcriptFile(root, { sessionId: 'nope', cwd: '/a/b' }, null), null);
 });
 
-test('no transcript: summary still answers, search and read say so', (t) => {
+test('no transcript: summary still answers, search and read say so', async (t) => {
   const home = tmpHome(t);
   dirs(home, ['.claude']);
   const base = path.join(home, '.claude');
@@ -357,14 +363,14 @@ test('no transcript: summary still answers, search and read say so', (t) => {
     },
   });
   const h = host.context(hostDeps(home, { exec: fx.exec }));
-  const r = host.summary(h, { query: 'fresh' });
+  const r = await host.summary(h, { query: 'fresh' });
   assert.deepStrictEqual([r.transcript, r.turns, r.prompts, r.lastMessage], [null, 0, [], null]);
-  assert.throws(
-    () => host.search(h, { query: 'fresh', words: ['x'] }),
+  await assert.rejects(
+    async () => host.search(h, { query: 'fresh', words: ['x'] }),
     (e: Failure) => e.code === 'not-found',
   );
-  assert.throws(
-    () => host.read(h, { query: 'fresh', turns: '1' }),
+  await assert.rejects(
+    async () => host.read(h, { query: 'fresh', turns: '1' }),
     (e: Failure) => e.code === 'not-found',
   );
 });

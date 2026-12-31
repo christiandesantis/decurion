@@ -39,3 +39,12 @@ export function toMs(v: unknown): number {
 export function isoOrNull(ms: number): string | null {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
+
+export const NAME_MAX = 40; // the name of a session where it stands for a sender; previews cut long ones
+
+/** A name that can stand in a line or in quotes: no `"`, `<`, `>` or line breaks, runs of spaces as one, cut short, never empty. */
+export function plainName(s: string | null, max = NAME_MAX): string {
+  const clean = (s ?? '').replace(/["<>]/g, '').replace(/\s+/g, ' ').trim();
+  const cut = clean.length > max ? clean.slice(0, max).trim() : clean;
+  return cut || 'unnamed';
+}

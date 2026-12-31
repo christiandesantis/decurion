@@ -1,17 +1,15 @@
 /** Starting and opening: new, trust, open. */
 
-import * as harness from '../../harness/index.ts';
 import { Failure, usage } from '../../util/errors.ts';
 import { commandLine, quote, shq } from '../../util/text.ts';
-import { notOurs } from '../../host/find.ts';
 import type { Request } from '../../host/protocol.ts';
 import { fanOut, hostFlag, hostOrder, pickHost, run } from '../../reach/index.ts';
 import { onAccount } from './overview.ts';
 import type { CommandLine, Options } from '../args.ts';
 import type { Deps } from '../deps.ts';
 import { emit, out } from '../output.ts';
-import { fail, findTarget, placeRequest, type Found } from '../target.ts';
-import { harnessArgv, defaultAsk, interactive } from '../terminal.ts';
+import { fail, findTarget, onTarget, placeRequest, type Found } from '../target.ts';
+import { defaultAsk, interactive, terminalArgv } from '../terminal.ts';
 import * as json from '../../output/json.ts';
 import type { OpenAnswer, TrustAnswer } from '../../output/schema.ts';
 import * as view from '../../output/text.ts';
@@ -82,14 +80,14 @@ export async function trust(parsed: CommandLine, deps: Deps): Promise<number> {
     if (!res.ok) throw fail(res, target, deps);
     return res.result;
   };
-  const { dir, account, trusted, root, program } = await ask();
+  const { dir, account, harness, trusted, argv: asks } = await ask();
   const where = `${dir} on the ${account} account`;
   const answered = (argv: string[] | null): TrustAnswer => json.answer({ host: target, dir, account, trusted, argv });
   if (trusted) {
     emit(opts, `${where} is already trusted`, answered(null));
     return 0;
   }
-  const argv = harnessArgv(target, root, program, [], deps, dir);
+  const argv = terminalArgv(target, asks, deps, dir);
   if (opts.print || opts.json) {
     // Windows PowerShell has no &&.
     const cd =
@@ -100,7 +98,7 @@ export async function trust(parsed: CommandLine, deps: Deps): Promise<number> {
   }
   if (!interactive(deps))
     throw new Failure('trust needs a person at a terminal; --print gives the command to run in one', 'refused');
-  out(`Claude Code will ask whether you trust ${where}. Answer it, then leave with /exit.\n`);
+  out(`${harness} will ask whether you trust ${where}. Answer it, then leave with /exit.\n`);
   const [bin, ...args] = argv;
   await deps.spawn(bin, args, here ? { cwd: dir } : {});
   if (!(await ask()).trusted) throw new Failure(`${where} is still not trusted`, 'untrusted');
@@ -117,11 +115,10 @@ async function pickSession({ opts }: CommandLine, deps: Deps): Promise<Found | n
   if (first && !another && !first.ok) throw fail(first, first.host, deps);
   const rows = hosts.flatMap((h) => {
     if (!h.ok) return [];
-    const { sessions, roots, program, home } = h.result;
+    const { sessions, roots, home } = h.result;
     return sessions.flatMap((session) => {
       const root = roots.find((r) => r.account === session.account);
-      const can = session.kind === 'background' && !session.wontOpen && !session.reported;
-      return can && root && program !== undefined ? [{ host: h.host, session, root, program, home }] : [];
+      return session.can.attach && root ? [{ host: h.host, session, root, home }] : [];
     });
   });
   const down = hosts.flatMap((h) =>
@@ -158,18 +155,17 @@ export async function open(parsed: CommandLine, deps: Deps): Promise<number> {
     return 0;
   }
   const s = t.session;
-  const why = notOurs(s) ?? (s.wontOpen && `${s.name ?? s.id} ${s.wontOpen}`);
-  if (why || s.id === null)
-    throw new Failure(`refused: ${why}, on ${t.host}; only background sessions can be attached to`, 'refused');
-  const argv = harnessArgv(t.host, t.root, t.program, harness.attachArgs(s.id), deps);
+  const { argv: there, hostFlag: _flag, ...opened } = await onTarget(t, (which) => ({ op: 'open', ...which }), deps);
+  const argv = terminalArgv(t.host, there, deps);
   if (print) {
-    const answer: OpenAnswer = json.answer({ host: t.host, session: json.sessionOf(t.host, s), argv });
+    const answer: OpenAnswer = json.answer({ host: t.host, session: json.sessionOf(t.host, opened.session), argv });
     emit(opts, commandLine(argv, deps.platform), answer);
     return 0;
   }
   // Opening a parked or done session wakes it, so its mark stops counting.
-  if (!s.running && s.sleep?.mark && !s.sleep.mark.wokenAt)
-    await run(t.host, { op: 'markWoken', account: t.root.account, id: s.id }, deps);
+  const marked = s.id ?? s.sessionId;
+  if (!s.running && marked && s.sleep?.mark && !s.sleep.mark.wokenAt)
+    await run(t.host, { op: 'markWoken', account: t.root.account, id: marked }, deps);
   const [bin, ...args] = argv;
   return deps.spawn(bin, args);
 }

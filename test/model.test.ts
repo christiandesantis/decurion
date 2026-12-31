@@ -489,3 +489,29 @@ test('rest: a session that ran shortly before the machine restarted was ended by
   assert.strictEqual(rest(2)?.why, 'unknown');
   assert.match(await text('ls', '--ended'), /00000001\s+ended 1h ago, by a restart/);
 });
+
+test('key: it stays when a session sleeps and wakes, also after a /clear, and tells of the one before', async (t) => {
+  const { job, talk, runs, run, d } = await machine(t);
+  const cleared = { state: { sessionId: uuid(1), resumeSessionId: uuid(2) } };
+  job(1, 'cleared', cleared);
+  talk(1);
+  talk(2);
+  const id = uuid(1).slice(0, 8);
+  const asleep = byName(await run('ls')).cleared;
+  assert.deepStrictEqual(
+    [asleep.key, asleep.formerKey, asleep.id],
+    [`laptop/default/${uuid(2)}`, `laptop/default/${uuid(1)}`, id],
+    'the list of Claude Code names the conversation it began with',
+  );
+  const { exec } = d;
+  assert.ok(exec);
+  d.exec = (bin, args, opts) => {
+    const r = exec(bin, args, opts);
+    if (args[0] === 'respawn') runs(900, { kind: 'bg', jobId: id, sessionId: uuid(2) });
+    return r;
+  };
+  assert.ok(asleep.key);
+  const woken = await run('wake', asleep.key);
+  assert.deepStrictEqual([woken.sameSession, woken.session.key], [true, asleep.key]);
+  assert.match((await run('summary', asleep.key)).transcript, new RegExp(`${uuid(2)}\\.jsonl$`));
+});

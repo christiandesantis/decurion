@@ -55,7 +55,7 @@ test(
   },
 );
 
-test('unit values are quoted for systemd', () => {
+test('unit values are quoted for systemd', async () => {
   const files = unitFiles({
     node: '/opt/my node/bin/node',
     script: '/x/$y/100%/agents.js',

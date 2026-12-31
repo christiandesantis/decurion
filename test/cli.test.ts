@@ -7,7 +7,7 @@ import { HELP } from '../src/cli/help.ts';
 import { bundle, sshProgram } from './parts.ts';
 import { commandLine, quote, configPath } from './parts.ts';
 import type { Spawn } from '../src/cli/deps.ts';
-import type { RootRef } from '../src/harness/types.ts';
+import { abilities, type RootRef } from '../src/harness/index.ts';
 import type { Row } from '../src/host/protocol.ts';
 import type { Session } from '../src/output/schema.ts';
 import {
@@ -66,16 +66,21 @@ function localHost(
   return { home, hostDeps: hostDeps(home, { exec: fx.exec, live: [11], config: { hosts } }), calls: fx.calls };
 }
 
-const usual: RootRef = { account: 'default', dir: '/home/sam/.claude', plain: true };
-const work: RootRef = { account: 'work', dir: '/home/sam/.claude-work', plain: false };
+const usual: RootRef = { account: 'default', dir: '/home/sam/.claude' };
+const work: RootRef = { account: 'work', dir: '/home/sam/.claude-work' };
 const listed =
   (sessions: Row[], roots = [usual]) =>
-  () => ({ ok: true, result: { home: '/home/sam', program: REMOTE_CLAUDE, roots, errors: [], sessions } });
+  () => ({ ok: true, result: { home: '/home/sam', roots, errors: [], sessions } });
 const found = (by: 'name' | 'part' | null, session: Row | null, root = usual) => ({
   ok: true,
-  result: { by, matches: session ? [{ session, root }] : [], program: REMOTE_CLAUDE, home: '/home/sam' },
+  result: { by, matches: session ? [{ session, root }] : [], home: '/home/sam' },
 });
 const none = () => found(null, null);
+/** What a host answers when a session of it is to be opened in a terminal there. */
+const opened = (session: Row, root: RootRef, argv: string[]) => ({
+  ok: true,
+  result: { session, root, home: '/home/sam', argv },
+});
 
 /** A spawn that records what would have run. */
 function spawner() {
@@ -89,7 +94,7 @@ function spawner() {
 
 // --- arguments, help, hosts ---------------------------------------------------------------
 
-test('args: flags anywhere, host letters from the config, and a prompt after --', () => {
+test('args: flags anywhere, host letters from the config, and a prompt after --', async () => {
   const p = parse(['open', 'webapp', '-r'], { hostFlags: ['r'] });
   assert.deepStrictEqual([p.cmd, p.positional, p.opts.letters], ['open', ['webapp'], ['r']]);
   const n = parse(['new', '--name', 'x', '--host=devbox', '--', '--weird', 'prompt']);
@@ -419,11 +424,17 @@ test('trust without a terminal refuses, and --print gives the command', async (t
 
 // --- open and agent view ------------------------------------------------------------------
 
-test('open attaches by id: here as it is, on another host over ssh -t, each on its account', async (t) => {
+test('open attaches by id: here as it is, on another host over ssh -t with what that host says', async (t) => {
   const local = localHost(t);
   const { ssh } = stubSsh({
-    devbox: (req) => (req.query === 'dev-one' ? found('name', row(), work) : none()),
-    hub: (req) => (req.query === 'central' ? found('name', row({ id: 'bbb00001' })) : none()),
+    devbox: (req) => {
+      if (req.op === 'open') return opened(row(), work, ['env', 'A=b c', REMOTE_CLAUDE, 'attach', req.query]);
+      return req.query === 'dev-one' ? found('name', row(), work) : none();
+    },
+    hub: (req) => {
+      if (req.op === 'open') return opened(row(), usual, [REMOTE_CLAUDE, 'attach', req.query]);
+      return req.query === 'central' ? found('name', row({ id: 'bbb00001' })) : none();
+    },
   });
   const { spawn, spawned } = spawner();
   for (const name of ['here-one', 'dev-one', 'central'])
@@ -435,13 +446,8 @@ test('open attaches by id: here as it is, on another host over ssh -t, each on i
     spawned.map((s) => s.argv),
     [
       localArgv(null, 'claude', 'attach', 'aaa00001'),
-      [
-        sshProgram(),
-        '-t',
-        'devbox',
-        `cd ~ && env CLAUDE_CONFIG_DIR=/home/sam/.claude-work ${REMOTE_CLAUDE} attach dev00001`,
-      ],
-      [sshProgram(), '-t', 'hub', `cd ~ && env -u CLAUDE_CONFIG_DIR ${REMOTE_CLAUDE} attach bbb00001`],
+      [sshProgram(), '-t', 'devbox', `cd ~ && env 'A=b c' ${REMOTE_CLAUDE} attach dev00001`],
+      [sshProgram(), '-t', 'hub', `cd ~ && ${REMOTE_CLAUDE} attach bbb00001`],
     ],
   );
 });
@@ -461,10 +467,13 @@ test('open without a terminal refuses and names --print, which prints the comman
   assert.strictEqual((await cli(['open', '--print'], deps)).code, 2);
 });
 
-test('open refuses a session that is open in a terminal', async (t) => {
+test('open passes on why another host refuses', async (t) => {
   const local = localHost(t);
   const { ssh } = stubSsh({
-    devbox: () => found('name', row({ id: null, name: 'in-term', kind: 'interactive', origin: 'terminal' })),
+    devbox: (req) =>
+      req.op === 'open'
+        ? { ok: false, error: 'refused: in-term is open in a terminal', code: 'refused' }
+        : found('name', row({ id: null, name: 'in-term', kind: 'interactive', origin: 'terminal' })),
   });
   const r = await cli(['open', 'in-term', '--host', 'devbox'], {
     here: 'laptop',
@@ -481,7 +490,11 @@ test('open refuses a session that is open in a terminal', async (t) => {
 test('open with no name: a numbered list of background sessions, then the one picked is opened', async (t) => {
   const local = localHost(t);
   const { ssh } = stubSsh({
-    devbox: listed([row({ account: 'work' }), row({ id: null, name: 'in-term', kind: 'interactive' })], [usual, work]),
+    devbox: (req) => {
+      const one = row({ account: 'work', can: abilities({ attach: true }) });
+      if (req.op === 'open') return opened(one, work, [REMOTE_CLAUDE, 'attach', req.query]);
+      return listed([one, row({ id: null, name: 'in-term', kind: 'interactive' })], [usual, work])();
+    },
   });
   const { spawn, spawned } = spawner();
   const asked: string[] = [];
@@ -555,7 +568,7 @@ test("summary, search and read go to the session's host by its exact id and acco
     status: null,
     class: 'asleep-waiting-for-you',
   });
-  const about = { session: sess, root: work, program: REMOTE_CLAUDE, home: '/home/sam' };
+  const about = { session: sess, root: work, home: '/home/sam' };
   const { ssh, calls } = stubSsh({
     devbox: (req) => {
       if (req.op === 'find') return found('name', sess, work);

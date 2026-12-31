@@ -59,6 +59,7 @@ const SESSION = [
   'harness',
   'rest',
   'since',
+  'formerKey',
 ];
 const CAN = ['read', 'message', 'prompt', 'answer', 'attach', 'stop', 'wake'];
 const JOB = ['state', 'tempo', 'detail', 'needs', 'suggestedReply', 'intent', 'updatedAt', 'result'];
@@ -271,6 +272,7 @@ test('ls: the envelope, the hosts and every key of a session', async (t) => {
     harness: 'claude',
     rest: null,
     since: null,
+    formerKey: null,
   });
   keys(waiting, SESSION);
   keys(waiting.can, CAN);
@@ -412,7 +414,7 @@ test('send', async (t) => {
   assert.match(m.msgId, /^[0-9a-f-]{36}$/);
 });
 
-test('activity: one word from what Claude Code reports', () => {
+test('activity: one word from what Claude Code reports', async () => {
   const live = (status: string, state: string | null) => json.activityOf({ running: true, status, state });
   assert.deepStrictEqual(
     [
@@ -429,13 +431,13 @@ test('activity: one word from what Claude Code reports', () => {
   assert.strictEqual(json.activityOf({ running: false, status: null, state: 'blocked' }), 'asleep');
 });
 
-test('a last message in a list is cut and says so', () => {
+test('a last message in a list is cut and says so', async () => {
   const s = json.sessionOf('laptop', row({ lastMessage: { at: null, text: 'x'.repeat(json.PREVIEW_MAX + 1) } }));
   assert.ok(s.lastMessage);
   assert.deepStrictEqual([s.lastMessage.text.length, s.lastMessage.truncated], [json.PREVIEW_MAX, true]);
 });
 
-test('the program itself: version with the schema, and a failure as JSON on stdout with its code and exit', (t) => {
+test('the program itself: version with the schema, and a failure as JSON on stdout with its code and exit', async (t) => {
   const home = tmpHome(t);
   const run = (...argv: string[]) =>
     cp.spawnSync(NODE, [path.join(import.meta.dirname, '..', 'dist', 'agents.js'), ...argv], {

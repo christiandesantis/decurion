@@ -11,7 +11,7 @@ import { WINDOWS, tmpHome, write, dirs, fakeExec, hostDeps, cli } from './helper
 
 const FORMER = 'session-herd';
 
-test('the config is read where it was, until there is one in the new place', (t) => {
+test('the config is read where it was, until there is one in the new place', async (t) => {
   const home = tmpHome(t);
   for (const platform of ['linux', 'win32'] as const) {
     const now = host.configPath(home, {}, platform);

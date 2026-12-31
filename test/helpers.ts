@@ -5,8 +5,7 @@ import path from 'node:path';
 import type { TestContext } from 'node:test';
 
 import { main } from '../src/cli/main.ts';
-import { abilities } from '../src/host/list.ts';
-import type { Frame } from '../src/harness/index.ts';
+import { abilities, type Message } from '../src/harness/index.ts';
 import type { HostDeps } from '../src/host/context.ts';
 import type { Row } from '../src/host/protocol.ts';
 import type { Ssh } from '../src/reach/ssh.ts';
@@ -222,6 +221,7 @@ export function row(over: Partial<Row> = {}): Row {
     sleep: null,
     rest: null,
     since: null,
+    formerKey: null,
     found: false,
     wontOpen: null,
     elsewhere: [],
@@ -236,7 +236,7 @@ export interface Arrived {
   query: string;
   account?: string;
   prompt?: string;
-  frame: Frame;
+  message: Message;
   [key: string]: unknown;
 }
 

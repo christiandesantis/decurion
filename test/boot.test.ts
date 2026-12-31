@@ -53,9 +53,12 @@ function rebooted(t: TestContext) {
   return { home, h, calls: fx.calls, base, work };
 }
 
-test('boot respawns only what the reboot stopped', (t) => {
+/** What boot would do, without doing it. */
+const planOf = async (h: Host) => (await host.boot(h, { dryRun: true })).plan;
+
+test('boot respawns only what the reboot stopped', async (t) => {
   const { h, calls, work } = rebooted(t);
-  const r = host.boot(h);
+  const r = await host.boot(h);
   const by = Object.fromEntries(r.plan.map((p) => [p.id, p.result]));
   assert.deepStrictEqual(by, {
     aaaa0001: 'respawned',
@@ -76,7 +79,7 @@ test('boot respawns only what the reboot stopped', (t) => {
   assert.strictEqual(respawns[0].configDirSet, false);
 });
 
-test('boot decides everything before the first respawn', (t) => {
+test('boot decides everything before the first respawn', async (t) => {
   const { h, base } = rebooted(t);
   const inner = h.exec;
   h.exec = (bin, args, opts) => {
@@ -84,39 +87,39 @@ test('boot decides everything before the first respawn', (t) => {
     if (args[0] === 'respawn') write(path.join(base, 'jobs/aaaa0002/state.json'), { state: 'done' });
     return inner(bin, args, opts);
   };
-  const plan = host.boot(h).plan;
+  const plan = (await host.boot(h)).plan;
   assert.strictEqual(plan.find((p) => p.id === 'aaaa0002')?.result, 'skipped: stopped on purpose');
 });
 
-test('boot --dry-run respawns nothing and writes nothing', (t) => {
+test('boot --dry-run respawns nothing and writes nothing', async (t) => {
   const { h, calls } = rebooted(t);
-  const r = host.boot(h, { dryRun: true });
+  const r = await host.boot(h, { dryRun: true });
   assert.strictEqual(r.plan.find((p) => p.id === 'aaaa0001')?.result, 'would respawn');
   assert.ok(!calls.some((c) => c.args[0] === 'respawn'));
   assert.ok(!fs.existsSync(path.join(h.stateDir, 'boot.json')));
 });
 
-test("a live supervisor's roster is not a reboot", (t) => {
+test("a live supervisor's roster is not a reboot", async (t) => {
   const { h } = rebooted(t);
   h.isLive = (pid) => pid === 77 || pid === 4242;
-  assert.ok(!host.bootPlan(h).some((p) => p.id === 'bbbb0001'));
+  assert.ok(!(await planOf(h)).some((p) => p.id === 'bbbb0001'));
 });
 
-test('boot logs what it did and marks that it ran', (t) => {
+test('boot logs what it did and marks that it ran', async (t) => {
   const { h } = rebooted(t);
-  host.boot(h);
+  await host.boot(h);
   const log = fs.readFileSync(path.join(h.stateDir, 'boot.log'), 'utf8');
   assert.match(log, /default aaaa0001 n-aaaa0001 \(snapshot\): respawned/);
   assert.match(log, /work bbbb0001 n-bbbb0001 \(roster\): respawned/);
   assert.ok(JSON.parse(fs.readFileSync(path.join(h.stateDir, 'boot.json'), 'utf8')).at > 0);
 });
 
-test('snapshot keeps the list a reboot left until boot has run, then records what runs', (t) => {
+test('snapshot keeps the list a reboot left until boot has run, then records what runs', async (t) => {
   const { h, base } = rebooted(t);
   const before = fs.readFileSync(path.join(h.stateDir, 'running.json'), 'utf8');
-  assert.strictEqual(host.snapshot(h).saved, false);
+  assert.strictEqual((await host.snapshot(h)).saved, false);
   assert.strictEqual(fs.readFileSync(path.join(h.stateDir, 'running.json'), 'utf8'), before);
-  host.boot(h);
+  await host.boot(h);
   write(path.join(base, 'sessions/88.json'), {
     pid: 88,
     kind: 'bg',
@@ -126,15 +129,15 @@ test('snapshot keeps the list a reboot left until boot has run, then records wha
   });
   write(path.join(base, 'sessions/89.json'), { pid: 89, kind: 'interactive', sessionId: 'x' });
   h.isLive = (pid) => pid !== null && [77, 88, 89].includes(pid);
-  const r = host.snapshot(h);
+  const r = await host.snapshot(h);
   assert.strictEqual(r.saved, true);
   const saved = JSON.parse(fs.readFileSync(path.join(h.stateDir, 'running.json'), 'utf8'));
   assert.deepStrictEqual(saved.roots[base].map((e: { id: string }) => e.id).sort(), ['aaaa0001', 'aaaa0005']);
 });
 
-test('the supervisor log gives each session its last event', (t) => {
+test('the supervisor log gives each session its last event', async (t) => {
   const { h, base } = rebooted(t);
-  const rec = host.lifecycle(h, { account: 'default', dir: base, plain: true });
+  const rec = host.lifecycle(h, { account: 'default', dir: base });
   assert.strictEqual(rec.sessions.aaaa0001.event, 'started');
   assert.strictEqual(rec.sessions.aaaa0002.event, 'killed');
 });
@@ -178,9 +181,9 @@ function endedFourWays(t: TestContext) {
   return { h, calls: fx.calls };
 }
 
-test('boot respawns a session a supervisor shutdown killed, and not one stopped by hand, parked or put to sleep', (t) => {
+test('boot respawns a session a supervisor shutdown killed, and not one stopped by hand, parked or put to sleep', async (t) => {
   const { h, calls } = endedFourWays(t);
-  const by = Object.fromEntries(host.boot(h).plan.map((p) => [p.id, p.result]));
+  const by = Object.fromEntries((await host.boot(h)).plan.map((p) => [p.id, p.result]));
   assert.deepStrictEqual(by, {
     cccc0001: 'respawned',
     cccc0002: 'skipped: stopped on purpose',
@@ -193,24 +196,24 @@ test('boot respawns a session a supervisor shutdown killed, and not one stopped 
   );
 });
 
-test('a shutdown kill is respawned even when the job state says stopped', (t) => {
+test('a shutdown kill is respawned even when the job state says stopped', async (t) => {
   const { h } = endedFourWays(t);
   write(path.join(h.home, '.claude/jobs/cccc0001/state.json'), { state: 'stopped', sessionId: 'cccc0001-full' });
-  assert.strictEqual(host.bootPlan(h).find((p) => p.id === 'cccc0001')?.skip, null);
+  assert.strictEqual((await planOf(h)).find((p) => p.id === 'cccc0001')?.skip, null);
 });
 
-test('a session stopped by hand just before the power went is left alone, though no log line says so', (t) => {
+test('a session stopped by hand just before the power went is left alone, though no log line says so', async (t) => {
   const { h } = endedFourWays(t);
   const base = path.join(h.home, '.claude');
   write(path.join(base, 'daemon.log'), '[2026-11-30T12:00:00.000Z] [bg] bg claimed cccc0002 (shell)\n');
-  const skip = () => host.bootPlan(h).find((p) => p.id === 'cccc0002')?.skip;
+  const skip = async () => (await planOf(h)).find((p) => p.id === 'cccc0002')?.skip;
   write(path.join(base, 'jobs/cccc0002/state.json'), { state: 'stopped', sessionId: 'cccc0002-full' });
-  assert.strictEqual(skip(), 'stopped on purpose');
+  assert.strictEqual(await skip(), 'stopped on purpose');
   write(path.join(base, 'jobs/cccc0002/state.json'), { state: 'running', sessionId: 'cccc0002-full' });
-  assert.strictEqual(skip(), null);
+  assert.strictEqual(await skip(), null);
 });
 
-test('under systemd each respawn runs in its own scope, so the supervisor outlives the unit', (t) => {
+test('under systemd each respawn runs in its own scope, so the supervisor outlives the unit', async (t) => {
   const home = tmpHome(t);
   const linux = (env: Env) => host.context(hostDeps(home, { platform: 'linux', env }));
   assert.deepStrictEqual(host.respawnCommand(linux({}), 'aaaa0001'), ['claude', ['respawn', 'aaaa0001']]);
@@ -231,7 +234,7 @@ test('under systemd each respawn runs in its own scope, so the supervisor outliv
   assert.deepStrictEqual(host.respawnCommand(mac, 'aaaa0001'), ['claude', ['respawn', 'aaaa0001']]);
 });
 
-test('boot: a job that keeps no name is respawned, and the log says how to name it again', (t) => {
+test('boot: a job that keeps no name is respawned, and the log says how to name it again', async (t) => {
   const { home, h, base } = rebooted(t);
   write(path.join(base, 'jobs/aaaa0006/state.json'), { state: 'done', sessionId: 'aaaa0006-full' });
   const snap = JSON.parse(fs.readFileSync(path.join(home, 'state/running.json'), 'utf8'));
@@ -241,7 +244,7 @@ test('boot: a job that keeps no name is respawned, and the log says how to name 
   );
   write(path.join(base, 'jobs/aaaa0007/state.json'), { state: 'done', sessionId: 'aaaa0007-full' });
   write(path.join(home, 'state/running.json'), snap);
-  const plan = host.boot(h).plan;
+  const plan = (await host.boot(h)).plan;
   const p = plan.find((x) => x.id === 'aaaa0006');
   assert.ok(p);
   // One that already came back nameless ran under its id, which says nothing about its name.

@@ -19,7 +19,6 @@ export function fail(res: Refused, host: string, { here }: { here: string }): Fa
 /** A session that a command line means, and where it is. */
 export interface Found extends Match {
   host: string;
-  program: string;
 }
 
 /** A session's short id, for messages. */
@@ -49,12 +48,10 @@ function readKey(query: string, opts: Options, deps: Deps): { host: string; quer
 const RANKS = ['id', 'name', 'part'] as const;
 
 /** The best kind of match that any host has, and all of that kind: an id over an exact name over part of a name. */
-function bestOf(found: readonly HostReply<'find'>[]): { host: string; match: Match; program: string | undefined }[] {
+function bestOf(found: readonly HostReply<'find'>[]): { host: string; match: Match }[] {
   for (const by of RANKS) {
     const hits = found.flatMap((r) =>
-      r.ok && r.result.by === by
-        ? r.result.matches.map((match) => ({ host: r.host, match, program: r.result.program }))
-        : [],
+      r.ok && r.result.by === by ? r.result.matches.map((match) => ({ host: r.host, match })) : [],
     );
     if (hits.length) return hits;
   }
@@ -80,10 +77,9 @@ export async function findTarget(query: string | undefined, opts: Options, deps:
   const hits = bestOf(found);
   const [hit, another] = hits;
   if (hit && !another) {
-    const { host, match, program } = hit;
-    if (match.session.reported || program === undefined)
-      throw new Failure(`refused: ${onlyReports(host, match.session)}`, 'refused');
-    return { host, ...match, program };
+    const { host, match } = hit;
+    if (match.session.reported) throw new Failure(`refused: ${onlyReports(host, match.session)}`, 'refused');
+    return { host, ...match };
   }
   const refused = found.filter((r) => !r.ok);
   const down = refused.filter((r) => r.code === 'unreachable');

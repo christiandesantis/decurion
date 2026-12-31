@@ -21,6 +21,8 @@ import { readJson } from '../src/util/files.ts';
 import { loadKey } from '../src/gate/keys.ts';
 import { savePeer } from '../src/gate/peers.ts';
 import { createClient } from '../src/link/client.ts';
+import { harnessOf } from '../src/harness/index.ts';
+import { contract } from './contract.ts';
 import { endProcess } from './end-process.ts';
 import { ANSWER, start } from './stand-in-api.ts';
 
@@ -151,7 +153,7 @@ async function goDown(name: string) {
   await until('everything to be gone', async () => !(await named(name)).running);
 }
 
-async function signIn() {
+async function signIn(allow = ['Bash']) {
   const server = await start();
   const address = server.address();
   assert.ok(address && typeof address === 'object');
@@ -166,7 +168,7 @@ async function signIn() {
     JSON.stringify({
       env: api,
       skipDangerousModePermissionPrompt: true,
-      permissions: { defaultMode: 'default', allow: ['Bash'] },
+      permissions: { defaultMode: 'default', allow },
     }),
   );
 }
@@ -276,7 +278,7 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
    */
   async origins() {
     await signIn();
-    const claude = context({ env, home, config: {} }).program;
+    const claude = context({ env, home, config: {} }).programs.claude;
     const app = {
       CLAUDE_CODE_ENTRYPOINT: 'claude-desktop',
       CLAUDE_CODE_HOST_SESSION_ID: 'local_00000000-1111-4222-8333-444444444444',
@@ -372,6 +374,53 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
       [key, 'hello from the desktop'],
     );
     step('ls --ended: they are found again under the same key, can be read, and nothing says why they ended');
+  },
+
+  /** What every harness is held to. */
+  async contract() {
+    await signIn([]);
+    const open = async () => {
+      const h = context({ env, home, config: {} });
+      const harness = harnessOf({ harness: 'claude' });
+      return harness.open(h, harness.account(h, 'default', harness.usualDir(h)), {
+        mark: () => null,
+        name: () => null,
+      });
+    };
+    await contract({
+      open,
+      folder: project,
+      answer: ANSWER,
+      step: (file) => `DO Bash ${JSON.stringify({ command: `touch ${file}`, description: 'make a file' })}`,
+      elsewhere: async () => {
+        const p = cp.spawn(
+          context({ env, home, config: {} }).programs.claude,
+          ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
+          { cwd: project, env, stdio: ['pipe', 'ignore', 'ignore'] },
+        );
+        p.stdin.write(
+          `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'hello from a script' } })}\n`,
+        );
+        const conversation = await until('its conversation', async () => {
+          const s = (await (await open()).running()).find((x) => x.id === null);
+          return s?.sessionId ?? undefined;
+        });
+        await until('its answer', async () =>
+          (await (await open()).list({ lastMessage: true })).some((s) => s.sessionId === conversation && s.lastMessage),
+        );
+        return {
+          conversation,
+          end: () =>
+            new Promise((resolve) => {
+              p.on('exit', () => {
+                resolve();
+              });
+              p.stdin.end();
+            }),
+        };
+      },
+      say: step,
+    });
   },
 
   /** A second account from the config file, in the place it has by default, with sessions of its own. */
@@ -576,7 +625,7 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
     await json('stop', 'shop');
     await until('shop to end', async () => !(await named('shop')).running);
     const sessionId = there((await named('shop')).sessionId, 'conversation');
-    const claude = context({ env, home, config: {} }).program;
+    const claude = context({ env, home, config: {} }).programs.claude;
     const d = terminal([claude, '--resume', sessionId], project);
     const both = await until('the conversation in a terminal', async () => {
       const found = (await json('ls')).sessions.filter((s) => s.sessionId === sessionId);
@@ -602,6 +651,36 @@ const PARTS: Partial<Record<string, () => Promise<void>>> = {
     step(
       'a terminal: listed as one, and the background session whose conversation it holds is not on offer, which Claude Code refuses too',
     );
+
+    await json('new', '--name', 'cleared', 'hi');
+    const before = await answered('cleared');
+    const f = terminal((await json('open', 'cleared')).argv, home);
+    await f.shows(ANSWER);
+    f.term.write('/clear');
+    await wait(1000);
+    f.term.write('\r');
+    const after = await until('another conversation', async () => {
+      const s = (await json('ls', '--all')).sessions.find((x) => x.id === before.id);
+      return s && s.key !== before.key && s;
+    });
+    f.term.write('said after it');
+    await wait(500);
+    f.term.write('\r');
+    await until('what was said after it', async () =>
+      (await json('summary', there(after.key, 'key'))).prompts.some((p) => p.text === 'said after it'),
+    );
+    f.term.kill();
+    const keyOf = async () => (await json('ls', '--all')).sessions.find((x) => x.id === before.id);
+    await json('stop', there(after.key, 'key'));
+    await until('it to sleep', async () => !(await keyOf())?.running);
+    const asleep = await keyOf();
+    const woken = await json('wake', there(after.key, 'key'));
+    assert.deepStrictEqual(
+      [after.formerKey, asleep?.key, woken.session.key, woken.sameSession],
+      [before.key, after.key, after.key, true],
+    );
+    await json('stop', there(after.key, 'key'));
+    step('/clear: the session has a new key and names the old one, and keeps it asleep and awake');
 
     const other = path.join(home, 'code', 'other');
     fs.mkdirSync(path.join(other, '.git'), { recursive: true });
@@ -640,7 +719,7 @@ async function main() {
     if (fs.existsSync(log)) process.stdout.write(fs.readFileSync(log, 'utf8'));
   }
   // Ends the background services of this throwaway home, and only those.
-  const { program } = context({ env, home, config: {} });
+  const program = context({ env, home, config: {} }).programs.claude;
   for (const dir of [null, path.join(home, '.claude-work')].filter((d) => !d || fs.existsSync(d))) {
     await new Promise((r) => {
       cp.execFile(

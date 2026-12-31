@@ -51,7 +51,7 @@ function readSince(file: string, saved: LogPosition | null) {
 
 // --- the log ------------------------------------------------------------------------------
 
-test('log lines: each lifecycle line is read, everything else is not', () => {
+test('log lines: each lifecycle line is read, everything else is not', async () => {
   assert.deepStrictEqual(host.parseLogLine(L.retire(day('17:41'), 'aaaa1111', 'settled')), {
     at: day('17:41'),
     kind: 'retire',
@@ -91,10 +91,10 @@ test('log lines: each lifecycle line is read, everything else is not', () => {
   assert.strictEqual(host.parseLogLine('not a log line'), null);
 });
 
-test("the record keeps each session's last event: retire with cause, kill, kill by a shutdown with its cause, start", (t) => {
+test("the record keeps each session's last event: retire with cause, kill, kill by a shutdown with its cause, start", async (t) => {
   const home = tmpHome(t);
   dirs(home, ['.claude']);
-  const root: RootRef = { account: 'default', dir: path.join(home, '.claude'), plain: true };
+  const root: RootRef = { account: 'default', dir: path.join(home, '.claude') };
   write(
     path.join(root.dir, 'daemon.log'),
     logText([
@@ -135,7 +135,7 @@ test("the record keeps each session's last event: retire with cause, kill, kill 
   assert.deepStrictEqual(s.aaaa0006, { event: 'started', at: day('12:05', ':01.000Z') });
 });
 
-test('a new supervisor ends the shutdown: a later kill is a stop by hand', () => {
+test('a new supervisor ends the shutdown: a later kill is a stop by hand', async () => {
   const rec: Lifecycle = { log: null, shutdown: null, sessions: {} };
   for (const line of [
     L.shutdown(day('12:00'), 'idle_exit', 0),
@@ -146,7 +146,7 @@ test('a new supervisor ends the shutdown: a later kill is a stop by hand', () =>
   assert.strictEqual(rec.sessions.bbbb0001.event, 'killed');
 });
 
-test('offsets: only lines added since the last read are read, and a line still being written waits', (t) => {
+test('offsets: only lines added since the last read are read, and a line still being written waits', async (t) => {
   const home = tmpHome(t);
   const file = path.join(home, 'daemon.log');
   write(file, logText([L.start(day('10:00')), L.claimed(day('10:01'), 'aaaa0001')]));
@@ -164,7 +164,7 @@ test('offsets: only lines added since the last read are read, and a line still b
   assert.strictEqual(readSince(file, third.log).text, '');
 });
 
-test('offsets: a truncated, replaced or rewritten log is read again from its start', (t) => {
+test('offsets: a truncated, replaced or rewritten log is read again from its start', async (t) => {
   const home = tmpHome(t);
   const file = path.join(home, 'daemon.log');
   write(
@@ -203,7 +203,7 @@ test('offsets: a truncated, replaced or rewritten log is read again from its sta
   assert.match(r.text, /aaaa0005/);
 });
 
-test('offsets: a log far past the last read is cut to its tail, from a whole line', (t) => {
+test('offsets: a log far past the last read is cut to its tail, from a whole line', async (t) => {
   const home = tmpHome(t);
   const file = path.join(home, 'daemon.log');
   const filler = L.auth(day('09:00'));
@@ -215,11 +215,11 @@ test('offsets: a log far past the last read is cut to its tail, from a whole lin
   assert.match(r.text, /aaaa0001\s\(shell\)\n$/);
 });
 
-test('reading the same lines twice gives the same record', (t) => {
+test('reading the same lines twice gives the same record', async (t) => {
   const home = tmpHome(t);
   dirs(home, ['.claude']);
   const h = host.context(hostDeps(home));
-  const root: RootRef = { account: 'default', dir: path.join(home, '.claude'), plain: true };
+  const root: RootRef = { account: 'default', dir: path.join(home, '.claude') };
   const lines = [
     L.claimed(day('10:00'), 'aaaa0001'),
     L.retire(day('11:00'), 'aaaa0001', 'idle-prompt'),
@@ -238,7 +238,7 @@ test('reading the same lines twice gives the same record', (t) => {
 
 // --- the snapshot -------------------------------------------------------------------------
 
-test('snapshot saves the record per root and picks up from its offset next time', (t) => {
+test('snapshot saves the record per root and picks up from its offset next time', async (t) => {
   const home = tmpHome(t);
   dirs(home, ['.claude', '.claude-work']);
   const base = path.join(home, '.claude');
@@ -252,7 +252,7 @@ test('snapshot saves the record per root and picks up from its offset next time'
   write(path.join(work, 'daemon.log'), logText([L.claimed(day('10:00'), 'bbbb0001')]));
   const fx = fakeExec({ home });
   const h = host.context(hostDeps(home, { exec: fx.exec, config: { accounts: [WORK] } }));
-  const r = host.snapshotAll(h);
+  const r = await host.snapshotAll(h);
   assert.strictEqual(r.saved, true);
   assert.deepStrictEqual(r.lifecycle, [
     { account: 'default', sessions: 1 },
@@ -263,19 +263,19 @@ test('snapshot saves the record per root and picks up from its offset next time'
   assert.deepStrictEqual(Object.keys(saved.sessions), ['aaaa0001']);
   assert.strictEqual(saved.log.offset, fs.statSync(path.join(base, 'daemon.log')).size);
   fs.appendFileSync(path.join(base, 'daemon.log'), `${L.retire(day('11:00'), 'aaaa0001', 'settled')}\n`);
-  host.snapshotAll(h);
+  await host.snapshotAll(h);
   const again = JSON.parse(fs.readFileSync(path.join(home, 'state/lifecycle/default.json'), 'utf8'));
   assert.strictEqual(again.sessions.aaaa0001.event, 'retired');
 });
 
-test('snapshot never fails because of the log record', (t) => {
+test('snapshot never fails because of the log record', async (t) => {
   const home = tmpHome(t);
   dirs(home, ['.claude']);
   write(path.join(home, '.claude/daemon.log'), logText([L.claimed(day('10:00'), 'aaaa0001')]));
   // a file where the record's folder should be makes every save fail
   write(path.join(home, 'state/lifecycle'), 'in the way');
   const fx = fakeExec({ home });
-  const r = host.snapshotAll(host.context(hostDeps(home, { exec: fx.exec })));
+  const r = await host.snapshotAll(host.context(hostDeps(home, { exec: fx.exec })));
   assert.strictEqual(r.saved, true);
   assert.strictEqual(r.lifecycle.length, 1);
   assert.strictEqual(r.lifecycle[0].account, 'default');
@@ -285,7 +285,7 @@ test('snapshot never fails because of the log record', (t) => {
 
 // --- classes ------------------------------------------------------------------------------
 
-test('classes: every way a background session can be', () => {
+test('classes: every way a background session can be', async () => {
   const bg = { kind: 'background' as const, running: false };
   const c = (facts: Parameters<typeof host.classify>[1], s: typeof bg = bg) => host.classify(s, facts);
   const at = day('12:00');
@@ -331,7 +331,7 @@ test('classes: every way a background session can be', () => {
   assert.strictEqual(host.classify({ kind: 'interactive', running: false }, {}), null);
 });
 
-test('classes: a mark holds until the session is woken or starts again, and an old reap gives way to newer events', () => {
+test('classes: a mark holds until the session is woken or starts again, and an old reap gives way to newer events', async () => {
   const bg = { kind: 'background' as const, running: false };
   const retired: SessionEvent = { event: 'retired', cause: 'settled', idle: '60m', at: day('12:00') };
   const st = host.jobIn({ state: 'done' });
@@ -455,9 +455,9 @@ function sleepers(t: TestContext, { exec: wrap }: { exec?: (inner: Exec) => Exec
   return { home, base, hostDeps: d, calls: fx.calls };
 }
 
-test('ls on a host: each background session carries its class, and a sleeping one its saved link', (t) => {
+test('ls on a host: each background session carries its class, and a sleeping one its saved link', async (t) => {
   const { hostDeps: d, calls } = sleepers(t);
-  const by = Object.fromEntries(host.list(host.context(d)).sessions.map((s) => [String(s.name), s] as const));
+  const by = Object.fromEntries((await host.list(host.context(d))).sessions.map((s) => [String(s.name), s] as const));
   // without --all Claude Code leaves out a sleeping session whose state is done
   assert.deepStrictEqual(
     calls.filter((c) => c.args[0] === 'agents').map((c) => c.args),
@@ -482,11 +482,11 @@ test('ls on a host: each background session carries its class, and a sleeping on
   assert.strictEqual(by.interrupted.sleep?.cause, 'supervisor shutdown (shutdown_op)');
 });
 
-test('a background session whose conversation a live process holds is not asleep', (t) => {
+test('a background session whose conversation a live process holds is not asleep', async (t) => {
   const { base, hostDeps: d } = sleepers(t);
   write(path.join(base, 'sessions/12.json'), { pid: 12, kind: 'interactive', sessionId: 'cc000001-full' });
   d.isLive = (pid) => pid === 11 || pid === 12;
-  const s = host.list(host.context(d)).sessions.find((x) => x.name === 'waiting');
+  const s = (await host.list(host.context(d))).sessions.find((x) => x.name === 'waiting');
   assert.ok(s);
   assert.deepStrictEqual([s.class, s.running, s.heldElsewhere, s.sleep], ['running', false, true, null]);
   assert.strictEqual(view.statusText(s), 'open elsewhere (same conversation)');
@@ -541,7 +541,7 @@ test('ls --unfinished: only those, across hosts; an unreachable host is noted an
       ok: true,
       result: {
         home: '/home/sam',
-        roots: [{ account: 'work', dir: '/home/sam/.claude-work', plain: false }],
+        roots: [{ account: 'work', dir: '/home/sam/.claude-work' }],
         errors: [],
         sessions: [
           row({
@@ -836,7 +836,7 @@ test('park --self --dry-run names the session and a place for the handoff, and d
   assert.strictEqual(spawned.length + calls.filter((c) => c.args[0] === 'stop').length, 0);
 });
 
-test('the detached stop waits for the reply to finish, at least the shortest wait, at most the longest', (t) => {
+test('the detached stop waits for the reply to finish, at least the shortest wait, at most the longest', async (t) => {
   const { home, base, hostDeps: d, calls } = oneRunning(t);
   let clock = NOW;
   d.now = () => clock;
@@ -849,7 +849,7 @@ test('the detached stop waits for the reply to finish, at least the shortest wai
       write(reg, { ...entry, status: 'idle', statusUpdatedAt: clock });
   };
   const h = host.context(d);
-  const r = host.stopWhenIdle(h, { query: '5e1f0001', account: 'default', since: NOW });
+  const r = await host.stopWhenIdle(h, { query: '5e1f0001', account: 'default', since: NOW });
   assert.deepStrictEqual([r.stopped, r.why], [true, 'its reply finished']);
   assert.strictEqual(clock, NOW + 10000);
   assert.deepStrictEqual(
@@ -862,7 +862,7 @@ test('the detached stop waits for the reply to finish, at least the shortest wai
   );
 });
 
-test('the detached stop: an idle status from before the request does not count; the longest wait stops anyway; a session gone is left', (t) => {
+test('the detached stop: an idle status from before the request does not count; the longest wait stops anyway; a session gone is left', async (t) => {
   const { base, hostDeps: d, calls } = oneRunning(t);
   let clock = NOW;
   d.now = () => clock;
@@ -877,7 +877,7 @@ test('the detached stop: an idle status from before the request does not count; 
     statusUpdatedAt: NOW - 5000,
   });
   const h: Open<Host> = host.context(d);
-  const r = host.stopWhenIdle(h, { query: '5e1f0001', account: 'default', since: NOW, maxMs: 20000 });
+  const r = await host.stopWhenIdle(h, { query: '5e1f0001', account: 'default', since: NOW, maxMs: 20000 });
   assert.deepStrictEqual([r.stopped, r.why], [true, 'it was still busy at the longest wait']);
   assert.strictEqual(clock, NOW + 20000);
   write(path.join(base, 'sessions/21.json'), {
@@ -888,11 +888,11 @@ test('the detached stop: an idle status from before the request does not count; 
     statusUpdatedAt: NOW + 1,
   });
   clock = NOW;
-  assert.strictEqual(host.stopWhenIdle(h, { query: '5e1f0001', account: 'default', since: NOW }).stopped, true);
+  assert.strictEqual((await host.stopWhenIdle(h, { query: '5e1f0001', account: 'default', since: NOW })).stopped, true);
   assert.strictEqual(clock, NOW + 3000);
   h.isLiveNow = () => false;
   const stops = calls.filter((c) => c.args[0] === 'stop').length;
-  assert.deepStrictEqual(host.stopWhenIdle(h, { query: '5e1f0001', account: 'default', since: NOW }), {
+  assert.deepStrictEqual(await host.stopWhenIdle(h, { query: '5e1f0001', account: 'default', since: NOW }), {
     stopped: false,
     why: 'it had already ended',
   });
@@ -1070,7 +1070,7 @@ test('new --from refuses a session with no handoff unless a prompt is given, and
 
 // --- the view -----------------------------------------------------------------------------
 
-test('time asleep is told in one unit', () => {
+test('time asleep is told in one unit', async () => {
   assert.deepStrictEqual(
     [view.ago(59 * 60000), view.ago(60 * 60000), view.ago(47 * 3600000), view.ago(48 * 3600000), view.ago(-5)],
     ['59m', '1h', '47h', '2d', '0m'],

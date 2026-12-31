@@ -1,13 +1,13 @@
 /** What both kinds of service files need. */
 
-import * as harness from '../harness/index.ts';
+import { harnesses } from '../harness/index.ts';
 import type { Host } from '../host/context.ts';
 import type { Env } from '../util/programs.ts';
 
 // What they need from the shell that installs them; systemd and launchd start with a bare environment.
 const KEPT_ENV = [
   'PATH',
-  harness.FOLDER_VAR,
+  ...harnesses.map((x) => x.folderVar),
   'XDG_CONFIG_HOME',
   'XDG_STATE_HOME',
   'AGENTS_CONFIG',

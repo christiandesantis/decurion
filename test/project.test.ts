@@ -101,12 +101,12 @@ test('the default account: ~/.claude, or the CLAUDE_CONFIG_DIR of a caller who m
   const { home } = setup(t);
   dirs(home, ['elsewhere']);
   const roots = (env: Env, config: object = { accounts: [WORK] }) =>
-    host.roots(host.context(hostDeps(home, { env, config }))).map((r) => [r.account, r.dir, r.configFile, r.plain]);
-  const usual = ['default', path.join(home, '.claude'), path.join(home, '.claude.json'), true];
-  const work = ['work', path.join(home, '.claude-work'), path.join(home, '.claude-work/.claude.json'), false];
+    host.roots(host.context(hostDeps(home, { env, config }))).map((r) => [r.account, r.dir, r.usual]);
+  const usual = ['default', path.join(home, '.claude'), true];
+  const work = ['work', path.join(home, '.claude-work'), false];
   assert.deepStrictEqual(roots({}), [usual, work]);
   assert.deepStrictEqual(roots({ CLAUDE_CONFIG_DIR: path.join(home, 'elsewhere') }), [
-    ['default', path.join(home, 'elsewhere'), path.join(home, 'elsewhere/.claude.json'), false],
+    ['default', path.join(home, 'elsewhere'), false],
     work,
   ]);
   // inside a session of a configured account the default one is still the usual folder

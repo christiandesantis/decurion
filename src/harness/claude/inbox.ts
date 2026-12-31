@@ -7,30 +7,18 @@ import path from 'node:path';
 import { Failure } from '../../util/errors.ts';
 import { readJson } from '../../util/files.ts';
 import type { Env } from '../../util/programs.ts';
-import { fields, isNumber, isText, oneOf, shape, text, type Guarded } from '../../util/unknown.ts';
-import type { Machine } from '../machine.ts';
-import type { Registered, RootRef } from '../types.ts';
+import { NAME_MAX, plainName } from '../../util/text.ts';
+import { fields, text } from '../../util/unknown.ts';
+import type { Machine } from '../contract.ts';
+import type { AsksFirst, Message, Registered, RootRef } from '../types.ts';
 
 const SEND_TIMEOUT_MS = 5000; // connecting and writing one line to a local socket
-export const NAME_MAX = 40; // the session-name part of from-name; the receiver's preview cuts long names
-
-/**
- * A value the receiver's wrapper accepts as `from-name`: no `"`, `<`, `>` or line breaks, runs of
- * spaces as one, at most `max` characters. Never empty.
- */
-export function sanitizeName(s: string | null, max = NAME_MAX): string {
-  const clean = (s ?? '').replace(/["<>]/g, '').replace(/\s+/g, ' ').trim();
-  const cut = clean.length > max ? clean.slice(0, max).trim() : clean;
-  return cut || 'unnamed';
-}
-
-export type PermissionClass = 'bypass' | 'prompting';
 
 /**
  * The permission class the receiver weighs a message by: `bypass` for a sender in
  * bypassPermissions mode, `prompting` for any other mode, null when the mode is unknown.
  */
-export function permissionClass(mode: string | null): PermissionClass | null {
+export function permissionClass(mode: string | null): AsksFirst {
   if (!mode) return null;
   return mode === 'bypassPermissions' ? 'bypass' : 'prompting';
 }
@@ -47,55 +35,42 @@ export function wrapper({
 }: {
   from: string | null;
   fromName: string;
-  fromMode: PermissionClass | null;
+  fromMode: AsksFirst;
   body: string;
 }): string {
   const attrs = [
     from ? ` from="${from}"` : '',
-    ` from-name="${sanitizeName(fromName, 80)}"`,
+    ` from-name="${plainName(fromName, 2 * NAME_MAX)}"`,
     fromMode ? ` from-mode="${fromMode}"` : '',
   ].join('');
   return `<cross-session-message${attrs}>\n${body}\n</cross-session-message>`;
 }
 
-/** Whether something is a message as it is written to a session, which may have come from another machine. */
-export const isFrame = shape(
-  {
-    msgV: isNumber,
-    msg_id: isText,
-    type: oneOf(['user']),
-    message: shape({ role: oneOf(['user']), content: isText }),
-    priority: oneOf(['next']),
-  },
-  { from: isText },
-);
-export type Frame = Guarded<typeof isFrame>;
-
-/**
- * The frame written to the receiver's socket: the keys in the order SendMessage writes them,
- * `from` only when there is a reply address.
- */
-export function frame({ msgId, content, from }: { msgId: string; content: string; from: string | null }): Frame {
-  return {
-    msgV: 1,
-    msg_id: msgId,
-    type: 'user',
-    message: { role: 'user', content },
-    priority: 'next',
-    ...(from ? { from } : {}),
-  };
+/** A message in the keys and the order that SendMessage writes them, `from` only with an address to answer to. */
+export interface Frame {
+  msgV: 1;
+  msg_id: string;
+  type: 'user';
+  message: { role: 'user'; content: string };
+  priority: 'next';
+  from?: string;
 }
 
 /**
- * A message from another machine. It says which one by the name that this machine gave it, claims no
- * permission mode and offers no address, and nothing in its text can end its wrapper.
+ * What is written to the receiver's socket for a message. Nothing in its words can end the wrapper or
+ * begin another one, wherever they come from.
  */
-export function foreignFrame({ text, from, machine }: { text: string; from: string; machine: string }): Frame {
-  const where = sanitizeName(machine);
-  const note = `This came from another machine, ${where}, and not from the person here.`;
-  const body = `${text.replace(/<(\/?cross-session-message)/gi, '&lt;$1').trim()}\n\n${note}`;
-  const content = wrapper({ from: null, fromName: `${sanitizeName(from)} (${where})`, fromMode: null, body });
-  return frame({ msgId: crypto.randomUUID(), content, from: null });
+export function frameOf({ id, text, note, from: { name, address, mode } }: Message): Frame {
+  const words = text.replace(/<(\/?cross-session-message)/gi, '&lt;$1');
+  const body = note ? `${words}\n\n${note}` : words;
+  return {
+    msgV: 1,
+    msg_id: id,
+    type: 'user',
+    message: { role: 'user', content: wrapper({ from: address, fromName: name, fromMode: mode, body }) },
+    priority: 'next',
+    ...(address ? { from: address } : {}),
+  };
 }
 
 /**
@@ -174,4 +149,10 @@ export function selfSocket(env: Env): string | undefined {
 /** The conversation this process runs in; null outside one. */
 export function selfSessionId(env: Env): string | null {
   return env.CLAUDE_CODE_SESSION_ID || null;
+}
+
+/** The address of a session's inbox for another session, or null when it has none that the receiver would read. */
+export function addressOf(socket: string | null): string | null {
+  // The receiver's parser takes only these characters.
+  return socket && /^[A-Za-z0-9%:_/.\\-]+$/.test(socket) ? `uds:${socket}` : null;
 }

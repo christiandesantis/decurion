@@ -13,15 +13,15 @@ import { listenOn } from '../gate/listen.ts';
 import { firstLine, writeLine } from '../gate/lines.ts';
 import { rightFor, RIGHTS } from '../gate/calls.ts';
 import { MAX_ANSWER, tokenFile, workerSocket } from '../gate/worker.ts';
-import * as harness from '../harness/index.ts';
 import type { HostDeps } from '../host/context.ts';
 import { handleAs } from '../host/index.ts';
-import type { Answers } from '../host/protocol.ts';
+import type { Message } from '../harness/index.ts';
 import { Failure } from '../util/errors.ts';
+import { plainName } from '../util/text.ts';
 import { isFields, isText, listOf, oneOf, orNull, shape, tryJson, type Guarded } from '../util/unknown.ts';
-import { isMessage, isWatch, PLAIN, type Delivered } from './calls.ts';
+import { isMessage, isWatch, PLAIN, type Delivered, type Plain } from './calls.ts';
 import { createWatchers } from './watchers.ts';
-import { withoutTalk } from './view.ts';
+import { UNREAD } from './view.ts';
 
 const MAX_CALL = 512 * 1024; // bytes
 const CALL_MS = 10000;
@@ -43,6 +43,39 @@ const isPlain = oneOf(PLAIN);
 function sameToken(a: string, b: string): boolean {
   const [x, y] = [a, b].map((t) => crypto.createHash('sha256').update(t).digest());
   return x !== undefined && y !== undefined && crypto.timingSafeEqual(x, y);
+}
+
+/**
+ * A message from another machine. It says which one by the name that this machine gave it, claims nothing of
+ * how its sender works, and offers no address. That its words cannot pass for ours is up to the harness.
+ */
+function fromAfar(text: string, from: string, machine: string): Message {
+  const where = plainName(machine);
+  return {
+    id: crypto.randomUUID(),
+    text: text.trim(),
+    note: `This came from another machine, ${where}, and not from the person here.`,
+    from: { name: `${plainName(from)} (${where})`, address: null, mode: null },
+  };
+}
+
+/** What somebody gets who may not read. An operation that has no form for that is refused, whatever its right says. */
+async function unreadAnswer(op: Plain, ask: unknown, here: HostDeps): Promise<object> {
+  switch (op) {
+    case 'check':
+      return UNREAD.check(await handleAs(op, ask, here));
+    case 'list':
+      return UNREAD.list(await handleAs(op, ask, here));
+    case 'find':
+      return UNREAD.find(await handleAs(op, ask, here));
+    case 'resolve':
+      return UNREAD.resolve(await handleAs(op, ask, here));
+    case 'summary':
+    case 'search':
+    case 'read':
+    case 'peek':
+      throw new Failure(`this machine does not do ${op} for that one`, 'refused');
+  }
 }
 
 export interface Worker {
@@ -80,13 +113,12 @@ export async function startWorker(
       if (!isMessage(ask)) throw new Failure('a message that this version cannot read', 'usage');
       const { query, account, verify, text, from } = ask;
       if (!text.trim()) throw new Failure('the message is empty', 'usage');
-      const frame = harness.foreignFrame({ text, from, machine: peer.name });
-      const { msgId, seen } = await handleAs('send', { query, account, verify, frame }, here);
+      const message = fromAfar(text, from, peer.name);
+      const { msgId, seen } = await handleAs('send', { query, account, verify, message }, here);
       const result: Delivered = { msgId, seen };
       await say({ ok: true, result });
     } else if (isPlain(op)) {
-      const result: Answers[typeof op] = await handleAs(op, ask, here);
-      await say({ ok: true, result: reads ? result : withoutTalk(result) });
+      await say({ ok: true, result: await (reads ? handleAs(op, ask, here) : unreadAnswer(op, ask, here)) });
     } else throw new Failure(`this machine cannot do ${op}`, 'refused');
   }
 

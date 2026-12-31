@@ -3,8 +3,7 @@
 import cp from 'node:child_process';
 import readline from 'node:readline';
 
-import * as harness from '../harness/index.ts';
-import type { RootRef } from '../harness/index.ts';
+import type { Argv } from '../harness/index.ts';
 import { Failure } from '../util/errors.ts';
 import { shq } from '../util/text.ts';
 import type { Fleet } from '../reach/index.ts';
@@ -15,23 +14,16 @@ export function interactive(deps: { tty?: boolean | undefined }): boolean {
   return deps.tty ?? (process.stdin.isTTY && process.stdout.isTTY);
 }
 
-/** The program and arguments that run the harness on an account of a host, for a terminal; `dir` is the folder on another host. */
-export function harnessArgv(
+/** What to run in a terminal here for something that runs in one of a host; `dir` is the folder on another host. */
+export function terminalArgv(
   where: string,
-  root: RootRef,
-  bin: string,
-  args: readonly string[],
+  argv: Argv,
   deps: Fleet & { platform: NodeJS.Platform },
   dir: string | null = null,
-): [string, ...string[]] {
-  if (where === deps.here) return harness.accountArgv(root, deps.platform, [bin, ...args]);
-  const words = harness.accountArgv(root, 'linux', [bin, ...args]);
-  return [
-    sshProgram(deps.platform),
-    '-t',
-    sshAlias(deps.hosts, where),
-    `cd ${dir ? shq(dir) : '~'} && ${words.map(shq).join(' ')}`,
-  ];
+): Argv {
+  if (where === deps.here) return argv;
+  const line = `cd ${dir ? shq(dir) : '~'} && ${argv.map(shq).join(' ')}`;
+  return [sshProgram(deps.platform), '-t', sshAlias(deps.hosts, where), line];
 }
 
 /** Read one line from the terminal. */

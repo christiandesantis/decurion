@@ -1,26 +1,24 @@
 /** The one session that a key, an id or a name means, and why some cannot be opened or ended. */
 
-import * as harness from '../harness/index.ts';
 import type { Origin, Root } from '../harness/index.ts';
 import { Failure } from '../util/errors.ts';
 import type { Host } from './context.ts';
 import { rootRef, roots } from './folders.ts';
-import { endedRow, list } from './list.ts';
+import { list, rowsOf, withSessions } from './list.ts';
 import type { Answers, Match, Row, Target } from './protocol.ts';
-import { readRestarts } from './state.ts';
 
 const WHOLE_ID = /^(?:([A-Za-z0-9][\w-]*)\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/; // of a conversation, or a key without its host
 
 /** A conversation that ended, by its whole id or key; none for anything else, since a name could mean many. */
-function endedById(h: Host, rs: readonly Root[], query: string, account?: string): Row[] {
+async function endedById(h: Host, rs: readonly Root[], query: string, account?: string): Promise<Row[]> {
   const [, on, sessionId] = WHOLE_ID.exec(query) ?? [];
   if (!sessionId) return [];
-  return rs
-    .filter((root) => (!account || root.account === account) && (!on || root.account === on))
-    .flatMap((root) => {
-      const file = harness.transcriptFile(root, { sessionId }, null);
-      return (file && endedRow(root, sessionId, file, readRestarts(h))) || [];
-    });
+  const rows: Row[] = [];
+  for (const root of rs.filter((r) => (!account || r.account === account) && (!on || r.account === on))) {
+    const ended = await withSessions(h, root, (all) => all.ended(sessionId));
+    if (ended) rows.push(...rowsOf(h, root, [ended]));
+  }
+  return rows;
 }
 
 /** How a session was found: by its key or id, by its whole name, or by part of that. */
@@ -59,20 +57,20 @@ function withoutCopies(hits: Row[]): Row[] {
  * conversation that ended. Copies of one conversation collapse to one: a running background session
  * wins over its own stopped or interactive copies.
  */
-export function find(
+export async function find(
   h: Host,
   query: string,
   { account }: { account?: string | undefined } = {},
-): Answers['find'] & { program: string; home: string } {
+): Promise<Answers['find'] & { home: string }> {
   if (!query) throw new Failure('a session name or id is needed', 'usage');
   const rs = roots(h);
-  const { by, hits } = matching(list(h).sessions, query, account);
-  const ended = by ? [] : endedById(h, rs, query, account);
+  const { by, hits } = matching((await list(h)).sessions, query, account);
+  const ended = by ? [] : await endedById(h, rs, query, account);
   const matches = [...hits, ...ended].flatMap((session): Match[] => {
     const root = rs.find((r) => r.account === session.account);
     return root ? [{ session, root: rootRef(root) }] : [];
   });
-  return { by: ended.length ? 'id' : by, matches, program: h.program, home: h.home };
+  return { by: ended.length ? 'id' : by, matches, home: h.home };
 }
 
 /** Where a session comes from, or what Claude Code calls it when that is not known. */
@@ -92,8 +90,8 @@ function matchLines(matches: readonly Match[]): string {
 }
 
 /** The one session a name or id means on this host (see find); refuses none or several. */
-export function resolve(h: Host, query: string, opts: { account?: string | undefined } = {}): Target {
-  const f = find(h, query, opts);
+export async function resolve(h: Host, query: string, opts: { account?: string | undefined } = {}): Promise<Target> {
+  const f = await find(h, query, opts);
   const [match, another] = f.matches;
   if (!match)
     throw new Failure(
@@ -106,7 +104,7 @@ export function resolve(h: Host, query: string, opts: { account?: string | undef
       'ambiguous',
     );
   }
-  return { ...match, program: f.program, home: f.home };
+  return { ...match, home: f.home };
 }
 
 const WHOSE: Record<Origin, string> = {
@@ -126,9 +124,8 @@ export function notOurs(s: Row): string | null {
   return s.kind === 'background' ? null : `${who} ${WHOSE[s.origin]}`;
 }
 
-/** The short id of a background session; refuses any other, for what works only with those. */
-export function backgroundId(s: Row, does: string): string {
-  const why = notOurs(s) ?? (s.id === null ? `${s.name ?? s.sessionId} has no id yet` : null);
-  if (why !== null || s.id === null) throw new Failure(`refused: ${why}; ${does} only background sessions`, 'refused');
-  return s.id;
+/** Refuse a session that its harness does not run in the background itself, for what works only with those. */
+export function backgroundOnly(s: Row, does: string): void {
+  const why = notOurs(s);
+  if (why !== null) throw new Failure(`refused: ${why}; ${does} only background sessions`, 'refused');
 }

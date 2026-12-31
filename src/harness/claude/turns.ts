@@ -2,18 +2,10 @@
 
 import { eachLine } from '../../util/files.ts';
 import { fields, isFields, items, text, tryJson, type Fields } from '../../util/unknown.ts';
-import type { ToolCall, Turn, TurnFrom } from '../types.ts';
+import type { Scan, ToolCall, Turn, TurnFrom } from '../types.ts';
 
 const TOOL_TEXT_MAX = 4000; // a tool result kept for --tools is cut here
 const KINDS = ['"type":"user"', '"type":"assistant"', '"type":"custom-title"', '"type":"ai-title"'];
-
-/** What a whole transcript tells besides its turns. */
-export interface Scan {
-  turns: number;
-  customTitle: string | null;
-  aiTitle: string | null;
-  openCall: ToolCall | null; // the last tool call that never got a result
-}
 
 /** The first characters of something long, and that it was cut. */
 function cut(long: string): string {
@@ -91,7 +83,7 @@ function toolInput(input: unknown): string {
  * the last tool call that never got a result.
  */
 export function scanTurns(file: string, { tools = false } = {}, onTurn: (turn: Turn) => void = () => {}): Scan {
-  const scan: Scan = { turns: 0, customTitle: null, aiTitle: null, openCall: null };
+  const scan: Scan = { turns: 0, customTitle: null, aiTitle: null, openCall: null, file };
   const state: { turn: Turn | null } = { turn: null };
   const open = new Map<unknown, ToolCall>(); // the tool calls without a result so far, by id
   const begin = (from: TurnFrom, at: unknown, prompt: string): Turn => {
