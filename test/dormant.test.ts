@@ -1101,3 +1101,20 @@ test('time asleep is told in one unit', async () => {
     ['59m', '1h', '47h', '2d', '0m'],
   );
 });
+
+test('wake says so when nothing has come up yet', async (t) => {
+  const { hostDeps: d } = respawnable(t);
+  const inner = d.exec;
+  assert.ok(inner);
+  let time = NOW;
+  d.now = () => (time += 1000);
+  d.sleep = () => {};
+  // Claude Code takes the call, and the process it starts ends at once.
+  d.exec = (bin, args, opts) =>
+    args[0] === 'respawn' ? { code: 0, stdout: 'restarted\n', stderr: '' } : inner(bin, args, opts);
+  const gone = await cli(['wake', 'sleepy'], { here: 'laptop', hostDeps: d, ssh: stubSsh().ssh });
+  assert.match(gone.stdout, /note\s+it has not come up yet/);
+  d.exec = inner;
+  const back = await cli(['wake', 'sleepy'], { here: 'laptop', hostDeps: d, ssh: stubSsh().ssh });
+  assert.doesNotMatch(back.stdout, /not come up/);
+});

@@ -175,6 +175,7 @@ export function wake(
     h.sleep(500);
   }
   const notes = !link && oldLink ? ['no Remote Control link yet; `agents ls` shows it once it connects'] : [];
+  if (sessionId === null) notes.push('it has not come up yet; agents ls shows whether it runs');
   if (lostName) notes.push(renameHint(id, lostName));
   const session: Found = {
     ...s,
