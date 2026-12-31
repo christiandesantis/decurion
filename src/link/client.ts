@@ -1,7 +1,7 @@
 /** Asking another machine over the link. It does not know the road: it gets one, writes a line and reads lines. */
 
 import type { OwnKey } from '../gate/keys.ts';
-import { LEAVE, MAY, RIGHTS, type Right } from '../gate/calls.ts';
+import { LEAVE, MAY, RIGHTS, timeFor, type Right } from '../gate/calls.ts';
 import { answers, type Answers, type Asked, type Refused, type Reply } from '../host/protocol.ts';
 import { Failure, isCode } from '../util/errors.ts';
 import { errorText, listOf, needed, oneOf, shape, text, type Fields, type Form } from '../util/unknown.ts';
@@ -32,20 +32,26 @@ export function refusedIn({ error, code }: Fields): Refused {
 /** How this machine talks to others: with its key, and what it learns of their gates on the way. */
 export function talking(
   own: OwnKey,
-  { now = Date.now, silent = SILENT_MS }: { now?: () => number; silent?: number } = {},
+  { now = Date.now, silent = SILENT_MS }: Partial<Pick<Talking, 'now' | 'silent'>> = {},
 ): Talking {
   return { own, gates: new Map(), now, silent };
 }
 
-export function createClient(own: OwnKey, options?: Parameters<typeof talking>[1]): Client {
+export function createClient(
+  own: OwnKey,
+  { time = timeFor, ...options }: Parameters<typeof talking>[1] & { time?: (op: string) => number } = {},
+): Client {
   const how = talking(own, options);
 
   /** One call: what the machine says to it, until it is done. */
   async function* ask(machine: Machine, op: string, what: object): AsyncGenerator<Fields, void> {
-    const talk = await openTalk(machine, how);
+    const talk = await openTalk(machine, how, time(op));
     try {
       await talk.send(op, what);
-      for (let said = await talk.next(); said; said = await talk.next()) yield said;
+      for (let said = await talk.next(); said; said = await talk.next()) {
+        if (op === 'watch') talk.goesOn();
+        yield said;
+      }
     } finally {
       talk.close();
     }

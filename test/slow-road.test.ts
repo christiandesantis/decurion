@@ -4,19 +4,23 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import zlib from 'node:zlib';
-import { callBody, RIGHTS } from '../src/gate/calls.ts';
+import { callBody, RIGHTS, timeFor } from '../src/gate/calls.ts';
 import { openRequest, signAnswer, signRequest } from '../src/gate/envelope.ts';
 import { createGate, type From } from '../src/gate/gate.ts';
 import { loadKey } from '../src/gate/keys.ts';
 import { firstLine, writeLine } from '../src/gate/lines.ts';
 import { savePeer, removePeer } from '../src/gate/peers.ts';
 import { createJoiner, piecesOf } from '../src/gate/pieces.ts';
+import { tokenFile, workerSocket } from '../src/gate/worker.ts';
 import { createClient } from '../src/link/client.ts';
 import { startWorker } from '../src/link/worker.ts';
 import { fakeExec, hostDeps, tmpHome, write } from './helpers.ts';
+import { machine as withCommands, network } from './network.ts';
+import { saveMachine } from '../src/link/machines.ts';
 import { pretendRoad } from './road.ts';
 
 const FREE_RELAY = { delay: 60, perSecond: 45000 }; // as it was measured
@@ -144,6 +148,95 @@ test('an answer that would fill the memory of the one who asked is not taken', a
   });
   const answer = await createClient(own).call({ key: bad.id, open: road.open }, 'list', {});
   assert.deepStrictEqual([answer.ok, !answer.ok && answer.code], [false, 'unreachable']);
+});
+
+/** A machine that is paired and never says anything but that it is alive. */
+function onlyAlive(t: TestContext, home: string) {
+  const own = loadKey(path.join(home, 'only-alive'));
+  const road = pretendRoad(async (stream) => {
+    stream.on('error', () => {});
+    const request = openRequest((await firstLine(stream, 1e6, 1000)) ?? '');
+    let n = 0;
+    const signs = setInterval(() => {
+      if (request && !stream.destroyed)
+        stream.write(`${JSON.stringify(signAnswer(own, request.nonce, n++, '{"alive":true}'))}\n`);
+    }, 20);
+    t.after(() => {
+      clearInterval(signs);
+      stream.destroy();
+    });
+  });
+  return { key: own.id, open: road.open };
+}
+
+test('a machine that only says that it is alive is given up, and the list names it and has all others', async (t) => {
+  const laptop = await withCommands(t, network(), 'laptop', {
+    agents: [{ id: 'aaaa0001', kind: 'background', cwd: '/code/shop', sessionId: crypto.randomUUID(), name: 'mine' }],
+  });
+  const devbox = onlyAlive(t, laptop.home);
+  const client = createClient(loadKey(laptop.folders.gate), { silent: 200, time: () => 900 });
+  const why = 'it did not finish its answer within 1 seconds';
+  assert.deepStrictEqual(await client.call(devbox, 'list', {}), { ok: false, error: why, code: 'unreachable' });
+  assert.deepStrictEqual((await client.watch(devbox, {}).next()).value, { ok: false, error: why, code: 'unreachable' });
+
+  const more = { relay: null, rights: [...RIGHTS], host: null, added: Date.now() };
+  saveMachine(laptop.folders.machines, { key: devbox.key, name: 'devbox', ...more });
+  const link = { client: () => client, open: devbox.open, learned: () => {} };
+  const { stdout } = await laptop.run(['ls'], [], { link });
+  assert.match(stdout, /mine/);
+  assert.match(stdout, /devbox: unreachable \(it did not finish its answer within 1 seconds\)/);
+
+  // One that cannot even be reached in that time.
+  let closed = false;
+  const late = async () => {
+    await wait(1100);
+    const stream = await devbox.open();
+    stream.once('close', () => (closed = true));
+    return stream;
+  };
+  const answer = await client.call({ key: devbox.key, open: late }, 'list', {});
+  assert.strictEqual(!answer.ok && answer.error, why);
+  await wait(400);
+  assert.ok(closed, 'the road that came later is not left open');
+});
+
+test('a worker that hangs is told of by its gate, and a watch may go on for as long as it likes', async (t) => {
+  const { home, own, peer, gate, roadTo } = await machine(t);
+  const hung = path.join(home, 'hung');
+  fs.mkdirSync(hung);
+  fs.writeFileSync(tokenFile(hung), 'x');
+  const calls = new Set<net.Socket>();
+  const server = net.createServer((s) => calls.add(s));
+  await new Promise<void>((resolve) => server.listen(workerSocket(hung), resolve));
+  t.after(() => {
+    for (const s of calls) s.destroy();
+    server.close();
+  });
+  const folder = path.join(home, 'other-gate');
+  savePeer(folder, peer);
+  const other = createGate({ folder, worker: hung, alive: 50, workerTime: () => 300 });
+  const road = pretendRoad((stream) => void other.serve(stream, HERE));
+  const client = createClient(own, { silent: 200 });
+  for (const op of ['list', 'read'] as const) {
+    const answer = await client.call({ key: other.id, open: road.open }, op, { query: 'x', turns: '1' });
+    assert.match(answer.ok ? '' : answer.error, /^what reads the sessions there gave no answer within 1 seconds/);
+  }
+  assert.match(fs.readFileSync(path.join(folder, 'calls.log'), 'utf8'), /"no answer in time"/);
+
+  const long = roadTo();
+  const watching = createClient(own, { silent: 1000, time: () => 700 }).watch({ key: gate.id, open: long.open }, {});
+  assert.ok((await watching.next()).value?.ok);
+  const more = watching.next();
+  assert.strictEqual(await Promise.race([more, wait(1500, 'still there')]), 'still there');
+  long.cut();
+  assert.strictEqual((await more).value?.ok, false);
+});
+
+test('a call may take as long as over ssh, and its worker a little less', () => {
+  assert.deepStrictEqual(
+    ['list', 'watch', 'find', 'read', 'search', 'message'].map(timeFor),
+    [25000, 25000, 25000, 60000, 60000, 60000],
+  );
 });
 
 test('strangers who hold every place, or show wrong lines, do not keep a paired machine out', async (t) => {

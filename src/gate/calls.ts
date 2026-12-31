@@ -26,6 +26,13 @@ const NEEDS: ReadonlyMap<string, (ask: Fields) => Right> = new Map([
   ['message', () => 'message'],
 ]);
 
+const LONG: ReadonlySet<string> = new Set(['summary', 'search', 'read', 'message']);
+
+/** How long a call may take in all, in milliseconds, as over ssh (src/reach/index.ts). Of a watch it is the first list. */
+export function timeFor(op: string): number {
+  return LONG.has(op) ? 60000 : 25000;
+}
+
 /** What the gate does itself, for anybody who is paired: be taken off its list. */
 export const LEAVE = 'leave';
 

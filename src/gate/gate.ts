@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import type { Duplex } from 'node:stream';
 
 import { errorText, text } from '../util/unknown.ts';
-import { callIn, LEAVE, MAY, outdated, PAIR, refusal, rightFor, type Call } from './calls.ts';
+import { callIn, LEAVE, MAY, outdated, PAIR, refusal, rightFor, timeFor, type Call } from './calls.ts';
 import { openRequest, signAnswer, type SignedRequest } from './envelope.ts';
 import { loadKey } from './keys.ts';
 import { createLimits } from './limits.ts';
@@ -33,6 +33,7 @@ const REQUEST_MS = 10000; // to send it
 const STUCK_MS = 30000; // to take an answer
 const WINDOW_MS = 60000; // how far the time of a request may be from the time here
 const ALIVE_MS = 5000; // between two signs of life while a call takes time
+const SPARE_MS = 5000; // that a call has left for the way, once the worker had its time
 const MAX_OPEN_EACH = 8; // of one peer
 const MAX_RECENT_EACH = 1200; // calls of one peer within two windows
 
@@ -74,11 +75,13 @@ export function createGate({
   worker,
   now = Date.now,
   alive = ALIVE_MS,
+  workerTime = (op) => timeFor(op) - SPARE_MS,
 }: {
   folder: string; // the gate's own: key, peers, log
   worker: string; // the worker's
   now?: () => number;
   alive?: number; // milliseconds
+  workerTime?: (op: string) => number; // milliseconds that the worker has for an answer
 }): Gate {
   const own = loadKey(folder);
   const log = openLog(folder, now);
@@ -153,6 +156,13 @@ export function createGate({
       outcome = why;
       over.abort();
     };
+    // A worker that hangs must not look like one that works. What a watch says after its first list may take any time.
+    const ms = workerTime(call.op);
+    const startClock = () =>
+      setTimeout(() => {
+        end('no answer in time');
+      }, ms);
+    let clock = startClock();
     let saying = false; // a piece that is on its way is a sign of life itself
     const signs = setInterval(() => {
       if (!allowed()) end('changed');
@@ -164,6 +174,7 @@ export function createGate({
     try {
       const { name, rights, accounts } = peer;
       for await (const line of askWorker(worker, { ...call, peer: { name, rights, accounts } }, over.signal)) {
+        clearTimeout(clock); // sending it may take longer
         for (const piece of piecesOf(line)) {
           if (!allowed()) end('changed');
           if (over.signal.aborted) break;
@@ -173,6 +184,7 @@ export function createGate({
         }
         if (over.signal.aborted) break;
         told = true;
+        if (call.op !== 'watch') clock = startClock();
       }
     } catch (e) {
       if (!over.signal.aborted) {
@@ -181,7 +193,15 @@ export function createGate({
       }
     } finally {
       clearInterval(signs);
+      clearTimeout(clock);
     }
+    if (outcome === 'no answer in time')
+      await say(
+        refusal(
+          `what reads the sessions there gave no answer within ${Math.ceil(ms / 1000)} seconds; agents link on there starts it again`,
+          'unreachable',
+        ),
+      );
     if (outcome === 'changed') await say(refusal('that machine has changed what this one may ask for'));
     return outcome === 'done' && !told ? 'gone' : outcome;
   }

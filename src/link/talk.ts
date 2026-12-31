@@ -41,12 +41,44 @@ export interface Talk {
   send: (op: string, ask: Asking) => Promise<void>;
   /** What the machine says next; null when it is done. @throws when it is lost or is not that machine */
   next: () => Promise<Fields | null>;
+  /** What was asked for goes on for as long as both want, so the time for all of it counts no more. */
+  goesOn: () => void;
   close: () => void;
 }
 
-export async function openTalk(machine: Machine, { own, gates, now, silent: silentMs }: Talking): Promise<Talk> {
-  const road = await machine.open();
+const seconds = (ms: number) => `${Math.ceil(ms / 1000)} seconds`;
+
+/** A road to a machine, unless it takes too long. One that comes later is ended. */
+async function openWithin(machine: Machine, ms: number, late: () => Error): Promise<Duplex> {
+  const opening = machine.open();
+  let timer: NodeJS.Timeout | undefined;
+  const isLate = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      opening.then(
+        (road) => road.destroy(),
+        () => {},
+      );
+      reject(late());
+    }, ms);
+  });
+  try {
+    return await Promise.race([opening, isLate]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Start to talk. It is over after `total` milliseconds, whatever signs of life there are. */
+export async function openTalk(
+  machine: Machine,
+  { own, gates, now, silent: silentMs }: Talking,
+  total: number,
+): Promise<Talk> {
+  const late = () => new Error(`it did not finish its answer within ${seconds(total)}`);
+  const began = performance.now();
+  const road = await openWithin(machine, total, late);
   road.on('error', () => {}); // reading it says so too
+  const limit = setTimeout(() => road.destroy(late()), total - (performance.now() - began));
   const silent = setTimeout(() => road.destroy(new Error('it has gone silent')), silentMs);
   const lines = linesOf(road, MAX_PIECE_LINE);
   const join = createJoiner(MAX_ANSWER);
@@ -96,7 +128,11 @@ export async function openTalk(machine: Machine, { own, gates, now, silent: sile
   return {
     send,
     next,
+    goesOn: () => {
+      clearTimeout(limit);
+    },
     close: () => {
+      clearTimeout(limit);
       clearTimeout(silent);
       road.destroy();
     },

@@ -227,7 +227,7 @@ test('nobody learns the number before both are bound to what it is made of', asy
 
   // The machine that asks gets the commitment only, until it has sent its own number.
   const invitation = invite(() => null);
-  const talk = await openTalk(machine(own), talking(own));
+  const talk = await openTalk(machine(own), talking(own), MINUTE);
   await talk.send(PAIR, (nonce: string) => ({
     proof: proofOf(invitation.code, { to: gate.id, from: own.id, nonce }),
     name: 'x',
@@ -243,7 +243,7 @@ test('nobody learns the number before both are bound to what it is made of', asy
   const changed = invite();
   const how = talking(own);
   const stream = await roadOf(own.id).open();
-  const first = await openTalk({ key: gate.id, open: async () => stream }, how);
+  const first = await openTalk({ key: gate.id, open: async () => stream }, how, MINUTE);
   await first.send(PAIR, (nonce: string) => ({
     proof: proofOf(changed.code, { to: gate.id, from: own.id, nonce }),
     name: 'x',
