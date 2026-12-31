@@ -613,3 +613,30 @@ test('take: not where nobody trusted the folder, and not without the folder', as
     [],
   );
 });
+
+test('take: a session that does not say which conversation it has is named, and not taken for a copy', async (t) => {
+  const { home, cwd, base, talk, run, d, calls, runs } = await machine(t);
+  trust(path.join(home, '.claude.json'), [cwd]);
+  talk(1, { entrypoint: 'claude-desktop', extra: { origin: { kind: 'human' } }, title: 'from the app' });
+  const inner = d.exec;
+  assert.ok(inner);
+  let time = NOW;
+  d.now = () => (time += 1000);
+  d.sleep = () => {};
+  d.exec = (bin, args, opts) => {
+    if (args[0] !== '--resume') return inner(bin, args, opts);
+    // A slow machine: the process is there, and has not written down what it goes on with.
+    write(path.join(base, 'jobs/abcd1234/state.json'), { state: 'working' });
+    runs(1200, { kind: 'bg', entrypoint: 'cli', jobId: 'abcd1234' });
+    return { code: 0, stdout: 'backgrounded · abcd1234 · from the app\n', stderr: '' };
+  };
+  const r = await run('take', 'from the app');
+  assert.strictEqual(r.code, 'failed');
+  assert.match(r.error, /abcd1234.*has not said yet/);
+  assert.doesNotMatch(r.error, /open in another process/);
+  assert.deepStrictEqual(
+    calls.filter((c) => c.args[0] === 'rm' || c.args[0] === 'stop'),
+    [],
+    'it may well be the conversation itself',
+  );
+});
