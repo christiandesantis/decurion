@@ -374,3 +374,18 @@ test('no transcript: summary still answers, search and read say so', async (t) =
     (e: Failure) => e.code === 'not-found',
   );
 });
+
+test('something long at either end of a conversation, such as a picture, hides neither the session nor its end', async (t) => {
+  const home = tmpHome(t);
+  const picture = 'x'.repeat(1500 * 1024);
+  const said = (type: string, at: string, text: string) =>
+    `${JSON.stringify({ type, timestamp: at, cwd: '/w', message: { role: type, content: [{ type: 'text', text }] } })}\n`;
+  const file = path.join(home, 'long.jsonl');
+  const [first, middle, last] = ['10:00', '11:00', '12:00'].map((h) => `2026-11-30T${h}:00.000Z`);
+  write(file, said('user', first, picture));
+  assert.strictEqual(host.transcriptFacts(file)?.startedAt, Date.parse(first));
+  write(file, said('user', first, 'look') + said('assistant', middle, 'I see it.') + said('user', last, picture));
+  const facts = host.transcriptFacts(file);
+  assert.deepStrictEqual([facts?.startedAt, facts?.endedAt, facts?.why], [Date.parse(first), last, 'interrupted']);
+  assert.deepStrictEqual(host.lastMessage(file), { at: middle, text: 'I see it.' });
+});
